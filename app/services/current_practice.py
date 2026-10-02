@@ -33,6 +33,18 @@ def current_daily_batch(connection, plan_id):
     return result
 
 
+def confirmed_daily_preference_plan(connection, day):
+    row = connection.execute(
+        "SELECT p.* FROM idempotency_record r JOIN daily_plan p "
+        "ON p.id=json_extract(r.result_json,'$.plan_id') "
+        "WHERE r.operation='daily_batch' AND p.plan_date<=? "
+        "AND json_extract(r.result_json,'$.batch_key') NOT LIKE 'daily-auto:%' "
+        "ORDER BY p.plan_date DESC,r.rowid DESC LIMIT 1",
+        (day.isoformat(),),
+    ).fetchone()
+    return dict(row) if row else None
+
+
 def legacy_daily_batch(connection, plan_id):
     result = _latest_daily_batch(connection, plan_id)
     if result and str(result.get('batch_key', '')).startswith('daily-auto:'):
@@ -79,12 +91,13 @@ def adopt_legacy_daily_batch(connection, day, request_key, expected_batch):
     return result
 
 
-def retire_tasks(connection, task_ids):
+def retire_tasks(connection, task_ids, *, end_interviews=True):
     for task_id in task_ids:
         connection.execute("UPDATE task SET status='cancelled' WHERE id=? AND status IN ('pending','in_progress')", (task_id,))
-        connection.execute("UPDATE interview_session SET status='ended',ended_at=? WHERE task_id=? AND status='active' "
-                           "AND EXISTS(SELECT 1 FROM task WHERE id=? AND status='cancelled')",
-                           (datetime.now(UTC).isoformat(), task_id, task_id))
+        if end_interviews:
+            connection.execute("UPDATE interview_session SET status='ended',ended_at=? WHERE task_id=? AND status='active' "
+                               "AND EXISTS(SELECT 1 FROM task WHERE id=? AND status='cancelled')",
+                               (datetime.now(UTC).isoformat(), task_id, task_id))
 
 
 @atomic
@@ -92,7 +105,7 @@ def retire_expired(connection):
     rows = connection.execute("SELECT t.id FROM task t JOIN daily_plan p ON p.id=t.plan_id "
         "WHERE t.origin IN ('daily','free_practice') AND t.status IN ('pending','in_progress') AND p.plan_date<?",
         (local_today().isoformat(),)).fetchall()
-    retire_tasks(connection, [row[0] for row in rows])
+    retire_tasks(connection, [row[0] for row in rows], end_interviews=False)
 
 
 def replace_free_tasks(connection, kind, keep_ids):
@@ -114,15 +127,8 @@ def draw_daily_batch(connection, day, code_target, theory_target, quotas, reques
     if day != local_today():
         raise ValueError('日期已变化，请回到今天重新出题')
     plan = connection.execute('SELECT id FROM daily_plan WHERE plan_date=?', (day.isoformat(),)).fetchone()
-    saved_plan = connection.execute('SELECT theory_scope_json FROM daily_plan WHERE id=?', (plan[0],)).fetchone() if plan else None
-    if not saved_plan:
-        saved_plan = connection.execute(
-            "SELECT p.theory_scope_json FROM idempotency_record r JOIN daily_plan p "
-            "ON p.id=json_extract(r.result_json,'$.plan_id') WHERE r.operation='daily_batch' "
-            "AND json_extract(r.result_json,'$.batch_key') NOT LIKE 'daily-auto:%' "
-            "ORDER BY p.plan_date DESC,r.rowid DESC LIMIT 1"
-        ).fetchone()
-    previous_scope = json.loads(saved_plan[0] or '{}') if saved_plan else None
+    saved_plan = confirmed_daily_preference_plan(connection, day)
+    previous_scope = json.loads(saved_plan['theory_scope_json'] or '{}') if saved_plan else None
     scope = resolve_scope(connection, theory_scope, theory_catalog_version, theory_target, previous_scope)
     quotas = canonical_quotas(quotas, scope)
     _validate_targets(code_target, theory_target, quotas, scope)

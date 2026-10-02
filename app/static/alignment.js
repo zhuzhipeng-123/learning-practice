@@ -8,9 +8,13 @@
   const submitting = new Set();
   const requestSlot = id => `learning-alignment-${id || 'all'}`;
   const pendingFor = id => learningStore.get(requestSlot(id));
+  const noteInput = document.querySelector('#alignment-note');
+  const noteDraft = bindDraft(noteInput, 'learning-alignment-note', tabLearningStore);
+  const originalLabels = new Map(buttons.map(button => [button, button.textContent]));
   function updateButtons() {
     buttons.forEach(button => {
       const id = button.dataset.alignSource;
+      button.textContent = pendingFor(id) ? '恢复上次对齐请求' : originalLabels.get(button);
       const related = source => !id || (source.member_source_ids || [source.id]).includes(id);
       button.disabled = submitting.has('') || submitting.has(id) || (!id && submitting.size > 0)
         || sources.some(source => related(source) && (source.running || (source.member_source_ids || [source.id]).some(member => submitting.has(member))));
@@ -82,25 +86,38 @@
     try {
       const data=await requestJSON('/api/source-status');
       sources = data.sources; updateButtons();
-      let running=data.sources.some(source=>source.running), recoverable=false;
+      let running=data.sources.some(source=>source.running), recoverable=false, unknown=false;
       for (const button of buttons) {
         const pending=pendingFor(button.dataset.alignSource);
         if (!pending) continue;
         try {
           const state=await requestJSON(`/api/alignment-requests/${encodeURIComponent(pending.key)}`);
           if (state.terminal) {
-            if (pendingFor(button.dataset.alignSource)?.key===pending.key) learningStore.remove(requestSlot(button.dataset.alignSource));
+            if (pendingFor(button.dataset.alignSource)?.key===pending.key) {
+              learningStore.remove(requestSlot(button.dataset.alignSource));
+              noteDraft.clear(pending.values.change_note);
+            }
           } else if (state.status==='recoverable') recoverable=true;
           else running=true;
         } catch(error) {
-          if (error.status!==404) line(output,'p',`恢复对齐状态失败：${error.message}`);
+          if (error.status===404) unknown=true;
+          else line(output,'p',`恢复对齐状态失败：${error.message}`);
         }
       }
-      if (watching || running) render(data.sources);
+      updateButtons();
+      if (watching || running || recoverable || unknown) render(data.sources);
+      for (const button of buttons) {
+        const pending=pendingFor(button.dataset.alignSource);
+        if (pending) line(output,'p',`${button.dataset.alignSource ? '这个来源' : '全部来源'}的原请求说明：${pending.values.change_note || '（无）'}。恢复按钮会使用原说明；当前输入可继续作为新草稿。`);
+      }
       if (running) { watching=true;timer=setTimeout(poll,2000); }
       else if (recoverable) {
         watching=false;
         line(output,'p','服务曾中断，这轮对齐已保留。点击原按钮可按同一请求继续，不会新建一轮。');
+      }
+      else if (unknown) {
+        watching=false;
+        line(output,'p','服务尚未找到这次请求。点击恢复按钮可用原请求标识继续。');
       }
       else if (watching) {
         watching=false;
@@ -114,19 +131,17 @@
   }
   buttons.forEach(button=>button.addEventListener('click',async()=>{
     const id=button.dataset.alignSource, path=id ? `/api/sources/${id}/sync` : '/api/sources/align-all';
-    const values={change_note:document.querySelector('#alignment-note')?.value || ''};
     let pending=pendingFor(id);
-    if (pending && (pending.path!==path || JSON.stringify(pending.values)!==JSON.stringify(values))) {
-      output.hidden=false;line(output,'p','上次对齐结果还未确认，请先使用原改动说明恢复该轮。');return;
-    }
+    if (pending && pending.path!==path) {output.hidden=false;line(output,'p','来源路径已变化，请检查上次对齐请求。');return;}
     if (!pending) {
-      pending={key:crypto.randomUUID(),path,values};learningStore.set(requestSlot(id),pending);
+      pending={key:crypto.randomUUID(),path,method:'POST',values:{change_note:noteInput?.value || ''}};
+      learningStore.set(requestSlot(id),pending);
     }
     submitting.add(id); updateButtons(); output.hidden=false;
     line(output,'p','已请求重新对齐：本次会读取最新内容，并分析待确认的题目边界…');
     try {
       clearTimeout(timer);
-      await requestJSON(pending.path,{method:'POST',headers:{'X-Requested-With':'learning-practice','Content-Type':'application/json','Idempotency-Key':pending.key},body:JSON.stringify(pending.values)});
+      await requestJSON(pending.path,{method:pending.method || 'POST',headers:{'X-Requested-With':'learning-practice','Content-Type':'application/json','Idempotency-Key':pending.key},body:JSON.stringify(pending.values)});
       watching=true;await poll();
     } catch(error) {
       if (error.definitelyRejected && pendingFor(id)?.key===pending.key) learningStore.remove(requestSlot(id));
@@ -138,5 +153,6 @@
   const history=document.querySelector('#show-alignment-result');
   history?.addEventListener('click',async()=>{try {render((await requestJSON('/api/source-status')).sources);}catch(error){output.hidden=false;output.textContent=error.message;}});
   if (buttons.some(button=>pendingFor(button.dataset.alignSource))) watching=true;
+  updateButtons();
   poll();
 })();

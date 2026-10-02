@@ -1,4 +1,10 @@
 for (const form of document.querySelectorAll('[data-module]')) {
+  form.querySelector('[data-use-default-prompt]').addEventListener('click', () => {
+    const field = form.querySelector('textarea[name="prompt"]');
+    field.value = form.querySelector('template[data-default-prompt]').content.textContent.trim();
+    form.querySelector('[role="status"]').textContent = '已填入推荐模板，尚未保存。';
+    field.focus();
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const output = form.querySelector('[role="status"]'), fields = new FormData(form);

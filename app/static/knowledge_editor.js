@@ -10,6 +10,32 @@ const prompt = document.querySelector('#knowledge-prompt'), reference = document
 const category = document.querySelector('#knowledge-category'), verified = document.querySelector('#knowledge-verified');
 const correction = document.querySelector('#correction-content'), sources = document.querySelector('#correction-sources');
 let current = null;
+const correctionDraftKey = versionId => `learning-knowledge-correction-draft-${questionId}-${versionId}`;
+function rememberCorrectionDraft() {
+  if (current) tabLearningStore.set(correctionDraftKey(current.version_id),
+    {content:correction.value, sources:sources.value});
+}
+correction.addEventListener('input', rememberCorrectionDraft);
+sources.addEventListener('input', rememberCorrectionDraft);
+function showPendingRecovery() {
+  for (const kind of ['content', 'correction']) {
+    const pending = learningStore.get(`learning-knowledge-${questionId}-${kind}`);
+    if (!pending) continue;
+    if (!status.textContent) status.textContent = '上次保存结果未确认，请恢复原请求后再继续编辑。';
+    const retry = document.createElement('button');
+    retry.className = 'knowledge-recovery';
+    retry.textContent = kind === 'correction' ? '恢复上次参考校正' : '恢复上次版本保存';
+    retry.onclick = async () => {
+      if (!current) {
+        const versionId = kind === 'correction' && pending.path.match(/^\/api\/versions\/([^/]+)\/correction$/)?.[1];
+        if (versionId && [...versionSelect.options].some(option => option.value === versionId)) versionSelect.value = versionId;
+        await load();
+      }
+      if (current) await save(kind, pending);
+    };
+    status.append(retry);
+  }
+}
 for (const field of [prompt, reference]) field.addEventListener('input', () => { verified.checked = false; });
 function renderMaterials(target, label, values, role) {
   target.replaceChildren();
@@ -36,13 +62,17 @@ async function load() {
     verified.checked = current.reference_verification.verified;
     correction.value = current.reference_correction?.content || '';
     sources.value = (current.reference_correction?.sources || []).join('\n');
+    const draft = tabLearningStore.get(correctionDraftKey(current.version_id));
+    if (draft && typeof draft.content === 'string' && typeof draft.sources === 'string') {
+      correction.value = draft.content; sources.value = draft.sources;
+    }
     renderMaterials(document.querySelector('#knowledge-prompt-materials'), '冻结题干中的图片与表格', current.prompt_materials, 'prompt');
     renderMaterials(document.querySelector('#knowledge-reference-materials'), '冻结参考中的图片与表格', current.reference_materials, 'reference');
     document.querySelector('#knowledge-fields').hidden = false;
     document.querySelector('#knowledge-derived').hidden = !current.editable;
     status.textContent = '已读取保存内容。修改题干或答案后，需要重新核对才能勾选核验。';
   } catch (error) { status.textContent = error.message; }
-  finally { unlock(); }
+  finally { unlock(); showPendingRecovery(); }
 }
 document.querySelector('#load-knowledge').onclick = load;
 async function save(kind, pending) {
@@ -57,7 +87,16 @@ async function save(kind, pending) {
   const key = `learning-knowledge-${questionId}-${kind}`;
   try {
     const data = await savedRequest(key, path, body, 'PUT');
-    if (isCorrection) current.reference_correction = data;
+    if (isCorrection) {
+      const targetVersion = path.match(/^\/api\/versions\/([^/]+)\/correction$/)?.[1];
+      if (targetVersion === current.version_id) {
+        current.reference_correction = data;
+        const currentSources = sources.value.split('\n').map(line => line.trim()).filter(Boolean);
+        if (correction.value === body.content && JSON.stringify(currentSources) === JSON.stringify(body.sources)) {
+          tabLearningStore.remove(correctionDraftKey(targetVersion));
+        }
+      }
+    }
     else {
       if (data.current_version_id && data.current_version_id !== data.version_id) {
         const select = document.querySelector('#knowledge-version');
@@ -77,15 +116,16 @@ async function save(kind, pending) {
       document.querySelector('#question-metadata').textContent = body.category_path + ' · 派生题';
       document.querySelector('#knowledge-verification-status').textContent = body.reference_verified ? '当前参考已由你核对' : '当前参考待核对，不能用于自动评分；你仍可手动评价。';
     }
-    status.textContent = isCorrection ? '校正已保存；新评价会使用它，历史请求保持原依据。' : '新版本已保存。已安排的任务和旧作答仍使用原版本。';
+    status.textContent = isCorrection ?
+      (correction.value === body.content ? '校正已保存；新评价会使用它，历史请求保持原依据。' : '上次校正已恢复；当前输入仍是草稿，请另行保存。') :
+      '新版本已保存。已安排的任务和旧作答仍使用原版本。';
+    showPendingRecovery();
   } catch (error) {
     status.textContent = error.message;
-    if (error.pending) {
-      const retry = document.createElement('button'); retry.textContent = '恢复上次保存';
-      retry.onclick = () => save(kind, error.pending); status.append(retry);
-    }
+    if (error.pending) showPendingRecovery();
   } finally { unlock(); }
 }
 document.querySelector('#save-knowledge').onclick = () => save('content');
 document.querySelector('#save-correction').onclick = () => save('correction');
+showPendingRecovery();
 })();

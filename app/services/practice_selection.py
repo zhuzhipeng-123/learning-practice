@@ -61,7 +61,7 @@ def validate_selection_sources(connection, request_key, candidates):
         original = frozen.get(candidate['id'])
         if (not original or candidate['version_id'] != original.get('version_id')
                 or candidate['prompt'] != original['title'] or candidate['category_path'] != original['module']):
-            raise ValueError('题库在选题期间发生变化，请重新确认出题；未将旧的选题判断用于新版本。')
+            raise ModelJobError('题库在选题期间发生变化，请重新确认出题；未将旧的选题判断用于新版本。')
 
 
 def validate_selection(context, payload):

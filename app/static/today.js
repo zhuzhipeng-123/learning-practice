@@ -3,6 +3,9 @@ const feedback = document.querySelector('#plan-result');
 const adoptLegacy = document.querySelector('#adopt-legacy');
 const scopeInputs = [...document.querySelectorAll('.module-scope')];
 const savedScope = JSON.parse(document.querySelector('#saved-theory-scope').textContent);
+function hideSettledPlanFeedback() {
+  if (!feedback.querySelector('button')) feedback.hidden = true;
+}
 function applyScope(ids) {
   const selected = new Set(ids);
   scopeInputs.forEach(input => { input.checked = selected.has(input.dataset.moduleId); });
@@ -18,11 +21,11 @@ function updateSummary() {
   document.querySelector('#document-scope-count').textContent = `${selected} / ${scopeInputs.length} 份`;
 }
 scopeInputs.forEach(input => input.addEventListener('change', () => {
-  updateSummary(); showSavedTasks(); feedback.hidden = true;
+  updateSummary(); showSavedTasks(); hideSettledPlanFeedback();
 }));
 document.querySelector('#select-all-documents')?.addEventListener('click', () => {
   scopeInputs.forEach(input => { input.checked = true; });
-  updateSummary(); showSavedTasks(); feedback.hidden = true;
+  updateSummary(); showSavedTasks(); hideSettledPlanFeedback();
 });
 updateSummary();
 const choices = [...scopeInputs, document.querySelector('#code-target'), document.querySelector('#theory-target')];
@@ -41,30 +44,47 @@ function showSavedTasks() {
 }
 choices.forEach(input => input.addEventListener('input', () => {
   showSavedTasks();
-  feedback.hidden = true;
+  hideSettledPlanFeedback();
 }));
+function selectionFor(codeTarget, theoryTarget, selectedScope) {
+  const selected = new Set(selectedScope);
+  return JSON.stringify(choices.map(input => input.type === 'checkbox'
+    ? selected.has(input.dataset.moduleId)
+    : String(input.id === 'code-target' ? codeTarget : theoryTarget)));
+}
 async function applyPlan(data, body) {
-  const preserveSelection = !body && selectionState() !== originalSelection;
-  generate.dataset.planId = data.plan_id;
+  const sentSelection = body
+    ? selectionFor(body.code_target, body.theory_target, body.theory_scope ?? savedScope)
+    : originalSelection;
+  const preserveSelection = selectionState() !== sentSelection;
   const html = await requestText('/', {cache:'no-store'});
   const documentCopy = new DOMParser().parseFromString(html, 'text/html');
-  if (documentCopy.querySelector('#create-plan').dataset.batchKey !== data.batch_key) throw Error('题单已在其他页面更新，请刷新后重新出题。');
-  for (const id of ['daily-practice','plan-progress']) {
-    const region = documentCopy.getElementById(id);
-    if (!region) throw Error('题量已保存，请重新读取题单。');
-    document.getElementById(id).replaceWith(region);
+  if (documentCopy.querySelector('#create-plan').dataset.batchKey !== data.batch_key) {
+    const error = Error('题单已在其他页面更新，请读取最新题单后再决定。');
+    error.staleBatch = true;
+    throw error;
   }
-  const selectedScope = JSON.parse(documentCopy.querySelector('#saved-theory-scope').textContent);
+  const regions = ['daily-practice','plan-progress'].map(id => [id,documentCopy.getElementById(id)]);
+  const savedCode = documentCopy.getElementById('code-target');
+  const savedTheory = documentCopy.getElementById('theory-target');
+  const scopeText = documentCopy.querySelector('#saved-theory-scope')?.textContent;
+  if (regions.some(([,region]) => !region) || !savedCode || !savedTheory || !scopeText)
+    throw Error('题量已保存，请重新读取题单。');
+  const selectedScope = JSON.parse(scopeText);
+  regions.forEach(([id,region]) => document.getElementById(id).replaceWith(region));
   if (!preserveSelection) {
-    for (const input of [document.querySelector('#code-target'),document.querySelector('#theory-target')]) input.value = documentCopy.getElementById(input.id).value;
+    document.querySelector('#code-target').value = savedCode.value;
+    document.querySelector('#theory-target').value = savedTheory.value;
     applyScope(selectedScope);
     updateSummary();
-    originalSelection = selectionState();
   }
+  originalSelection = selectionFor(savedCode.value, savedTheory.value, selectedScope);
+  generate.dataset.planId = data.plan_id;
   generate.dataset.batchKey = documentCopy.querySelector('#create-plan').dataset.batchKey;
   ready = true; generate.textContent = '替换今天的题单'; showSavedTasks();
   const shortages = Object.entries(data.shortages || {}).map(([kind,n])=>`${kind==='code'?'代码':kind==='unallocated'?'八股总计':kind}缺 ${n} 题`).join('；');
-  feedback.textContent = shortages ? `题量已保存。${shortages}。可调整范围或更新题库后再次保存。` : '题量已保存，下面的题单已更新。';
+  feedback.textContent = (shortages ? `题量已保存。${shortages}。可调整范围或更新题库后再次保存。` : '题量已保存，下面的题单已更新。')
+    + (preserveSelection ? ' 当前新选择尚未应用。' : '');
 }
 async function savePlan(body, path, method) {
   const unlock = lockControls([generate, adoptLegacy, ...choices].filter(Boolean));
@@ -76,8 +96,12 @@ async function savePlan(body, path, method) {
     try { await applyPlan(data, body); }
     catch (error) {
       feedback.textContent = error.message;
-      const retry = document.createElement('button'); retry.textContent = '重新读取已保存的题单';
-      retry.onclick = async () => { try { await applyPlan(data, body); } catch (failure) { feedback.textContent = failure.message; } };
+      const retry = document.createElement('button');
+      retry.textContent = error.staleBatch ? '读取最新题单' : '重新读取已保存的题单';
+      retry.onclick = async () => {
+        try { if (error.staleBatch) await refreshToday(); else await applyPlan(data, body); }
+        catch (failure) { feedback.textContent = failure.message; }
+      };
       feedback.append(retry);
     }
   } catch(error) {

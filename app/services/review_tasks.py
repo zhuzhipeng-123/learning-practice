@@ -25,17 +25,21 @@ def start_review_task(
         raise ValueError("question has no active review round")
     pending = connection.execute(
         "SELECT t.id FROM task t JOIN question_version v ON v.id=t.question_version_id "
+        "JOIN daily_plan p ON p.id=t.plan_id "
         "WHERE t.question_id=? AND t.status IN ('pending', 'in_progress') "
-        "AND v.review_basis_id=? ORDER BY t.created_at LIMIT 1",
-        (question_id, active["review_basis_id"]),
+        "AND v.review_basis_id=? AND (t.origin NOT IN ('daily','free_practice') "
+        "OR p.plan_date=?) ORDER BY t.created_at LIMIT 1",
+        (question_id, active["review_basis_id"], plan_date.isoformat()),
     ).fetchone()
     if pending is not None:
         result = {"task_id": pending["id"], "created": False}
         _save_idempotent(connection, request_key, "start_review", payload, result, datetime.now(UTC).isoformat())
         return result
     conflict = connection.execute(
-        "SELECT id FROM task WHERE question_id=? AND status IN ('pending','in_progress') "
-        "ORDER BY created_at LIMIT 1", (question_id,),
+        "SELECT t.id FROM task t JOIN daily_plan p ON p.id=t.plan_id "
+        "WHERE t.question_id=? AND t.status IN ('pending','in_progress') "
+        "AND (t.origin NOT IN ('daily','free_practice') OR p.plan_date=?) "
+        "ORDER BY t.created_at LIMIT 1", (question_id, plan_date.isoformat()),
     ).fetchone()
     if conflict:
         result = {'task_id': conflict['id'], 'created': False, 'version_conflict': True,

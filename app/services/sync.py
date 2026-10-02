@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.domain import QuestionDraft
+from app.parsers.block_tree import ordered_blocks
 from app.storage.ids import new_id
 from app.storage.transactions import atomic, transaction
 
@@ -31,10 +32,19 @@ def validate_blocks(blocks: list[dict[str, Any]]) -> None:
     if "" in block_ids or len(block_ids) != len(set(block_ids)):
         raise SyncIntegrityError("block IDs are missing or duplicated")
     known = set(block_ids)
+    seen_child_ids: set[str] = set()
     for block in blocks:
         for child_id in block.get("children", []):
             if child_id not in known:
                 raise SyncIntegrityError(f"missing child block: {child_id}")
+            if child_id in seen_child_ids:
+                raise SyncIntegrityError("来源文档中子块被重复引用，不能确认解析完整性")
+            seen_child_ids.add(child_id)
+    if seen_child_ids:
+        try:
+            ordered_blocks(blocks)
+        except ValueError as error:
+            raise SyncIntegrityError(str(error)) from error
 
 
 @atomic

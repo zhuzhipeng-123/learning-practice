@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sqlite3
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from threading import BoundedSemaphore, Event
@@ -10,6 +11,7 @@ from app.adapters.lark_cli import LarkCliClient
 from app.adapters.wiki_reader import read_wiki_tree
 from app.services.alignment_report import empty_inventory_changes
 from app.services.source_sync import sync_registered_source
+from app.services.sync import SyncIntegrityError
 from app.services.wiki_sources import reconcile_tree
 from app.storage.database import connect_database
 from app.storage.ids import new_id
@@ -47,6 +49,9 @@ def align_source_tree(connection, source_id, analyze, client=None, change_note='
         remote = client or LarkCliClient()
         if '/wiki/' in root['wiki_url']:
             tree = read_wiki_tree(remote, root['wiki_url'], root['identity'])
+            if (not tree['nodes'] or tree['nodes'][0]['obj_type'] != 'docx'
+                    or tree['nodes'][0]['obj_token'] != root['document_id']):
+                raise SyncIntegrityError('Wiki 根节点不再指向已登记的 Docx 文档')
             summary.update(tree_complete=tree['complete'], tree_errors=tree['errors'], discovered_nodes=len(tree['nodes']))
             sources, changes = reconcile_tree(connection, root, tree)
             summary['document_changes'] = changes
@@ -66,7 +71,7 @@ def align_source_tree(connection, source_id, analyze, client=None, change_note='
                     future.result()
                 stage = 'aggregation'
                 _aggregate(summary)
-                _save(connection, run_id, summary)
+                _save_progress(connection, run_id, summary)
                 stage = 'documents'
         if change_note:
             stage = 'review'
@@ -92,8 +97,9 @@ def align_source_tree(connection, source_id, analyze, client=None, change_note='
 
 
 def _align_document(location, item, analyze, remote, model_unavailable=None):
-    connection = connect_database(location)
+    connection = None
     try:
+        connection = connect_database(location)
         item['status'] = 'reading'
         result = sync_registered_source(connection, item['source_id'], remote)
         result['change_note'] = item.get('change_note', '')
@@ -112,7 +118,8 @@ def _align_document(location, item, analyze, remote, model_unavailable=None):
         logging.getLogger(__name__).exception('Document alignment failed: %s', item['source_id'])
         item.update(status='failed', error=str(error))
     finally:
-        connection.close()
+        if connection is not None:
+            connection.close()
 
 
 def _aggregate(summary):
@@ -135,6 +142,16 @@ def _save(connection, run_id, summary, status='running'):
     with transaction(connection):
         connection.execute('UPDATE alignment_run SET status=?,summary_json=?,finished_at=? WHERE id=?',
                            (status, json.dumps(summary, ensure_ascii=False), None if status == 'running' else datetime.now(UTC).isoformat(), run_id))
+
+
+def _save_progress(connection, run_id, summary):
+    """A busy database may delay an interim report; the final write stays required."""
+    try:
+        _save(connection, run_id, summary)
+    except sqlite3.OperationalError as error:
+        if not any(word in str(error).lower() for word in ('locked', 'busy')):
+            raise
+        logging.getLogger(__name__).warning('Alignment progress save delayed by database lock')
 
 
 def _review_changes(connection, source_id, run_id, summary):

@@ -29,7 +29,7 @@ packages = ["app", "scripts"]
 
 [dependency-groups]
 dev = [
-  "pytest>=8.4,<9",
+  "pytest>=9.0.3,<10",
   "ruff>=0.12,<1",
 ]
 

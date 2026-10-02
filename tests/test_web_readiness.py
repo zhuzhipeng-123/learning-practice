@@ -114,6 +114,7 @@ def test_recomputed_output_mismatch_cannot_be_approved_by_model():
 def test_saved_interview_remains_readable_without_a_history_module():
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
+        db.execute("DELETE FROM source_provenance WHERE source_id='source-theory'")
         db.execute("DELETE FROM source WHERE id='source-theory'")
         session, _ = interview(db)
         response = client.get('/history')
@@ -153,6 +154,7 @@ def test_correction_banner_does_not_reveal_answer_or_record_exposure():
     from app.services.reference_corrections import save_correction
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
+        db.execute("DELETE FROM source_provenance WHERE source_id='source-theory'")
         db.execute("DELETE FROM source WHERE id='source-theory'")
         seed_question(db, 'theory')
         task = make_plan(db, 'theory')

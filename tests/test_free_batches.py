@@ -18,6 +18,8 @@ from app.services.free_batches import (
     run_batch,
 )
 from app.services.learning_clock import local_today
+from app.services.model_budget import ModelInputError
+from app.services.model_jobs import ModelJobError
 from app.services.tasks import IdempotencyConflictError
 from app.storage.database import connect_database, initialize_database
 from tests.helpers import remove_migrations_after
@@ -106,6 +108,74 @@ def test_batch_survives_same_day_response_loss_but_expires_after_midnight(databa
     new = queue_batch(database, spec(), 'next-day')
     assert new['id'] != batch['id']
     assert database.execute('SELECT plan_id FROM free_practice_batch WHERE id=?', (new['id'],)).fetchone()[0] != old_plan
+
+
+@pytest.mark.parametrize('error_type', [RuntimeError, ValueError])
+def test_unexpected_free_batch_error_does_not_expose_internal_details(database, monkeypatch, manual_batches, error_type):
+    batch = queue_batch(database, spec(), 'internal-error')
+    location = Path(database.execute('PRAGMA database_list').fetchone()[2])
+
+    def fail(*args, **kwargs):
+        raise error_type('internal-secret-and-path')
+
+    monkeypatch.setattr('app.services.free_batches.execute_free_request', fail)
+    run_batch(location, batch['id'])
+    state = batch_state(database, batch['id'])
+    assert state['status'] == 'failed'
+    assert 'internal-secret-and-path' not in state['error']
+    assert '重试' in state['error']
+
+
+@pytest.mark.parametrize('error_type', [ModelJobError, ModelInputError])
+def test_free_batch_keeps_actionable_validation_error(database, monkeypatch, manual_batches, error_type):
+    batch = queue_batch(database, spec(), 'validation-error')
+    location = Path(database.execute('PRAGMA database_list').fetchone()[2])
+
+    def fail(*args, **kwargs):
+        raise error_type('题库在选题期间发生变化，请重新确认出题')
+
+    monkeypatch.setattr('app.services.free_batches.execute_free_request', fail)
+    run_batch(location, batch['id'])
+    assert batch_state(database, batch['id'])['error'] == '题库在选题期间发生变化，请重新确认出题'
+
+
+def test_failed_variant_quality_can_retry_frozen_batch(database, monkeypatch, manual_batches):
+    from app.services.llm_config import get_module_config, save_module_config
+    from tests.quality_fixtures import quality_result
+
+    pool(database, 2, 'code')
+    database.commit()
+    batch = queue_batch(database, spec(), 'quality-failure')
+    state = {'passes': False}
+
+    def review(messages, **kwargs):
+        context = json.loads(messages[1]['content'])
+        return SimpleNamespace(content=json.dumps(quality_result(context['items'], state['passes'])), model='fake')
+
+    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
+    monkeypatch.setattr('app.services.question_quality.client_for_config', lambda _: SimpleNamespace(complete=review))
+    location = Path(database.execute('PRAGMA database_list').fetchone()[2])
+    run_batch(location, batch['id'])
+    assert batch_state(database, batch['id'])['status'] == 'failed'
+    assert database.execute('SELECT COUNT(*) FROM question_derivation').fetchone()[0] == 0
+    frozen = json.loads(database.execute("SELECT r.config_json FROM model_request r JOIN model_job j ON j.id=r.job_id "
+        "WHERE j.purpose='question_quality' ORDER BY j.rowid LIMIT 1").fetchone()[0])
+
+    current = get_module_config(database, 'question_quality')
+    save_module_config(database, 'question_quality', 'changed-model', 'Changed quality prompt for new requests.', current['max_tokens'])
+    state['passes'] = True
+    retry_batch(database, batch['id'])
+    run_batch(location, batch['id'])
+    assert batch_state(database, batch['id'])['status'] == 'complete'
+    assert database.execute('SELECT COUNT(*) FROM question_derivation').fetchone()[0] == 1
+    reviews = database.execute("SELECT r.config_json,r.response_text FROM model_request r JOIN model_job j ON j.id=r.job_id "
+        "WHERE j.purpose='question_quality' ORDER BY j.rowid").fetchall()
+    assert len(reviews) == 2
+    assert not json.loads(reviews[0]['response_text'])['items'][0]['answer_matches']
+    retried = json.loads(reviews[-1]['config_json'])
+    assert retried['system_prompt'] == frozen['system_prompt']
+    assert retried['model'] == frozen['model']
+    assert batch_state(database, batch['id'])['result']['added'] == 1
 
 
 def test_latest_batch_is_restored_by_fresh_entry_without_model_calls(monkeypatch, manual_batches):

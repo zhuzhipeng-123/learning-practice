@@ -2,8 +2,9 @@ import json
 import sqlite3
 from datetime import UTC, date, datetime
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -13,6 +14,7 @@ from app.routes.model_errors import model_error_response
 from app.services.candidates import CandidateError, approve_candidate, reject_candidate
 from app.services.exports import ExportError, export_learning_data, verify_export
 from app.services.interview import (
+    InterviewError,
     add_turn,
     create_derived_theory_question,
     end_session,
@@ -25,6 +27,7 @@ from app.storage.dependencies import get_database
 
 router = APIRouter(prefix="/api")
 Database = Annotated[sqlite3.Connection, Depends(get_database)]
+_EXPORT_LOCK = Lock()
 
 
 class TurnRequest(BaseModel):
@@ -58,7 +61,7 @@ class ReviewPreviewRequest(BaseModel):
 
 
 class InterviewPoolRequest(BaseModel):
-    pool: Literal['review', 'classic'] = 'review'
+    pool: Literal['review', 'classic', 'original'] = 'review'
     job_focus: str = Field(default='', max_length=2000)
 
 
@@ -117,7 +120,7 @@ def prepare_interview(body: InterviewChoice, database: Database, idempotency_key
     from app.services.interview_setup import prepare_interview
     try:
         return prepare_interview(database, body.question_id, body.custom_question, body.job_focus, idempotency_key)
-    except ValueError as error:
+    except (ValueError, InterviewError) as error:
         raise HTTPException(409, str(error)) from error
 
 
@@ -127,7 +130,7 @@ def pool_interview(body: InterviewPoolRequest, database: Database,
     from app.services.interview_setup import prepare_pool_interview
     try:
         return prepare_pool_interview(database, body.pool, body.job_focus, idempotency_key)
-    except ValueError as error:
+    except (ValueError, InterviewError) as error:
         raise HTTPException(409, str(error)) from error
 
 
@@ -142,7 +145,10 @@ def approve(candidate_id: str, database: Database, body: CandidateDecision | Non
 
 @router.post("/candidates/{candidate_id}/reject")
 def reject(candidate_id: str, database: Database):
-    reject_candidate(database, candidate_id)
+    try:
+        reject_candidate(database, candidate_id)
+    except CandidateError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     return {"status": "rejected"}
 
 
@@ -169,13 +175,19 @@ def reevaluate(attempt_id: str, database: Database,
 
 @router.post("/interviews")
 def create_interview(body: InterviewStartRequest, database: Database):
-    return {"session_id": start_session(database, body.task_id, body.created_at)}
+    try:
+        return {"session_id": start_session(database, body.task_id, body.created_at)}
+    except InterviewError as error:
+        raise HTTPException(409, str(error)) from error
 
 
 @router.post("/interviews/{session_id}/turns")
 def create_turn(session_id: str, body: TurnRequest, database: Database,
                 idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None):
-    turn_id = add_turn(database, session_id, body.role, body.content, datetime.now(UTC), idempotency_key, body.expected_revision)
+    try:
+        turn_id = add_turn(database, session_id, body.role, body.content, datetime.now(UTC), idempotency_key, body.expected_revision)
+    except InterviewError as error:
+        raise HTTPException(409, str(error)) from error
     return {"turn_id": turn_id, 'turn_count': database.execute('SELECT COUNT(*) FROM interview_turn WHERE session_id=?', (session_id,)).fetchone()[0]}
 
 
@@ -246,13 +258,30 @@ def create_reflection(author: str, body: ReflectionRequest, database: Database,
 
 
 @router.post("/exports", response_class=FileResponse)
-def create_export(request: Request, database: Database):
+def create_export(request: Request, database: Database,
+                  idempotency_key: Annotated[str | None, Header(alias='Idempotency-Key')] = None):
     root = Path(request.app.state.database_path).parent
-    destination = root / "backups" / f"learning-export-{datetime.now(UTC):%Y%m%d%H%M%S}-{uuid4().hex}.zip"
-    try:
-        export_learning_data(database, destination, root / "media")
-    except ExportError as error:
-        raise HTTPException(409, str(error)) from error
+    key = None
+    if idempotency_key is not None:
+        try:
+            key = UUID(idempotency_key).hex
+        except ValueError as error:
+            raise HTTPException(422, '备份请求标识无效，请重新发起下载') from error
+    with _EXPORT_LOCK:
+        previous = sorted((root / 'backups').glob(f'learning-export-*-req-{key}.zip')) if key else []
+        if previous:
+            destination = previous[-1]
+            try:
+                verify_export(destination, root / 'restore-check')
+            except ExportError as error:
+                raise HTTPException(409, '上次备份未通过核验，请重新下载：' + str(error)) from error
+        else:
+            suffix = f'req-{key}' if key else uuid4().hex
+            destination = root / 'backups' / f'learning-export-{datetime.now(UTC):%Y%m%d%H%M%S}-{suffix}.zip'
+            try:
+                export_learning_data(database, destination, root / 'media')
+            except ExportError as error:
+                raise HTTPException(409, str(error)) from error
     return FileResponse(destination, filename="learning-export.zip")
 
 
@@ -260,10 +289,10 @@ def create_export(request: Request, database: Database):
 def verify_latest_export(request: Request, database: Database):
     del database
     root = Path(request.app.state.database_path).parent
-    archives = sorted((root / "backups").glob("learning-export-*.zip"))
+    archives = list((root / "backups").glob("learning-export-*.zip"))
     if not archives:
         raise HTTPException(404, "请先导出学习数据")
-    archive = archives[-1]
+    archive = max(archives, key=lambda path: (path.stat().st_mtime_ns, path.name))
     restore = root / "restore-check"
     try:
         return verify_export(archive, restore)

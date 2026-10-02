@@ -5,11 +5,12 @@ const output = document.querySelector('#interview-output');
 const input = document.querySelector('#interview-answer');
 const mainQuestion = document.querySelector('[data-main-question]');
 const mainQuestionFallback = mainQuestion.textContent;
-requestJSON(`/api/questions/${root.dataset.questionId}/versions/${root.dataset.questionVersion}/prompt-materials`)
+const loadMainMaterials = () => requestJSON(`/api/questions/${root.dataset.questionId}/versions/${root.dataset.questionVersion}/prompt-materials`)
   .then(data => learningMaterials.render(mainQuestion, data.materials,
     blockId => `/api/questions/${root.dataset.questionId}/versions/${root.dataset.questionVersion}/materials/${encodeURIComponent(blockId)}`,
     mainQuestionFallback))
-  .catch(() => { /* Keep the frozen plain-text question available. */ });
+  .catch(() => learningMaterials.showLoadFailure(mainQuestion, loadMainMaterials));
+loadMainMaterials();
 const draftStore = tabLearningStore;
 const draftKey = `learning-interview-draft-${sessionId}`;
 const draftRevisionKey = `${draftKey}-revision`;
@@ -58,8 +59,7 @@ async function showReference(turnId, generate=false) {
       const correction = document.createElement('p'); correction.textContent = '本版本参考校正：' + data.reference_correction.content;
       content.append(correction);
       for (const url of data.reference_correction.sources) {
-        const link = document.createElement('a'); link.href = url; link.textContent = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-        content.append(document.createElement('br'), link);
+        appendReferenceSource(content, url);
       }
     }
   } catch (error) {

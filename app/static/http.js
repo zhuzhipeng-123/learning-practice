@@ -68,6 +68,26 @@ function createLearningStore(storageName) {
 window.learningStore = createLearningStore('localStorage');
 window.tabLearningStore = createLearningStore('sessionStorage');
 
+window.appendReferenceSource = function(target, source) {
+  let href = null;
+  if (typeof source === 'string' && !/[\p{White_Space}\\\x00-\x1f]/u.test(source)) {
+    try {
+      const parsed = new URL(source);
+      if (parsed.protocol === 'https:' && parsed.hostname && parsed.port !== '0' && !parsed.username && !parsed.password) href = parsed.href;
+    } catch { /* Old or restored records may contain malformed links. */ }
+  }
+  const node = document.createElement(href ? 'a' : 'span');
+  if (href) {
+    node.href = href;
+    node.textContent = source;
+    node.target = '_blank';
+    node.rel = 'noopener noreferrer';
+  } else {
+    node.textContent = '来源链接不安全或已失效，请在版本页修改。';
+  }
+  target.append(document.createElement('br'), node);
+};
+
 window.bindDraft = function(input, key, store=learningStore) {
   if (!input) return {clear() {}};
   const restored = store.get(key);

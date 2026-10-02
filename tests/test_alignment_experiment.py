@@ -13,9 +13,31 @@ from app.services.alignment_experiment import (
     validate_model_result,
 )
 from scripts.alignment_experiment_cases import build_cases, repeat_case_ids
-from scripts.run_alignment_experiment import run
+from scripts.run_alignment_experiment import _atomic_write, run
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_checkpoint_replace_retries_transient_file_lock(tmp_path, monkeypatch):
+    checkpoint = tmp_path / 'experiment.json'
+    checkpoint.write_text('{"step": 0}', encoding='utf-8')
+    original_replace = Path.replace
+    calls = []
+
+    def locked_twice(self, target):
+        calls.append(self)
+        if len(calls) <= 2:
+            raise PermissionError(13, 'synthetic file lock')
+        return original_replace(self, target)
+
+    monkeypatch.setattr(Path, 'replace', locked_twice)
+    monkeypatch.setattr('scripts.run_alignment_experiment.time.sleep', lambda _seconds: None)
+    _atomic_write(checkpoint, {'step': 1})
+
+    assert 3 <= len(calls) <= 10
+    assert len(set(calls)) == 1
+    assert json.loads(checkpoint.read_text(encoding='utf-8')) == {'step': 1}
+    assert list(tmp_path.iterdir()) == [checkpoint]
 
 
 def _valid_item(case):

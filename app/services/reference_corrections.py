@@ -2,7 +2,7 @@
 
 import json
 from datetime import UTC, datetime
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from app.services.tasks import IdempotencyConflictError, _load_idempotent, _save_idempotent
 from app.storage.ids import new_id
@@ -21,8 +21,8 @@ def save_correction(connection, version_id, content, sources, request_key=None, 
         raise IdempotencyConflictError('校正已更新，请重新读取再保存；当前草稿仍保留')
     if (not isinstance(content, str) or not 10 <= len(content.strip()) <= 8000
             or not isinstance(sources, list) or not 1 <= len(sources) <= 10
-            or any(not isinstance(url, str) or urlparse(url).scheme != 'https' or not urlparse(url).hostname for url in sources)):
-        raise ValueError('校正需要明确内容和可核对的 HTTPS 来源')
+            or any(not _valid_https_source(url) for url in sources)):
+        raise ValueError('校正需要明确内容和不含账号信息的有效 HTTPS 来源')
     if not connection.execute('SELECT 1 FROM question_version WHERE id=?', (version_id,)).fetchone():
         raise ValueError('题目版本不存在')
     now, correction_id = datetime.now(UTC).isoformat(), new_id('correction')
@@ -48,3 +48,15 @@ def get_correction(connection, version_id):
 
 def attach_corrections(connection, questions):
     return [{**dict(q), 'reference_correction': get_correction(connection, q['version_id'])} for q in questions]
+
+
+def _valid_https_source(url):
+    if not isinstance(url, str) or any(char.isspace() or ord(char) < 32 or char == '\\' for char in url):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return (parsed.scheme == 'https' and bool(parsed.hostname)
+                and parsed.username is None and parsed.password is None
+                and (parsed.port is None or parsed.port > 0))
+    except ValueError:
+        return False

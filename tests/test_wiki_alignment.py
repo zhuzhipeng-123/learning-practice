@@ -1,9 +1,12 @@
+import sqlite3
 from dataclasses import replace
 from types import SimpleNamespace
 
+import pytest
+
 from app.adapters.wiki_reader import read_wiki_tree
 from app.services.source_state import observe_missing_questions
-from app.services.sync import publish_snapshot
+from app.services.sync import SyncIntegrityError, publish_snapshot
 from app.services.wiki_alignment import _aggregate, align_source_tree
 from app.services.wiki_sources import reconcile_tree, source_prefix
 from tests.helpers import add_source
@@ -35,6 +38,25 @@ def test_recursive_tree_reads_every_page_and_depth():
     assert {item['path'] for item in tree['nodes']} == {'root', 'root > folder', 'root > sibling', 'root > folder > nested'}
 
 
+def test_wiki_root_must_match_registered_node_token():
+    with pytest.raises(SyncIntegrityError, match='根节点'):
+        read_wiki_tree(Wiki(), 'https://example.feishu.cn/wiki/another-root', 'bot')
+
+
+def test_child_from_another_space_cannot_enter_source_tree():
+    class WrongSpace(Wiki):
+        def run_read(self, args):
+            result = super().run_read(args)
+            if args[1] == '+node-list' and '--page-token' not in args:
+                result.data['nodes'][0]['space_id'] = 'unrelated-space'
+            return result
+
+    tree = read_wiki_tree(WrongSpace(), 'https://example.feishu.cn/wiki/root', 'bot')
+    assert not tree['complete']
+    assert [item['node_token'] for item in tree['nodes']] == ['root']
+    assert '空间' in tree['errors'][0]['error']
+
+
 def test_partial_tree_reports_branch_and_cannot_prove_deletion(database):
     add_source(database)
     root = dict(database.execute('SELECT * FROM source').fetchone())
@@ -61,6 +83,7 @@ def test_partial_tree_reports_branch_and_cannot_prove_deletion(database):
 def test_document_move_keeps_source_identity_and_full_prefix(database):
     add_source(database)
     root = dict(database.execute('SELECT * FROM source').fetchone())
+    root['wiki_url'] = 'https://example.feishu.cn/wiki/root'
     tree = read_wiki_tree(Wiki(), root['wiki_url'], 'bot')
     sources, _ = reconcile_tree(database, root, tree)
     nested = next(key for key, path in sources.items() if path.endswith('nested'))
@@ -147,12 +170,59 @@ def test_aggregate_failure_preserves_saved_document_and_reports_stage(database, 
     assert database.execute('SELECT status FROM alignment_run').fetchone()[0] == 'failed'
 
 
+def test_busy_progress_save_does_not_fail_completed_documents(database, monkeypatch):
+    from app.services import wiki_alignment
+
+    add_source(database)
+    database.execute("UPDATE source SET question_type='theory' WHERE id='source-code'")
+    database.commit()
+    raw = [heading('module', 2, 'Agent'), heading('question', 3, 'Why use tools?'),
+           text_block('answer', 'Tools let a model act on external systems.')]
+    client = FakeClient([
+        {'document': {'revision_id': 1}},
+        {'items': raw, 'has_more': False},
+        {'document': {'revision_id': 1}},
+    ])
+    original_save = wiki_alignment._save
+    interrupted = False
+
+    def busy_once(connection, run_id, summary, status='running'):
+        nonlocal interrupted
+        if summary['phase'] == 'documents' and not interrupted:
+            interrupted = True
+            raise sqlite3.OperationalError('database is locked')
+        return original_save(connection, run_id, summary, status)
+
+    monkeypatch.setattr(wiki_alignment, '_save', busy_once)
+    summary = align_source_tree(database, 'source-code', _no_analysis, client)
+
+    assert interrupted
+    assert summary['phase'] == 'finished'
+    assert summary['documents'][0]['status'] == 'complete'
+    assert database.execute('SELECT status FROM alignment_run').fetchone()[0] == 'complete'
+
+
+def test_document_connection_failure_stays_in_document_result(monkeypatch):
+    from app.services import wiki_alignment
+
+    def locked(_location):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(wiki_alignment, 'connect_database', locked)
+    item = {'source_id': 'synthetic', 'path': 'synthetic', 'status': 'pending'}
+    wiki_alignment._align_document('isolated.db', item, _no_analysis, SimpleNamespace())
+
+    assert item['status'] == 'failed'
+    assert item['error'] == 'database is locked'
+
+
 def test_mixed_documents_and_partial_tree_keep_safe_results_separate(database, monkeypatch):
     add_source(database)
     add_source(database, 'source-child')
     database.execute("UPDATE source SET wiki_url='https://example.test/wiki/root' WHERE id='source-code'")
     database.commit()
-    tree = {'complete': False, 'nodes': [], 'errors': [{'path': 'root > denied', 'error': 'denied'}]}
+    root_node = {**node('root'), 'obj_token': 'document-source-code', 'path': 'root'}
+    tree = {'complete': False, 'nodes': [root_node], 'errors': [{'path': 'root > denied', 'error': 'denied'}]}
     monkeypatch.setattr('app.services.wiki_alignment.read_wiki_tree', lambda *args: tree)
     monkeypatch.setattr('app.services.wiki_alignment.reconcile_tree', lambda *args: (
         {'source-code': 'root', 'source-child': 'root > child'},

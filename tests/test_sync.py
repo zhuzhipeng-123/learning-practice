@@ -83,3 +83,18 @@ def test_missing_child_rejects_publish(database: sqlite3.Connection) -> None:
 
     with pytest.raises(SyncIntegrityError):
         publish_snapshot(database, "source-code", "1", "1", broken, [draft()], "v1")
+
+
+def test_cycle_rejects_direct_snapshot_publish(database: sqlite3.Connection) -> None:
+    add_source(database)
+    first = publish_snapshot(database, "source-code", "1", "1", blocks(), [draft()], "v1")
+    broken = [
+        {"block_id": "root", "children": ["child"]},
+        {"block_id": "child", "children": ["root"]},
+    ]
+
+    with pytest.raises(SyncIntegrityError, match="循环"):
+        publish_snapshot(database, "source-code", "2", "2", broken, [], "v1")
+
+    assert database.execute("SELECT snapshot_id FROM source_sync_state").fetchone()[0] == first["snapshot_id"]
+    assert database.execute("SELECT COUNT(*) FROM source_snapshot").fetchone()[0] == 1

@@ -4,18 +4,20 @@ import csv
 import hashlib
 import io
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from threading import BoundedSemaphore
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from threading import BoundedSemaphore, Lock
 
-from app.adapters.lark_cli import LarkCliError, LarkCliPermissionError
+from app.adapters.lark_cli import MAX_MEDIA_BYTES, LarkCliError, LarkCliPermissionError
 from app.parsers.block_tree import ordered_blocks
 from app.parsers.docx import block_text
 from app.storage.ids import new_id
 
 _downloads = BoundedSemaphore(4)
+_archive_lock = Lock()
 
 
 def collect_materials(connection, source, blocks, drafts, client):
@@ -60,8 +62,7 @@ def _collect_one(block, root, source, client):
             item['structure'] = structure
         digest = hashlib.sha256(data).hexdigest()
         destination = root / (digest + extension)
-        if not destination.exists():
-            destination.write_bytes(data)
+        _archive_bytes(destination, data, digest)
         item.update(status="complete", sha256=digest, path=destination.name)
     except LarkCliPermissionError:
         scope = "docs:document.media:download" if kind == "media" else "sheets:spreadsheet:read"
@@ -71,11 +72,48 @@ def _collect_one(block, root, source, client):
     return item
 
 
+def _archive_bytes(destination, data, digest):
+    with _archive_lock:
+        if destination.is_file() and not destination.is_symlink() and _disk_hash(destination) == digest:
+            return
+        staged_path = None
+        try:
+            with NamedTemporaryFile(dir=destination.parent, prefix='archive-',
+                                    suffix=destination.suffix, delete=False) as staged:
+                staged_path = Path(staged.name)
+                staged.write(data)
+            if _disk_hash(staged_path) != digest:
+                raise OSError('staged material hash mismatch')
+            os.replace(staged_path, destination)
+            if _disk_hash(destination) != digest:
+                raise OSError('archived material hash mismatch')
+        finally:
+            if staged_path is not None:
+                staged_path.unlink(missing_ok=True)
+
+
+def _disk_hash(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as archived:
+        for chunk in iter(lambda: archived.read(64 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def archived_bytes_match(path, expected_digest):
+    if not isinstance(expected_digest, str) or not expected_digest:
+        return False
+    try:
+        return _disk_hash(path) == expected_digest
+    except OSError:
+        return False
+
+
 def _read_image(client, token, root, identity):
     with TemporaryDirectory(dir=root, prefix="download-") as temporary:
         target = Path(temporary) / "image.bin"
         client.download_media(token, target, identity)
-        if target.stat().st_size > 32_000_000:
+        if target.stat().st_size > MAX_MEDIA_BYTES:
             raise LarkCliError("image exceeded 32 MB")
         data = target.read_bytes()
     if data.startswith(b"\x89PNG\r\n\x1a\n"):

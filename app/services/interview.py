@@ -13,6 +13,13 @@ class InterviewError(RuntimeError):
     """An interview session transition is invalid."""
 
 
+def _has_unsubmitted_attempt(connection, task_id):
+    return connection.execute(
+        "SELECT 1 FROM attempt WHERE task_id=? AND submitted_at IS NULL LIMIT 1",
+        (task_id,),
+    ).fetchone() is not None
+
+
 @atomic
 def start_session(
     connection: sqlite3.Connection,
@@ -30,6 +37,8 @@ def start_session(
         raise InterviewError("task was not found")
     if task["status"] in {"completed", "cancelled"}:
         raise InterviewError("请选择未完成的任务，或创建一次新的复习任务")
+    if _has_unsubmitted_attempt(connection, task_id):
+        raise InterviewError('这题有未提交的练习答文，请先返回原练习完成作答，再开始面试')
     session_id = new_id("interview")
     connection.execute(
         "INSERT INTO interview_session VALUES (?, ?, ?, 'active', ?, NULL)",
@@ -58,11 +67,13 @@ def add_turn(
     if role not in {"user", "assistant"} or not content.strip() or len(content) > 30000:
         raise ValueError("a valid interview turn is required")
     session = connection.execute(
-        "SELECT status FROM interview_session WHERE id=?",
+        "SELECT status,task_id FROM interview_session WHERE id=?",
         (session_id,),
     ).fetchone()
     if session is None or session["status"] != "active":
         raise InterviewError("interview session is not active")
+    if role == 'user' and _has_unsubmitted_attempt(connection, session['task_id']):
+        raise InterviewError('这题有未提交的练习答文，请先返回原练习完成作答，再继续面试')
     if expected_revision is not None:
         from app.services.interview_conversation import conversation_revision
         if conversation_revision(connection, session_id) != expected_revision:
@@ -77,7 +88,7 @@ def add_turn(
         if role == "user":
             connection.execute(
                 "UPDATE task SET status='completed', completed_at=COALESCE(completed_at, ?) "
-                "WHERE id=(SELECT task_id FROM interview_session WHERE id=?)",
+                "WHERE id=(SELECT task_id FROM interview_session WHERE id=?) AND status!='cancelled'",
                 (created_at.astimezone(UTC).isoformat(), session_id),
             )
             connection.execute("UPDATE question SET first_submitted_at=COALESCE(first_submitted_at,?) "

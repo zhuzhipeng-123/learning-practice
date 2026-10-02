@@ -1,5 +1,6 @@
 """Do not serve mixed Python, template and JavaScript versions after an edit."""
 
+import hashlib
 from pathlib import Path
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -8,8 +9,15 @@ from app.routes.error_pages import error_response
 
 
 def source_signature(root):
-    return tuple(sorted((path.relative_to(root).as_posix(), path.stat().st_mtime_ns, path.stat().st_size)
-                        for path in root.rglob('*') if path.suffix in {'.py', '.html', '.js', '.css'} and path.is_file()))
+    files = []
+    for path in root.rglob('*'):
+        if path.suffix not in {'.py', '.html', '.js', '.css'} or not path.is_file():
+            continue
+        stat = path.stat()
+        with path.open('rb') as source:
+            digest = hashlib.file_digest(source, 'sha256').hexdigest()
+        files.append((path.relative_to(root).as_posix(), stat.st_mtime_ns, stat.st_size, digest))
+    return tuple(sorted(files))
 
 
 class RuntimeVersionGuard(BaseHTTPMiddleware):

@@ -21,7 +21,7 @@
     </nav>
   </header>
   <noscript><p class="notice">浏览记录可以继续；保存回答、生成题目等操作需要启用 JavaScript。请启用后重新打开页面。</p></noscript>
-  <div id="new-day-notice" class="notice" hidden>新的一天开始了，当前输入已保留。保存后 <a href="/">前往今天 →</a></div><main id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
+  <div id="new-day-notice" class="notice" hidden>新的一天开始了，当前输入已保留。保存后 <a href="/">前往今天 →</a></div><main id="main-content" tabindex="-1">{% if source_bootstrap_warning %}<p class="notice" role="alert">{{ source_bootstrap_warning }} <a href="/sources">检查题库来源 →</a></p>{% endif %}{% block content %}{% endblock %}</main>
 <script src="{{ asset_url('rollover.js') }}"></script><script src="{{ asset_url('reflection_view.js') }}"></script>
 </body>
 </html>

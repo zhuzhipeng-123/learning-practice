@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -33,6 +34,19 @@ def test_install_verifier_runs_directly_outside_project_directory(tmp_path):
     result = json.loads(completed.stdout)
     assert result['all_routes_ok'] is True
     assert result['all_resources_present'] is True
+    assert result['resources']['static:candidate.js'] is True
+
+
+def test_install_verifier_discovers_new_template_assets(tmp_path):
+    from scripts.verify_install import resource_status
+    templates = tmp_path / 'app' / 'templates'
+    templates.mkdir(parents=True)
+    (templates / 'future.html').write_text("{{ asset_url('future.js') }}", encoding='utf-8')
+    assert resource_status(tmp_path)['static:future.js'] is False
+    static = tmp_path / 'app' / 'static'
+    static.mkdir()
+    (static / 'future.js').write_text('/* fixture */', encoding='utf-8')
+    assert resource_status(tmp_path)['static:future.js'] is True
 
 
 @pytest.mark.parametrize('path,status', [('/missing-page', 404), ('/practice/missing', 404), ('/days/not-a-date', 422)])
@@ -43,6 +57,7 @@ def test_page_errors_offer_html_recovery(path, status):
     assert response.headers['content-type'].startswith('text/html')
     assert '返回今天' in response.text
     assert '<html lang="zh-CN">' in response.text
+    assert '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">' in response.text
 
 
 @pytest.mark.parametrize('error', [RuntimeError('private stack details'), sqlite3.OperationalError('database is locked')])
@@ -65,7 +80,7 @@ def test_api_missing_resource_stays_json():
     assert response.headers['content-type'].startswith('application/json')
 
 
-@pytest.mark.parametrize('change', ['edit', 'add', 'remove'])
+@pytest.mark.parametrize('change', ['edit', 'add', 'remove', 'same-stat'])
 def test_runtime_changes_block_operations_before_mutation(tmp_path, change):
     from fastapi import FastAPI
 
@@ -85,6 +100,12 @@ def test_runtime_changes_block_operations_before_mutation(tmp_path, change):
             source.write_text('new template requiring new data', encoding='utf-8')
         elif change == 'add':
             (tmp_path / 'new.js').write_text('new API usage', encoding='utf-8')
+        elif change == 'same-stat':
+            before = source.stat()
+            source.write_text('modified', encoding='utf-8')
+            os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+            assert source.stat().st_size == before.st_size
+            assert source.stat().st_mtime_ns == before.st_mtime_ns
         else:
             source.unlink()
         response = client.post('/api/save')
@@ -115,7 +136,7 @@ def test_source_registration_rejects_misleading_links_before_external_read(datab
 
 def test_registered_source_cannot_silently_keep_a_different_question_type(database):
     from app.services.sources import SourceRegistrationError, register_source
-    url = 'https://team.feishu.cn/docx/Token?from=copy#reference'
+    url = 'https://team.feishu.cn/docx/document?from=copy#reference'
     first = register_source(database, url, 'document', 'code')
     assert register_source(database, url, 'document', 'code') == first
     with pytest.raises(SourceRegistrationError, match='另一题型'):
@@ -136,6 +157,7 @@ def test_today_opens_with_footprint_and_ends_with_reflection():
 
 def test_practice_keeps_frozen_correction_entry_without_daily_history_or_classic_actions(monkeypatch):
     from app.services.current_practice import draw_daily_batch
+    from app.services.interview_setup import prepare_pool_interview
     from app.services.learning_clock import local_today
     from app.storage.database import connect_database
     from tests.test_student_workflow import pool
@@ -143,7 +165,7 @@ def test_practice_keeps_frozen_correction_entry_without_daily_history_or_classic
     monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
-        pool(database, 1, 'theory')
+        pool(database, 2, 'theory')
         database.commit()
         batch = draw_daily_batch(database, local_today(), 0, 1, {}, 'b7-page', '')
         task_id = batch['task_ids'][0]
@@ -165,13 +187,49 @@ def test_practice_keeps_frozen_correction_entry_without_daily_history_or_classic
             f'/api/questions/{task["question_id"]}/versions/{task["question_version_id"]}/prompt-materials',
         ).json()['materials']
         assert [item['block_id'] for item in prompt_materials] == ['prompt-image-a', 'prompt-image-b']
+        history = client.get(f'/questions/{task["question_id"]}/history').text
+        assert 'data-classic-question=' in history
+        assert '标为经典面试题' in history
         classic = client.post(
             f'/api/questions/{task["question_id"]}/classic',
             json={'is_classic': True},
             headers={'X-Requested-With': 'learning-practice'},
         )
         assert classic.status_code == 200 and classic.json() == {'is_classic': True}
-        assert client.get(f'/questions/{task["question_id"]}/history').status_code == 200
+        history = client.get(f'/questions/{task["question_id"]}/history').text
+        assert '取消经典标记' in history
+        interview = prepare_pool_interview(database, 'classic', '', 'classic-from-history')
+        chosen = database.execute('SELECT t.question_id FROM interview_session s JOIN task t ON t.id=s.task_id WHERE s.id=?',
+                                  (interview['session_id'],)).fetchone()[0]
+        assert chosen == task['question_id']
+        assert interview['message'] == ''
+        database.close()
+
+
+def test_classic_request_replay_keeps_newer_tab_choice(monkeypatch):
+    from app.storage.database import connect_database
+    from tests.test_student_workflow import pool
+
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client:
+        database = connect_database(app.state.database_path)
+        pool(database, 1, 'theory')
+        database.commit()
+        question_id = database.execute('SELECT id FROM question LIMIT 1').fetchone()[0]
+        path = f'/api/questions/{question_id}/classic'
+        headers = {'X-Requested-With': 'learning-practice'}
+
+        def save(key, chosen, expected):
+            return client.post(path, json={'is_classic': chosen, 'expected_is_classic': expected},
+                               headers={**headers, 'Idempotency-Key': key})
+
+        assert save('classic-first', True, False).json() == {'is_classic': True}
+        assert save('classic-second', False, True).json() == {'is_classic': False}
+        assert save('classic-first', True, False).json() == {'is_classic': True}
+        assert client.get(path).json() == {'is_classic': False}
+        assert save('classic-first', False, False).status_code == 409
+        assert save('classic-stale', True, True).status_code == 409
+        assert client.get(path).json() == {'is_classic': False}
         database.close()
 
 
@@ -189,8 +247,7 @@ def test_narrow_layout_and_rich_content_have_local_overflow_guards():
 
 def test_today_plan_refresh_does_not_replace_reflection_region():
     script = Path('app/static/today.js').read_text(encoding='utf-8')
-    assert "for (const id of ['daily-practice','plan-progress'])" in script
-    assert "const preserveSelection = !body && selectionState() !== originalSelection" in script
+    assert "['daily-practice','plan-progress']" in script
     assert "window.addEventListener('pageshow'" in script
     assert "document.addEventListener('visibilitychange'" in script
     assert "'daily-reflection'" not in script

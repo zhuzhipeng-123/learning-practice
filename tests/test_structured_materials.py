@@ -320,6 +320,58 @@ def test_frozen_version_materials_work_across_prompt_and_editor_routes(monkeypat
         database.close()
 
 
+def test_material_routes_reject_corrupt_frozen_bytes(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client:
+        database = connect_database(app.state.database_path)
+        question = seed_question(database, 'theory')
+        version = database.execute(
+            'SELECT current_version_id FROM question WHERE id=?', (question,),
+        ).fetchone()[0]
+        original = b'original-image-bytes'
+        digest = hashlib.sha256(original).hexdigest()
+        media = Path(app.state.database_path).parent / 'media'
+        media.mkdir(exist_ok=True)
+        path = media / (digest + '.png')
+        path.write_bytes(original)
+        material = {'kind': 'media', 'block_id': 'frozen-image', 'role': 'prompt',
+                    'status': 'complete', 'path': path.name, 'sha256': digest}
+        database.execute('UPDATE version_resources SET materials_json=? WHERE version_id=?',
+                         (json.dumps([material]), version))
+        database.execute("INSERT INTO daily_plan(id,plan_date,timezone,theory_target,created_at) "
+                         "VALUES ('integrity-plan','2026-09-20','Asia/Shanghai',1,'now')")
+        database.execute("INSERT INTO task(id,plan_id,question_id,question_version_id,origin,target_kind,status,created_at) "
+                         "VALUES ('integrity-task','integrity-plan',?,?,'daily','base','pending','now')",
+                         (question, version))
+        database.commit()
+        urls = [f'/api/questions/{question}/versions/{version}/materials/frozen-image',
+                '/api/tasks/integrity-task/materials/frozen-image']
+        assert all(client.get(url).status_code == 200 for url in urls)
+        path.write_bytes(b'corrupted-image-data')
+        failures = [client.get(url) for url in urls]
+        assert all(response.status_code == 409 and '备份' in response.json()['detail']
+                   for response in failures)
+        path.write_bytes(original)
+        assert all(client.get(url).status_code == 200 for url in urls)
+        without_digest = {key: value for key, value in material.items() if key != 'sha256'}
+        database.execute('UPDATE version_resources SET materials_json=? WHERE version_id=?',
+                         (json.dumps([without_digest]), version))
+        database.commit()
+        assert all(client.get(url).status_code == 409 for url in urls)
+        material['role'] = 'reference'
+        database.execute('UPDATE version_resources SET materials_json=? WHERE version_id=?',
+                         (json.dumps([material]), version))
+        database.commit()
+        assert client.post(f'/api/questions/{question}/knowledge',
+                           json={'version_id': version},
+                           headers={'X-Requested-With': 'learning-practice'}).status_code == 200
+        exposures = database.execute('SELECT COUNT(*) FROM question_exposure').fetchone()[0]
+        path.write_bytes(b'corrupted-again')
+        assert client.get(urls[0]).status_code == 409
+        assert database.execute('SELECT COUNT(*) FROM question_exposure').fetchone()[0] == exposures
+        database.close()
+
+
 def test_legacy_sheet_text_gets_structured_without_losing_csv_cells():
     item = normalize_material({'kind': 'sheet', 'status': 'complete',
                                'text': 'name,note,empty\n"a,b","line1\nline2",'})
@@ -425,6 +477,26 @@ def test_export_rejects_wrong_table_structure_hash(database, tmp_path):
     database.commit()
 
     with pytest.raises(ExportError, match='表格结构哈希不匹配'):
+        export_learning_data(database, tmp_path / 'broken-table.zip', tmp_path / 'media')
+
+
+@pytest.mark.parametrize('cells', [[42], [{'row': 0, 'column': 0, 'content': None}]])
+def test_export_reports_malformed_table_cells_as_integrity_failure(database, tmp_path, cells):
+    question = seed_question(database, 'theory')
+    version = database.execute(
+        'SELECT current_version_id FROM question WHERE id=?', (question,),
+    ).fetchone()[0]
+    structure = {'schema': 'grid-v1', 'rows': 1, 'columns': 1, 'cells': cells}
+    table = {'kind': 'table', 'block_id': 'table', 'role': 'reference',
+             'status': 'complete', 'structure': structure, 'attachments': [],
+             'sha256': hashlib.sha256(json.dumps(
+                 structure, ensure_ascii=False, sort_keys=True,
+             ).encode()).hexdigest()}
+    database.execute('UPDATE version_resources SET materials_json=? WHERE version_id=?',
+                     (json.dumps([table]), version))
+    database.commit()
+
+    with pytest.raises(ExportError, match='表格单元格结构无效'):
         export_learning_data(database, tmp_path / 'broken-table.zip', tmp_path / 'media')
 
 

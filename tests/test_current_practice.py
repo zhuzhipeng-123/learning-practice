@@ -1,4 +1,6 @@
+import re
 from datetime import UTC, datetime, timedelta
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -19,7 +21,8 @@ from app.services.free_batches import (
     retry_batch,
     run_batch,
 )
-from app.services.interview import start_session
+from app.services.interview import add_turn, start_session
+from app.services.interview_assessment import assess_code
 from app.services.learning_clock import local_today
 from app.services.practice import PracticeError, start_attempt, submit_code
 from app.services.review import enter_review
@@ -164,6 +167,91 @@ def test_rollover_retires_daily_and_free_but_preserves_review_work(database):
     assert [tuple(r) for r in database.execute('SELECT * FROM review_round')] == before
 
 
+@pytest.mark.parametrize('origin', ['daily', 'free_practice'])
+def test_expired_practice_task_keeps_its_already_open_interview(database, origin):
+    pool(database, 1, 'theory')
+    yesterday = local_today() - timedelta(days=1)
+    task = create_daily_plan(database, yesterday, 0, 1, {}, 'interview-yesterday')['tasks'][0]
+    database.execute('UPDATE task SET origin=? WHERE id=?', (origin, task['id']))
+    session = start_session(database, task['id'], datetime.now(UTC) - timedelta(days=1))
+
+    retire_expired(database)
+    assert database.execute('SELECT status FROM task WHERE id=?', (task['id'],)).fetchone()[0] == 'cancelled'
+    assert database.execute('SELECT status FROM interview_session WHERE id=?', (session,)).fetchone()[0] == 'active'
+
+    add_turn(database, session, 'user', 'My saved interview answer', datetime.now(UTC))
+    assert database.execute('SELECT status FROM task WHERE id=?', (task['id'],)).fetchone()[0] == 'cancelled'
+    assert database.execute('SELECT COUNT(*) FROM interview_turn WHERE session_id=?', (session,)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('days_ago,expected_session', [(1, 'active'), (0, 'ended')])
+def test_free_batch_replacement_respects_interview_date(database, monkeypatch, days_ago, expected_session):
+    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *args: None)
+    pool(database, 1 if days_ago else 3, 'theory')
+    old_day = local_today() - timedelta(days=days_ago)
+    old_task = create_daily_plan(database, old_day, 0, 1, {}, 'old-free-interview')['tasks'][0]
+    database.execute("UPDATE task SET origin='free_practice' WHERE id=?", (old_task['id'],))
+    session = start_session(database, old_task['id'], datetime.now(UTC) - timedelta(days=days_ago))
+    database.commit()
+
+    new_batch = queue_batch(database, {**spec('theory'), 'question_source': 'original'}, 'new-day-free')
+    location = Path(database.execute('PRAGMA database_list').fetchone()[2])
+    run_batch(location, new_batch['id'])
+
+    state = batch_state(database, new_batch['id'])
+    assert state['status'] == 'complete'
+    assert state['result']['added'] == 1
+    assert database.execute('SELECT status FROM task WHERE id=?', (old_task['id'],)).fetchone()[0] == 'cancelled'
+    assert database.execute('SELECT status FROM interview_session WHERE id=?', (session,)).fetchone()[0] == expected_session
+    if expected_session == 'active':
+        add_turn(database, session, 'user', 'Answer after confirming a new free batch', datetime.now(UTC))
+
+
+@pytest.mark.parametrize('kind', ['theory', 'code'])
+def test_interview_page_request_continues_after_daily_task_expires(monkeypatch, kind):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client:
+        with connect_database(app.state.database_path) as database:
+            pool(database, 1, kind)
+            yesterday = local_today() - timedelta(days=1)
+            task = create_daily_plan(database, yesterday, int(kind == 'code'), int(kind == 'theory'), {}, 'api-interview-yesterday')['tasks'][0]
+            session = start_session(database, task['id'], datetime.now(UTC) - timedelta(days=1))
+        conversation = client.get(f'/api/interviews/{session}/conversation')
+        assert conversation.status_code == 200
+        assert conversation.json()['status'] == 'active'
+        saved = client.post(f'/api/interviews/{session}/turns', json={
+            'role': 'user', 'content': 'Answer after midnight', 'created_at': datetime.now(UTC).isoformat(),
+            'expected_revision': conversation.json()['revision'],
+        }, headers={'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'rollover-answer'})
+        assert saved.status_code == 200
+        if kind == 'code':
+            assessed = client.post(f'/api/interviews/{session}/code-assessment', json={
+                'result': 'can_solve', 'note': 'Worked through the example',
+            }, headers={'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'rollover-code-assessment'})
+            assert assessed.status_code == 200
+            history = client.get(f"/questions/{task['question_id']}/history")
+            assert '面试 · 会做' in history.text
+            practice = client.get(f"/practice/{task['id']}")
+            assert 'id="show-saved"' in practice.text
+            assert '面试练习 · 已从计划移出' in practice.text
+            assert f'href="/interview/{session}"' in practice.text
+        with connect_database(app.state.database_path) as database:
+            assert database.execute('SELECT status FROM task WHERE id=?', (task['id'],)).fetchone()[0] == 'cancelled'
+
+
+def test_expired_code_interview_assessment_keeps_task_retired(database):
+    pool(database, 1, 'code')
+    yesterday = local_today() - timedelta(days=1)
+    task = create_daily_plan(database, yesterday, 1, 0, {}, 'code-interview-yesterday')['tasks'][0]
+    session = start_session(database, task['id'], datetime.now(UTC) - timedelta(days=1))
+    retire_expired(database)
+    add_turn(database, session, 'user', 'Here is my explanation', datetime.now(UTC))
+
+    result = assess_code(database, session, 'can_solve', 'Worked through the example', 'code-after-midnight')
+    assert database.execute('SELECT status FROM task WHERE id=?', (task['id'],)).fetchone()[0] == 'cancelled'
+    assert database.execute('SELECT submitted_at FROM attempt WHERE id=?', (result['attempt_id'],)).fetchone()[0]
+
+
 def test_new_daily_api_progress_and_stale_page_are_current_batch_only(monkeypatch):
     monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
@@ -246,6 +334,92 @@ def test_review_page_has_separate_code_and_theory_collections(monkeypatch):
         assert '代码复习 · 1 题' in html and '八股复习 · 1 题' in html
         assert 'data-review-kind="code"' in html and 'data-review-kind="theory"' in html
         assert html.count('data-review-question=') == 2
+        assert db.execute('SELECT COUNT(*) FROM question_exposure').fetchone()[0] == 0
+        db.close()
+
+
+def test_completed_review_round_links_to_question_history(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client:
+        db = connect_database(app.state.database_path)
+        pool(db, 1, 'code')
+        row = db.execute('SELECT q.id,v.review_basis_id FROM question q JOIN question_version v '
+                         'ON v.id=q.current_version_id').fetchone()
+        enter_review(db, row['id'], row['review_basis_id'], 'user', datetime.now(UTC))
+        db.execute("UPDATE review_round SET status='ended',end_reason='criteria_met'")
+        db.commit()
+
+        html = client.get('/review').text
+        assert '已完成与以前的代码复习' in html
+        assert f'href="/questions/{row["id"]}/history"' in html
+        assert client.get(f'/questions/{row["id"]}/history').status_code == 200
+        assert db.execute('SELECT COUNT(*) FROM question_exposure').fetchone()[0] == 0
+        db.close()
+
+
+def test_review_history_shows_recent_rounds_first(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client:
+        db = connect_database(app.state.database_path)
+        pool(db, 3, 'code')
+        rows = db.execute('SELECT q.id,v.review_basis_id FROM question q JOIN question_version v '
+                          'ON v.id=q.current_version_id ORDER BY q.rowid').fetchall()
+        for index, row in enumerate(rows):
+            started = datetime(2026, 9, 1 + index, tzinfo=UTC)
+            ended = datetime(2026, 9, (5, 3, 4)[index], tzinfo=UTC)
+            enter_review(db, row['id'], row['review_basis_id'], 'user', started)
+            db.execute("UPDATE review_round SET status='ended',ended_at=?,end_reason='criteria_met' WHERE question_id=?",
+                       (ended.isoformat(), row['id']))
+        db.commit()
+
+        html = client.get('/review').text
+        assert html.index('Question 0') < html.index('Question 2') < html.index('Question 1')
+        db.close()
+
+
+def test_review_lists_keep_both_modules_and_archives_bounded(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client:
+        db = connect_database(app.state.database_path)
+        for kind, count in [('code', 120), ('theory', 55)]:
+            pool(db, count, kind)
+            rows = db.execute('SELECT q.id,v.review_basis_id FROM question q JOIN question_version v '
+                              'ON v.id=q.current_version_id WHERE q.question_type=? ORDER BY q.rowid', (kind,)).fetchall()
+            for index, row in enumerate(rows):
+                enter_review(db, row['id'], row['review_basis_id'], 'user', datetime.now(UTC))
+                if kind == 'code' and index >= 65:
+                    db.execute("UPDATE review_round SET status='ended',end_reason='criteria_met' WHERE question_id=?", (row['id'],))
+        db.commit()
+
+        first = client.get('/review?mastery=ungraded').text
+        assert '代码复习 · 65 题' in first and '八股复习 · 55 题' in first
+        assert first.count('data-review-question=') == 100
+        assert first.count('查看这题的练习记录') == 50
+        assert 'code_page=2' in first and 'theory_page=2' in first and 'code_history_page=2' in first
+        assert 'mastery=ungraded' in first
+        history_link = next(link for link in re.findall(r'href="([^"]+)"', first)
+                            if 'code_history_page=2' in link)
+        history_result = client.get(unescape(history_link).split('#', 1)[0]).text
+        assert '<details id="review-code-history" open>' in history_result
+
+        later = client.get('/review?mastery=ungraded&code_page=2&theory_page=2&code_history_page=2&archive=code').text
+        assert later.count('data-review-question=') == 20
+        assert later.count('查看这题的练习记录') == 5
+        assert '<details id="review-code-history" open>' in later
+        assert 'code_page=1' in later and 'theory_page=1' in later
+        def shown(markup, kind):
+            section = markup.split(f'id="review-{kind}"', 1)[1].split('</section>', 1)[0]
+            active = set(re.findall(r'data-review-question="([^"]+)"', section))
+            history = section.split(f'id="review-{kind}-history"', 1)[1].split('</details>', 1)[0]
+            ended = set(re.findall(r'/questions/([^/]+)/history', history))
+            return active, ended
+        first_code, first_old = shown(first, 'code')
+        later_code, later_old = shown(later, 'code')
+        first_theory, _ = shown(first, 'theory')
+        later_theory, _ = shown(later, 'theory')
+        assert len(first_code | later_code) == 65 and not first_code & later_code
+        assert len(first_theory | later_theory) == 55 and not first_theory & later_theory
+        assert len(first_old | later_old) == 55 and not first_old & later_old
         assert db.execute('SELECT COUNT(*) FROM question_exposure').fetchone()[0] == 0
         db.close()
 

@@ -105,7 +105,7 @@ def reflection_context(connection, day):
             'practice_format': '代码练习在外部编写代码，本应用只记录会做/不会做与可选备注；八股有文字回答。unanswered_question_ids 中的追问没有后续用户回答，只能说尚未作答和检验，不能说已经回应或答错。'}
 
 
-def run_module_job(connection, module, target, request_key, client=None, context_override=None, client_factory=None, expected_revision=None):
+def run_module_job(connection, module, target, request_key, client=None, context_override=None, client_factory=None, expected_revision=None, config_override=None):
     if module not in {"interview_reference", "question_quality", "interview_review", "practice_generation", "interview_preparation", "interview_followup", "interview_feedback", "daily_reflection", "source_parsing", "practice_selection"}:
         raise ModelJobError("不支持的模型模块")
     if module == 'interview_followup' and expected_revision is not None:
@@ -132,7 +132,7 @@ def run_module_job(connection, module, target, request_key, client=None, context
             job_id = new_id("job")
             now = datetime.now(UTC).isoformat()
             connection.execute("INSERT INTO model_job VALUES (?, ?, ?, 'pending',0,NULL,NULL,NULL,?,?)", (job_id, business_key, module, now, now))
-            freeze_request(connection, job_id, module, context)
+            freeze_request(connection, job_id, module, context, config_override=config_override)
     claimed = _claim_job(connection, job_id, context_loader=_load_request)
     if claimed.get("result_id"):
         return _result(connection, job_id)

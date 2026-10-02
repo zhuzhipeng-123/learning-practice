@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS source (
 CREATE TABLE IF NOT EXISTS source_dependency (
     id TEXT PRIMARY KEY,
     source_id TEXT NOT NULL REFERENCES source(id),
-    kind TEXT NOT NULL CHECK (kind IN ('media', 'sheet')),
+    kind TEXT NOT NULL CHECK (kind IN ('media', 'sheet', 'table')),
     token TEXT NOT NULL,
     subresource_id TEXT,
     revision TEXT,

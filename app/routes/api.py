@@ -8,13 +8,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.adapters.lark_cli import LarkCliError
 from app.domain import Submission
 from app.routes.model_errors import model_error_response
 from app.services.bootstrap import register_initial_sources
 from app.services.free_practice import add_free_practice
 from app.services.free_requests import ORIGINAL_LIMIT, VARIANT_LIMIT, free_cards
 from app.services.learning_clock import local_today
-from app.services.materials import material_closure, materials_for_role
+from app.services.materials import archived_bytes_match, material_closure, materials_for_role
 from app.services.model_jobs import ModelJobError
 from app.services.plan_editing import update_daily_plan
 from app.services.practice import (
@@ -33,7 +34,7 @@ from app.services.source_refresh import (
     queue_source_refresh,
     source_status,
 )
-from app.services.sources import inspect_and_register_source
+from app.services.sources import SourceRegistrationError, inspect_and_register_source
 from app.services.tasks import IdempotencyConflictError, create_daily_plan, fill_daily_plan
 from app.storage.dependencies import get_database
 
@@ -82,6 +83,8 @@ class CodeSubmissionRequest(BaseModel):
     code_self_result: Literal["can_solve", "cannot_solve"]
     note: str | None = Field(default=None, max_length=20000)
     mastery_level: Literal['unknown', 'vague', 'partial'] | None = None
+    review_choice: Literal['keep_existing', 'use_current'] | None = None
+    expected_review_round_id: str | None = None
 
 
 class TheorySubmissionRequest(BaseModel):
@@ -94,6 +97,8 @@ class UnableSubmissionRequest(BaseModel):
     submitted_at: datetime
     entry_mode: str
     mastery_level: Literal['unknown', 'vague', 'partial']
+    review_choice: Literal['keep_existing', 'use_current'] | None = None
+    expected_review_round_id: str | None = None
 
 
 class MasteryRequest(BaseModel):
@@ -105,6 +110,8 @@ class ReviewRequest(BaseModel):
     entered_by: str
     happened_at: datetime
     task_id: str | None = None
+    review_choice: Literal['keep_existing', 'use_current'] | None = None
+    expected_review_round_id: str | None = None
 
 
 class FreePracticeRequest(BaseModel):
@@ -128,6 +135,7 @@ class EvaluationCorrection(BaseModel):
 
 class ClassicRequest(BaseModel):
     is_classic: bool
+    expected_is_classic: bool | None = None
 
 
 class KnowledgeReadRequest(BaseModel):
@@ -176,12 +184,25 @@ def edit_reference_correction(version_id: str, body: ReferenceCorrectionRequest,
         raise HTTPException(422, str(error)) from error
 
 
-@router.post('/questions/{question_id}/classic')
-def mark_classic(question_id: str, body: ClassicRequest, database: Database):
-    if not database.execute('UPDATE question SET is_classic=? WHERE id=?', (int(body.is_classic), question_id)).rowcount:
+@router.get('/questions/{question_id}/classic')
+def get_classic(question_id: str, database: Database):
+    row = database.execute('SELECT is_classic FROM question WHERE id=?', (question_id,)).fetchone()
+    if row is None:
         raise HTTPException(404, '题目不存在')
-    database.commit()
-    return {'is_classic': body.is_classic}
+    return {'is_classic': bool(row['is_classic'])}
+
+
+@router.post('/questions/{question_id}/classic')
+def mark_classic(question_id: str, body: ClassicRequest, database: Database,
+                 idempotency_key: str | None = Header(default=None, alias='Idempotency-Key')):
+    from app.services.classic import set_classic
+    try:
+        return set_classic(database, question_id, body.is_classic,
+                           body.expected_is_classic, idempotency_key)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except (ValueError, IdempotencyConflictError) as error:
+        raise HTTPException(409, str(error)) from error
 
 
 @router.post('/tasks/{task_id}/cancel')
@@ -202,14 +223,22 @@ def add_source(body: SourceRequest, database: Database):
             body.question_type,
             body.identity,
         )
-    except Exception as error:
+    except SourceRegistrationError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return {"source_id": source_id}
+    except LarkCliError as error:
+        raise HTTPException(status_code=502, detail='飞书来源读取失败，请检查连接与读取权限后重试') from error
+    scope = database.execute('SELECT wiki_url FROM source WHERE id=?', (source_id,)).fetchone()[0]
+    return {"source_id": source_id, "scope": "wiki_tree" if '/wiki/' in scope else "docx"}
 
 
 @router.post("/sources/bootstrap")
-def bootstrap_sources(database: Database):
-    source_count = register_initial_sources(database)
+def bootstrap_sources(database: Database, request: Request = None):
+    try:
+        source_count = register_initial_sources(database)
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError) as error:
+        raise HTTPException(422, '本地题源配置未能读取，请检查配置文件后重试') from error
+    if request is not None:
+        request.app.state.source_bootstrap_warning = None
     return {"status": "ok", "source_count": source_count}
 
 
@@ -381,6 +410,16 @@ def mark_answer_exposed(task_id: str, body: ExposureRequest, database: Database)
                           if isinstance(item, dict) and item.get("role") == "reference"]}
 
 
+def _verified_material_path(request: Request, item: dict) -> Path:
+    root = Path(request.app.state.database_path).parent / 'media'
+    path = (root / item['path']).resolve()
+    if path.parent != root.resolve() or not path.is_file():
+        raise HTTPException(404, 'archived material is missing')
+    if item.get('kind') in {'media', 'sheet'} and not archived_bytes_match(path, item.get('sha256')):
+        raise HTTPException(409, '冻结素材与保存记录不一致。请重新对齐当前来源；若旧版本仍缺失，请核对学习备份。')
+    return path
+
+
 @router.get("/tasks/{task_id}/materials/{block_id}")
 def task_material(task_id: str, block_id: str, request: Request, database: Database):
     row = database.execute("SELECT r.materials_json FROM task t JOIN version_resources r "
@@ -396,10 +435,7 @@ def task_material(task_id: str, block_id: str, request: Request, database: Datab
         "SELECT 1 FROM attempt WHERE task_id=? AND answer_exposed_at IS NOT NULL", (task_id,),
     ).fetchone():
         raise HTTPException(403, "open the reference first")
-    root = Path(request.app.state.database_path).parent / "media"
-    path = (root / item["path"]).resolve()
-    if path.parent != root.resolve() or not path.is_file():
-        raise HTTPException(404, "archived material is missing")
+    path = _verified_material_path(request, item)
     if item["role"] == "reference":
         # A saved media URL is not a permanent authorization. Record every
         # successful answer-bearing fetch before returning the bytes.
@@ -442,10 +478,7 @@ def question_version_material(question_id: str, version_id: str, block_id: str,
         'SELECT 1 FROM question_exposure WHERE question_id=?', (question_id,)
     ).fetchone():
         raise HTTPException(403, 'open the reference first')
-    root = Path(request.app.state.database_path).parent / 'media'
-    path = (root / item['path']).resolve()
-    if path.parent != root.resolve() or not path.is_file():
-        raise HTTPException(404, 'archived material is missing')
+    path = _verified_material_path(request, item)
     if item.get('role') == 'reference':
         database.execute('INSERT OR IGNORE INTO question_exposure VALUES (?,?)',
                          (question_id, datetime.now(UTC).isoformat()))
@@ -458,6 +491,8 @@ def question_version_material(question_id: str, version_id: str, block_id: str,
 def start_review(question_id: str, idempotency_key: RequestKey, database: Database):
     try:
         return start_review_task(database, question_id, local_today(), idempotency_key)
+    except IdempotencyConflictError as error:
+        raise HTTPException(409, '上次复习请求已不适用于当前操作。请再点一次“练这一题”；已有任务和记录保留。') from error
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
 
@@ -477,6 +512,8 @@ def submit_code_answer(
         code_self_result=body.code_self_result,
         note=body.note,
         mastery_level=body.mastery_level,
+        review_choice=body.review_choice,
+        expected_review_round_id=body.expected_review_round_id,
     )
     return submit_code(database, submission)
 
@@ -507,6 +544,8 @@ def submit_unable_answer(task_id: str, body: UnableSubmissionRequest,
         submitted_at=datetime.now(UTC),
         entry_mode=body.entry_mode,
         mastery_level=body.mastery_level,
+        review_choice=body.review_choice,
+        expected_review_round_id=body.expected_review_round_id,
     ))
 
 
@@ -522,6 +561,7 @@ def enter_theory_review(
     question_id: str,
     body: ReviewRequest,
     database: Database,
+    idempotency_key: Annotated[str | None, Header(alias='Idempotency-Key')] = None,
 ):
     version_id = None
     if body.task_id:
@@ -530,7 +570,9 @@ def enter_theory_review(
         if not task:
             raise HTTPException(409, '题目与任务不匹配')
         version_id = task[0]
-    round_id = add_theory_to_review(database, question_id, body.entered_by, datetime.now(UTC), version_id)
+    round_id = add_theory_to_review(database, question_id, body.entered_by, datetime.now(UTC),
+                                    version_id, body.review_choice, body.expected_review_round_id,
+                                    idempotency_key, body.task_id, body.happened_at.isoformat())
     return {"review_round_id": round_id}
 
 

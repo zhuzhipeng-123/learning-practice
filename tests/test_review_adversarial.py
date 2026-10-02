@@ -20,6 +20,7 @@ from app.services.interview_assessment import assess_code
 from app.services.interview_review import preview_review, review_main_question
 from app.services.model_jobs import ModelJobError, run_evaluation_job
 from app.services.practice import add_theory_to_review, start_attempt, submit_theory
+from app.services.reference_corrections import save_correction
 from app.services.review_tasks import start_review_task
 from app.services.task_management import cancel_unstarted_task
 from app.services.tasks import create_daily_plan
@@ -67,6 +68,50 @@ def test_model_cannot_adopt_pass_while_listing_core_errors():
              'errors':['The key relationship is reversed'], 'brief_feedback':'Incorrect', 'evidence_refs':['ref']}
     with pytest.raises(EvaluationValidationError, match='未采用'):
         validate_evaluation(value, {'ref'})
+
+
+@pytest.mark.parametrize('reference,claim', [
+    ('没有输入规模和循环边界的信息，无法确定时间复杂度。', '一定是 O(n)'),
+    ('缺少并发顺序，不能判断最后写入的值。', '最终一定写入 2'),
+    ('The available data is insufficient to determine the memory use.', 'It uses O(1) memory'),
+])
+def test_explicitly_indeterminate_reference_cannot_grade_answer(database, reference, claim):
+    seed_question(database, 'theory')
+    task = make_plan(database, 'theory')
+    database.execute('UPDATE question_version SET reference_text=? WHERE id=?',
+                     (reference, task['question_version_id']))
+    database.commit()
+    start_attempt(database, task['id'], 'web', NOW)
+    answer = submit_theory(database, Submission(task['id'], 'reference-gap', NOW, 'web',
+                                                 answer_text=claim))
+    evaluator = SimpleNamespace(complete=lambda *a, **k: SimpleNamespace(content=json.dumps({
+        'reference_status': 'sufficient', 'verdict': 'needs_review', 'covered_points': [],
+        'missing_points': [], 'errors': ['回答无依据'], 'brief_feedback': '答案不对',
+        'evidence_refs': [],
+    }), model='fixture'))
+    with pytest.raises(ModelJobError, match='参考.*不足'):
+        run_evaluation_job(database, answer['job_id'], evaluator)
+    assert database.execute('SELECT COUNT(*) FROM evaluation').fetchone()[0] == 0
+
+
+def test_version_bound_correction_can_supply_missing_reference_conditions(database):
+    seed_question(database, 'theory')
+    task = make_plan(database, 'theory')
+    database.execute('UPDATE question_version SET reference_text=? WHERE id=?',
+                     ('缺少循环次数，无法确定复杂度。', task['question_version_id']))
+    database.commit()
+    save_correction(database, task['question_version_id'],
+                    '本版本的循环执行 n 次，因此总时间复杂度是 O(n)。',
+                    ['https://example.com/reviewed-source'])
+    start_attempt(database, task['id'], 'web', NOW)
+    answer = submit_theory(database, Submission(task['id'], 'corrected-reference', NOW, 'web',
+                                                 answer_text='循环 n 次，所以 O(n)'))
+    evaluator = SimpleNamespace(complete=lambda *a, **k: SimpleNamespace(content=json.dumps({
+        'reference_status': 'sufficient', 'verdict': 'aligned', 'covered_points': ['线性复杂度'],
+        'missing_points': [], 'errors': [], 'brief_feedback': '核心结论正确', 'evidence_refs': [],
+    }), model='fixture'))
+    run_evaluation_job(database, answer['job_id'], evaluator)
+    assert database.execute('SELECT verdict FROM evaluation WHERE adopted=1').fetchone()[0] == 'aligned'
 
 
 def test_interview_code_chat_requires_explicit_self_assessment(database):

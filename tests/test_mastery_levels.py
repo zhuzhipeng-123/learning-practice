@@ -140,6 +140,26 @@ def test_level_only_change_is_idempotent_and_does_not_add_activity(database, mon
         set_mastery_level(database, task['id'], 'partial', 'stale-page', submitted['mastery_id'])
 
 
+def test_old_mastery_save_replay_cannot_replace_newer_tab_choice(database, monkeypatch):
+    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    seed_question(database, 'theory')
+    task = make_plan(database, 'theory')
+    start_attempt(database, task['id'], 'daily', NOW)
+    submitted = submit_unable(database, Submission(task['id'], 'unable-master', NOW, 'daily',
+                                                  mastery_level='unknown'))
+    old = set_mastery_level(database, task['id'], 'vague', 'first-tab-key', submitted['mastery_id'])
+    newer = set_mastery_level(database, task['id'], 'partial', 'second-tab-key', old['mastery_id'])
+    before = (heatmap(database, NOW.date())['activities'],
+              database.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0])
+
+    assert set_mastery_level(database, task['id'], 'vague', 'first-tab-key', submitted['mastery_id']) == old
+    assert database.execute('SELECT level FROM mastery_assessment ORDER BY rowid DESC').fetchone()[0] == 'partial'
+    assert database.execute('SELECT COUNT(*) FROM mastery_assessment').fetchone()[0] == 3
+    assert newer['mastery_level'] == 'partial'
+    assert (heatmap(database, NOW.date())['activities'],
+            database.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0]) == before
+
+
 def test_model_evaluation_does_not_change_mastery(database, monkeypatch):
     monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
     seed_question(database, 'theory')

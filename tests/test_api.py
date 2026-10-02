@@ -6,6 +6,7 @@ from app.main import app
 from app.services.bootstrap import register_initial_sources
 from app.services.sync import publish_snapshot
 from app.storage.database import connect_database
+from tests.test_practice_review import seed_question
 from tests.test_sync import blocks, draft
 
 
@@ -66,8 +67,68 @@ def test_cross_origin_write_is_rejected() -> None:
             "/api/sources/bootstrap",
             headers={"Origin": "https://attacker.example"},
         )
+        different_scheme = client.post(
+            "/api/sources/bootstrap",
+            headers={"Origin": "https://testserver"},
+        )
+        same_origin = client.post(
+            "/api/sources/bootstrap",
+            headers={"Origin": "http://testserver"},
+        )
 
     assert response.status_code == 403
+    assert different_scheme.status_code == 403
+    assert same_origin.status_code == 200
+
+
+def test_invalid_origin_shapes_are_rejected_cleanly() -> None:
+    with TestClient(app, raise_server_exceptions=False) as client:
+        for origin in ('http://user@testserver', 'http://testserver/other', 'http://testserver:bad'):
+            response = client.post('/api/sources/bootstrap', headers={'Origin': origin})
+            assert response.status_code == 403, origin
+
+
+def test_malformed_host_authorities_are_rejected() -> None:
+    with TestClient(app, raise_server_exceptions=False) as client:
+        for host in ('', 'user@testserver', 'testserver:bad', 'testserver:99999',
+                     'evil.example@testserver'):
+            response = client.get('/health', headers={'Host': host})
+            assert response.status_code == 400, host
+        duplicate = client.get('/health', headers=[('Host', 'testserver'),
+                                                   ('Host', 'evil.example')])
+        assert duplicate.status_code == 400
+
+
+def test_test_client_host_is_not_allowed_on_a_real_listener_scope() -> None:
+    async def real_listener(scope, receive, send):
+        if scope['type'] == 'http':
+            scope = {**scope, 'server': ('127.0.0.1', 8000),
+                     'client': ('127.0.0.1', 51000)}
+        await app(scope, receive, send)
+
+    with TestClient(real_listener) as client:
+        assert client.get('/health', headers={'Host': 'testserver'}).status_code == 400
+        assert client.get('/health', headers={'Host': '127.0.0.1:8000'}).status_code == 200
+
+
+def test_correction_source_validation_allows_editing_after_rejection(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client:
+        database = connect_database(app.state.database_path)
+        question = seed_question(database, 'theory')
+        version = database.execute('SELECT current_version_id FROM question WHERE id=?', (question,)).fetchone()[0]
+        database.close()
+        path = f'/api/versions/{version}/correction'
+        headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'bad-source'}
+        body = {'content': '一份附有出处的合成校正内容。',
+                'sources': ['https://user@example.test/evidence'], 'expected_id': ''}
+        rejected = client.put(path, headers=headers, json=body)
+        assert rejected.status_code == 422
+        assert 'HTTPS 来源' in rejected.json()['detail']
+        accepted = client.put(path, headers={**headers, 'Idempotency-Key': 'fixed-source'},
+                              json={**body, 'sources': ['https://example.test/evidence']})
+        assert accepted.status_code == 200
+        assert accepted.json()['sources'] == ['https://example.test/evidence']
 
 
 def test_bootstrap_source_count_is_total_and_repeated_calls_are_idempotent(database, monkeypatch):

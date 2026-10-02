@@ -40,6 +40,22 @@ def test_source_reference_is_not_labeled_as_human_verification(database):
     assert state['human_verified'] is False
 
 
+def test_feishu_original_without_reference_cannot_receive_model_score(database):
+    question = seed_question(database, 'theory')
+    version = database.execute('SELECT current_version_id FROM question WHERE id=?', (question,)).fetchone()[0]
+    database.execute('UPDATE question_version SET reference_text=NULL WHERE id=?', (version,))
+    database.commit()
+    task = make_plan(database, 'theory')
+    start_attempt(database, task['id'], 'web', NOW)
+    saved = submit_theory(database, Submission(task['id'], 'submit', NOW, 'web', answer_text='我的回答。'))
+
+    with pytest.raises(ModelJobError, match='缺少可核验参考文字'):
+        run_evaluation_job(database, saved['job_id'], client(verdict()))
+    assert database.execute('SELECT COUNT(*) FROM evaluation WHERE adopted=1').fetchone()[0] == 0
+    run_evaluation_job(database, saved['job_id'], client(verdict('unable_to_assess')))
+    assert database.execute('SELECT verdict FROM evaluation WHERE adopted=1').fetchone()[0] == 'unable_to_assess'
+
+
 def verdict(value='aligned'):
     return {'verdict': value, 'covered_points': [], 'missing_points': [], 'errors': [], 'brief_feedback': '测试反馈', 'evidence_refs': []}
 
@@ -175,6 +191,22 @@ def test_evaluation_retry_preserves_correction_but_reevaluation_uses_new_evidenc
     assert read_knowledge(database, task['question_id'])['reference_correction'] == correction_b
     assert database.execute('SELECT COUNT(*) FROM reference_correction_history').fetchone()[0] == 2
     assert database.execute('SELECT COUNT(*) FROM attempt').fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('source', [
+    'https://user@example.test/evidence',
+    'https://example.test:invalid/evidence',
+    'https://example.test:0/evidence',
+    'https://example.test/a\u0085b',
+    'https://[invalid/evidence',
+    'https://example.test/line\nbreak',
+])
+def test_reference_correction_rejects_unusable_or_credentialed_sources(database, source):
+    question = seed_question(database, 'theory')
+    version = database.execute('SELECT current_version_id FROM question WHERE id=?', (question,)).fetchone()[0]
+    with pytest.raises(ValueError, match='HTTPS 来源'):
+        save_correction(database, version, '这是一份附来源的合成参考校正。', [source], 'invalid-source', '')
+    assert database.execute('SELECT COUNT(*) FROM reference_correction').fetchone()[0] == 0
 
 
 def test_migration_retracts_only_legacy_unverified_automatic_scores(database):

@@ -7,7 +7,8 @@ from pathlib import Path
 from app.parsers.docx import parse_docx_blocks
 from app.services.alignment_report import inventory_changes, source_inventory
 from app.services.confirmed_bindings import select_drafts
-from app.services.materials import apply_materials, material_closure
+from app.services.exports import ExportError, _validate_material_structure
+from app.services.materials import _disk_hash, apply_materials, material_closure
 from app.services.source_sync import PARSER_VERSION, _store_candidates
 from app.services.sync import publish_snapshot, stable_hash
 from app.services.theory_rules import exclude_ineligible_anchors
@@ -17,34 +18,79 @@ from app.storage.transactions import atomic
 
 
 def _archived_materials(connection, source_id, blocks):
-    cached = {}
-    rows = connection.execute("SELECT r.materials_json FROM version_resources r JOIN question_version v ON v.id=r.version_id "
-        "JOIN source_snapshot ss ON ss.id=v.snapshot_id JOIN source_sync_state st ON st.snapshot_id=ss.id "
-        "WHERE st.source_id=?", (source_id,)).fetchall()
-    rows += connection.execute("SELECT draft_json FROM parser_candidate c JOIN source_sync_state st "
-                               "ON st.snapshot_id=c.snapshot_id WHERE c.source_id=?", (source_id,)).fetchall()
-    for row in rows:
-        value = json.loads(row[0])
-        for item in value if isinstance(value, list) else value.get('materials', []):
-            if isinstance(item, dict) and item.get('block_id'):
-                cached[item['block_id']] = item
+    current = connection.execute("SELECT ss.id,ss.dependency_versions_json FROM source_sync_state st "
+                                 "JOIN source_snapshot ss ON ss.id=st.snapshot_id WHERE st.source_id=?",
+                                 (source_id,)).fetchone()
+    if current is None:
+        return {}
+    dependencies = json.loads(current['dependency_versions_json'])
+    archives = _source_archives(connection, source_id)
     media_root = Path(connection.execute('PRAGMA database_list').fetchone()[2]).parent / 'media'
+    by_id = {str(block['block_id']): block for block in blocks}
     result = {}
     for block in blocks:
-        kind = ('media' if 'image' in block else 'sheet' if 'sheet' in block else
-                'table' if block.get('block_type') == 31 else None)
+        kind = _block_kind(block)
         if not kind:
             continue
-        item = cached.get(block['block_id'])
-        token = block['image' if kind == 'media' else 'sheet'].get('token', '') if kind != 'table' else ''
-        files_complete = all(nested.get('kind') not in {'media', 'sheet'} or nested.get('status') != 'complete'
-                             or (media_root / nested.get('path', '__missing__')).is_file()
-                             for nested in material_closure([item] if item else []))
-        if not item or item.get('token', '') != token or not files_complete:
-            item = {'block_id': block['block_id'], 'kind': kind, 'token': token, 'status': 'pending',
-                    'error': '本地未归档该素材，请点击对齐飞书读取'}
-        result[block['block_id']] = item
+        item = next((candidate for snapshot_id, candidate in archives
+                     if candidate.get('block_id') == block['block_id'] and candidate.get('kind') == kind
+                     and _archive_matches(candidate, snapshot_id, current['id'], dependencies, by_id, media_root)), None)
+        result[block['block_id']] = item or {
+            'block_id': block['block_id'], 'kind': kind, 'token': _block_token(block, kind), 'status': 'pending',
+            'error': '本地未归档该素材，请点击对齐飞书读取'}
     return result
+
+
+def _source_archives(connection, source_id):
+    rows = connection.execute("SELECT v.snapshot_id,r.materials_json FROM version_resources r "
+                              "JOIN question_version v ON v.id=r.version_id "
+                              "JOIN source_snapshot ss ON ss.id=v.snapshot_id WHERE ss.source_id=? "
+                              "ORDER BY ss.rowid DESC", (source_id,)).fetchall()
+    rows += connection.execute("SELECT c.snapshot_id,c.draft_json FROM parser_candidate c "
+                               "JOIN source_snapshot ss ON ss.id=c.snapshot_id WHERE c.source_id=? "
+                               "ORDER BY ss.rowid DESC", (source_id,)).fetchall()
+    archives = []
+    for row in rows:
+        value = json.loads(row[1])
+        items = value if isinstance(value, list) else value.get('materials', [])
+        archives.extend((row[0], item) for item in material_closure(items) if item.get('block_id'))
+    return archives
+
+
+def _block_token(block, kind):
+    return '' if kind == 'table' else str(block.get('image' if kind == 'media' else 'sheet', {}).get('token', ''))
+
+
+def _block_kind(block):
+    return ('media' if 'image' in block else 'sheet' if 'sheet' in block else
+            'table' if block.get('block_type') == 31 else None)
+
+
+def _archive_matches(item, archive_snapshot, current_snapshot, dependencies, by_id, media_root):
+    try:
+        _validate_material_structure([item])
+        for nested in material_closure([item]):
+            kind = nested.get('kind')
+            if kind not in {'media', 'sheet', 'table'} or nested.get('status') != 'complete':
+                return False
+            block_id = str(nested.get('block_id', ''))
+            block = by_id.get(block_id)
+            if not block or _block_kind(block) != kind or nested.get('token', '') != _block_token(block, kind):
+                return False
+            digest = nested.get('sha256')
+            frozen = dependencies.get(block_id)
+            if not digest or (frozen is None and archive_snapshot != current_snapshot) or (frozen is not None and frozen != digest):
+                return False
+            if kind in {'media', 'sheet'}:
+                name = nested.get('path')
+                if not isinstance(name, str) or Path(name).name != name:
+                    return False
+                file = media_root / name
+                if file.is_symlink() or not file.is_file() or _disk_hash(file) != digest:
+                    return False
+    except (ExportError, OSError, TypeError, ValueError, KeyError):
+        return False
+    return True
 
 
 def preview_theory_reparse(connection):

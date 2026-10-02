@@ -9,6 +9,10 @@ ORIGINAL_LIMIT = 30
 VARIANT_LIMIT = 3
 
 
+class ModelInputError(ValueError):
+    """A safe, actionable model input or output budget message."""
+
+
 def input_size(value):
     return len(json.dumps(value, ensure_ascii=False))
 
@@ -16,7 +20,7 @@ def input_size(value):
 def require_input_budget(context):
     size = input_size(context)
     if size > MODEL_INPUT_CHAR_LIMIT:
-        raise ValueError(f'本次资料共 {size} 字符，超过单次输入预算 {MODEL_INPUT_CHAR_LIMIT}；'
+        raise ModelInputError(f'本次资料共 {size} 字符，超过单次输入预算 {MODEL_INPUT_CHAR_LIMIT}；'
                          '请减少本次题量或整理过长的原文。未截断资料，也未调用模型。')
 
 
@@ -35,7 +39,7 @@ def split_inputs(base, field, items, *, max_items=None, output_fits=None):
         if not current:
             require_input_budget({**base, field: [item]})
             if output_fits is not None and not output_fits([item]):
-                raise ValueError('输出预算不足以返回一个题目标识，请提高本环节的输出上限。')
+                raise ModelInputError('输出预算不足以返回一个题目标识，请提高本环节的输出上限。')
         current.append(item)
     if current:
         batches.append({**base, field: current})

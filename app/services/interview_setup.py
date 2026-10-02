@@ -19,32 +19,55 @@ def prepare_pool_interview(connection, pool, job_focus, request_key):
     previous = _load_idempotent(connection, request_key, 'interview_pool', payload)
     if previous:
         return previous
-    if pool not in {'review', 'classic'}:
-        raise ValueError('请选择错题深挖或经典练习')
-    rows = connection.execute(
-        "SELECT question_id AS id FROM review_round WHERE status='active'" if pool == 'review' else
-        "SELECT q.id FROM question q JOIN question_version v ON v.id=q.current_version_id "
-        "WHERE q.is_classic=1 AND q.source_status='active' AND v.material_status IN ('complete','verified','text_complete')",
-    ).fetchall()
-    message = ''
-    if not rows:
-        rows = connection.execute(
-            "SELECT q.id FROM question q JOIN question_version v ON v.id=q.current_version_id "
-            "WHERE q.source_kind='feishu' AND q.source_status='active' AND v.material_status IN ('complete','verified','text_complete')",
-        ).fetchall()
-        message = f"当前没有{'待复习题' if pool == 'review' else '标记的经典题'}，已从可用原题随机选一道。"
-    if not rows:
-        raise ValueError('本地还没有可用题目，可以按方向开始面试，或先对齐题库')
+    if pool not in {'review', 'classic', 'original'}:
+        raise ValueError('请选择错题深挖、经典练习或原题随机练习')
+    rows = _pool_rows(connection, pool)
+    if not rows and pool != 'original':
+        result = {'session_id': None, 'fallback_available': True,
+                  'message': f"当前没有{'待复习题' if pool == 'review' else '可用的标记经典题'}。可以从原题库随机开始。"}
+        _save_idempotent(connection, request_key, 'interview_pool', payload, result, datetime.now(UTC).isoformat())
+        return result
     question = random.choice(rows)['id']
-    if pool == 'review' and not message:
+    if pool == 'review':
         task = start_review_task(connection, question, local_today(), request_key + ':review')
         session_id = start_session(connection, task['task_id'], datetime.now(UTC))
         connection.execute('INSERT OR IGNORE INTO interview_setup VALUES (?,?)', (session_id, job_focus))
         result = {'session_id': session_id, 'message': task.get('message', '')}
     else:
-        result = {**prepare_interview(connection, question, '', job_focus, request_key + ':prepare'), 'message': message}
+        result = {**prepare_interview(connection, question, '', job_focus, request_key + ':prepare'), 'message': ''}
     _save_idempotent(connection, request_key, 'interview_pool', payload, result, datetime.now(UTC).isoformat())
     return result
+
+
+def _pool_rows(connection, pool):
+    today = local_today().isoformat()
+    no_draft = ("NOT EXISTS (SELECT 1 FROM task t JOIN attempt a ON a.task_id=t.id "
+                "JOIN daily_plan p ON p.id=t.plan_id WHERE t.question_id=q.id "
+                "AND t.status IN ('pending','in_progress') AND a.submitted_at IS NULL "
+                "AND (t.origin NOT IN ('daily','free_practice') OR p.plan_date=?))")
+    originals = ("SELECT q.id FROM question q JOIN question_version v ON v.id=q.current_version_id "
+                 "WHERE q.source_kind='feishu' AND q.source_status='active' "
+                 "AND v.material_status IN ('complete','verified','text_complete')")
+    if pool == 'review':
+        rows = connection.execute("SELECT r.question_id AS id FROM review_round r "
+                                  "JOIN question q ON q.id=r.question_id "
+                                  "WHERE r.status='active' AND " + no_draft, (today,)).fetchall()
+    elif pool == 'classic':
+        rows = connection.execute(
+            "SELECT q.id FROM question q JOIN question_version v ON v.id=q.current_version_id "
+            "WHERE q.is_classic=1 AND q.source_status='active' AND v.material_status IN ('complete','verified','text_complete') "
+            "AND (q.source_kind='feishu' OR NULLIF(TRIM(v.reference_text),'') IS NOT NULL) AND " + no_draft,
+            (today,),
+        ).fetchall()
+    else:
+        rows = connection.execute(originals + ' AND ' + no_draft, (today,)).fetchall()
+    if rows:
+        return rows
+    if pool != 'original' and connection.execute(originals + ' AND ' + no_draft + ' LIMIT 1', (today,)).fetchone():
+        return rows
+    if connection.execute(originals + ' LIMIT 1').fetchone():
+        raise ValueError('可用原题正有未提交的练习答文，请先完成原练习，或按方向开始面试')
+    raise ValueError('本地还没有可用题目，可以按方向开始面试，或先对齐题库')
 
 
 def validate_preparation(context, value):
@@ -138,7 +161,12 @@ def prepare_interview(connection, question_id, custom_question, job_focus, reque
             "WHERE q.id=? AND q.source_status='active' AND v.material_status IN ('complete','verified','text_complete')", (question_id,)).fetchone()
         if not valid:
             raise ValueError('请选择一道可用题目，或填写你自己的面试题')
-    pending = connection.execute("SELECT id FROM task WHERE question_id=? AND status IN ('pending','in_progress') ORDER BY rowid LIMIT 1", (question_id,)).fetchone()
+    pending = connection.execute(
+        "SELECT t.id FROM task t JOIN daily_plan p ON p.id=t.plan_id "
+        "WHERE t.question_id=? AND t.status IN ('pending','in_progress') "
+        "AND (t.origin NOT IN ('daily','free_practice') OR p.plan_date=?) "
+        "ORDER BY t.rowid LIMIT 1", (question_id, local_today().isoformat()),
+    ).fetchone()
     if pending:
         task_id = pending[0]
     else:

@@ -6,6 +6,9 @@ const {randomUUID} = require('node:crypto');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../app/static/http.js'), 'utf8');
 const alignmentSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/alignment.js'), 'utf8');
 const materialsSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/materials.js'), 'utf8');
+const practiceSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/practice.js'), 'utf8');
+const interviewSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/interview.js'), 'utf8');
+const backupSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/backup.js'), 'utf8');
 const persisted = new Map();
 const localStorage = {
   getItem: key => persisted.get(key) ?? null,
@@ -26,29 +29,139 @@ function tab(name, storage=localStorage) {
   return context;
 }
 
-function alignmentTab(calls) {
-  const listeners = {};
-  const node = () => ({hidden:false, disabled:false, dataset:{}, append(){}, replaceChildren(){}, addEventListener(type, handler){listeners[type]=handler;}});
-  const button = node(); button.dataset.alignSource = 'source-code';
-  const output = node(), note = {value:'frozen note'}, history = null;
+function alignmentTab(calls, {noteValue='frozen note', request, sessionStorage=localStorage}={}) {
+  const node = () => ({hidden:false, disabled:false, dataset:{}, textContent:'', children:[],
+    append(...items){this.children.push(...items);}, replaceChildren(...items){this.children=[...items];},
+    addEventListener(type, handler){this[`on${type}`]=handler;}, after(){}, setAttribute(){}});
+  const all = node(), button = node();
+  all.dataset.alignSource = ''; all.textContent = '开始对齐更新';
+  button.dataset.alignSource = 'source-code'; button.textContent = '重新对齐这个来源';
+  const output = node(), note = node(), history = null;
+  note.value = noteValue;
   const document = {
-    querySelectorAll: selector => selector === '[data-align-source]' ? [button] : [],
+    querySelectorAll: selector => selector === '[data-align-source]' ? [all, button] : [],
     querySelector: selector => selector === '#alignment-result' ? output : selector === '#alignment-note' ? note : selector === '#show-alignment-result' ? history : null,
     createElement: () => node(), addEventListener() {},
   };
-  const context = {localStorage, sessionStorage:localStorage, crypto:{randomUUID}, setTimeout:()=>0, clearTimeout(){}, document,
+  const context = {localStorage, sessionStorage, crypto:{randomUUID}, setTimeout:()=>0, clearTimeout(){}, document,
     location:{pathname:'/sources'},
   };
   context.window = context;
   vm.createContext(context); vm.runInContext(source, context);
   context.requestJSON=async (path, options={}) => {
-      calls.push({path, method:options.method || 'GET'});
+      calls.push({path, method:options.method || 'GET', options});
+      if (request) return request(path, options);
       if (options.method === 'POST') throw new Error('Simulated response loss');
       if (path === '/api/source-status') return {sources:[{id:'source-code',question_type:'code',running:false,recoverable:true,sync_status:'recoverable',summary_json:'{}'}]};
       return {status:'recoverable',terminal:false,runs:[]};
     };
   vm.runInContext(alignmentSource, context);
-  return {context, click: listeners.click};
+  return {context, all, button, output, note, click:() => button.onclick(), clickAll:() => all.onclick()};
+}
+
+async function alignmentRecovery() {
+  localStorage.removeItem('learning-alignment-source-code');
+  localStorage.removeItem('learning-alignment-all');
+  const tabData = new Map();
+  const sessionStorage = {getItem:key => tabData.get(key) ?? null,
+    setItem:(key,value) => tabData.set(key,value), removeItem:key => tabData.delete(key)};
+  const calls = [], first = alignmentTab(calls, {sessionStorage});
+  await first.click();
+  const pending = first.context.learningStore.get('learning-alignment-source-code');
+  assert.ok(pending, 'Lost alignment response must retain the frozen request');
+  const reloaded = alignmentTab(calls, {noteValue:'', sessionStorage});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.filter(call => call.method === 'POST').length, 1,
+    'Reload status reads must not dispatch external work');
+  assert.ok(calls.some(call => call.path.includes('/api/alignment-requests/')));
+  await reloaded.click();
+  const posts = calls.filter(call => call.method === 'POST');
+  assert.equal(posts.length, 2, 'An empty note after reload must not block recovery');
+  assert.equal(posts[1].path, pending.path);
+  assert.equal(posts[1].options.headers['Idempotency-Key'], pending.key);
+  assert.equal(posts[1].options.body, JSON.stringify(pending.values));
+  reloaded.note.value = 'new explanation';
+  reloaded.note.oninput();
+  await reloaded.click();
+  assert.equal(calls.filter(call => call.method === 'POST').at(-1).options.body,
+    JSON.stringify(pending.values), 'New explanation must remain separate from the frozen request');
+  assert.equal(reloaded.note.value, 'new explanation');
+  const draftReload = alignmentTab(calls, {noteValue:'', sessionStorage});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(draftReload.note.value, 'new explanation', 'New draft must survive a refresh');
+  assert.match(draftReload.button.textContent, /恢复上次对齐请求/);
+  assert.ok(draftReload.output.children.some(item => item.textContent?.includes('frozen note')),
+    'The original explanation must be visible for checking');
+  assert.equal(alignmentTab([], {noteValue:''}).note.value, '',
+    'A separate tab must not inherit an unsubmitted explanation');
+
+  const original = {key:'all-original', path:'/api/sources/align-all', method:'POST',
+    values:{change_note:'all frozen'}};
+  draftReload.context.learningStore.set('learning-alignment-all', original);
+  const states = [];
+  const stateTab = alignmentTab(states, {noteValue:'', sessionStorage, request: async (path, options={}) => {
+    if (path === '/api/source-status') return {sources:[]};
+    if (path.endsWith('/all-original')) return {status:'complete', terminal:true};
+    if (path.includes('/api/alignment-requests/')) return {status:'recoverable', terminal:false};
+    throw new Error(`Unexpected request: ${path} ${options.method}`);
+  }});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(stateTab.context.learningStore.get('learning-alignment-all'), null,
+    'Terminal all-source request must clear only its own slot');
+  assert.equal(stateTab.context.learningStore.get('learning-alignment-source-code').key, pending.key);
+  assert.equal(states.filter(call => call.method === 'POST').length, 0);
+
+  const runningCalls = [];
+  const runningTab = alignmentTab(runningCalls, {sessionStorage, request: async (path, options={}) => {
+    if (path === '/api/source-status') return {sources:[]};
+    if (path.includes('/api/alignment-requests/')) return {status:'running', terminal:false};
+    if (options.method === 'POST') {const error = new Error('Rejected'); error.definitelyRejected=true; throw error;}
+  }});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(runningCalls.filter(call => call.method === 'POST').length, 0,
+    'Running status must remain a read-only check');
+  await runningTab.click();
+  assert.equal(runningTab.context.learningStore.get('learning-alignment-source-code'), null,
+    'Definite rejection must release only the matching request');
+  assert.equal(runningTab.note.value, 'new explanation');
+
+  runningTab.context.learningStore.set('learning-alignment-source-code', pending);
+
+  const unsent = {key:'unsent-original', path:'/api/sources/align-all', method:'POST',
+    values:{change_note:'queued before restart'}};
+  stateTab.context.learningStore.set('learning-alignment-all', unsent);
+  const unsentCalls = [];
+  const unsentTab = alignmentTab(unsentCalls, {noteValue:'new note', sessionStorage, request: async (path, options={}) => {
+    if (path === '/api/source-status') return {sources:[]};
+    if (path.includes('/api/alignment-requests/')) {const error = new Error('Not dispatched'); error.status=404; throw error;}
+    if (options.method === 'POST') return {status:'running', terminal:false};
+    throw new Error(`Unexpected request: ${path}`);
+  }});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(unsentCalls.filter(call => call.method === 'POST').length, 0);
+  await unsentTab.clickAll();
+  const replay = unsentCalls.find(call => call.method === 'POST');
+  assert.equal(replay.options.headers['Idempotency-Key'], unsent.key);
+  assert.equal(replay.options.body, JSON.stringify(unsent.values));
+  assert.equal(unsentTab.note.value, 'new explanation');
+
+  const lateCalls = [];
+  let finishOldStatus;
+  const late = alignmentTab(lateCalls, {sessionStorage, request: async path => {
+    if (path === '/api/source-status') return {sources:[]};
+    if (path.endsWith('/unsent-original')) return new Promise(resolve => {finishOldStatus=resolve;});
+    return {status:'running', terminal:false};
+  }});
+  await new Promise(resolve => setImmediate(resolve));
+  const newer = {...unsent, key:'newer-all'};
+  late.context.learningStore.set('learning-alignment-all', newer);
+  finishOldStatus({status:'complete', terminal:true});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(late.context.learningStore.get('learning-alignment-all').key, newer.key,
+    'Late terminal status must not clear a newer all-source request');
+  localStorage.removeItem('learning-alignment-source-code');
+  localStorage.removeItem('learning-alignment-all');
+  localStorage.removeItem('learning-alignment-note');
 }
 
 function renderPendingTableImage() {
@@ -68,6 +181,397 @@ function renderPendingTableImage() {
   ]}], blockId => `/material/${blockId}`);
   const text = item => [item.textContent, ...item.childNodes.flatMap(text)].filter(Boolean);
   return text(target);
+}
+function materialLoadFailure() {
+  let notice, retries = 0;
+  const node = tag => ({tag, textContent:'', children:[], removed:false,
+    append(...items) { this.children.push(...items); },
+    setAttribute(name, value) { this[name] = value; },
+    addEventListener(type, handler) { this[`on${type}`] = handler; },
+    remove() { this.removed = true; }});
+  const context = {document:{createElement:node}};
+  context.window = context;
+  vm.createContext(context); vm.runInContext(materialsSource, context);
+  const target = node('div'); target.after = value => { notice = value; };
+  context.learningMaterials.showLoadFailure(target, () => { retries++; });
+  assert.equal(notice.role, 'status');
+  assert.match(notice.children[0].textContent, /文字预览可能不完整/);
+  assert.equal(notice.children[1].textContent, '重新读取题干素材');
+  notice.children[1].onclick();
+  assert.equal(retries, 1);
+  assert.equal(notice.removed, true);
+}
+function imageLoadFailure() {
+  const node = tag => ({tag, childNodes:[], textContent:'',
+    append(...items) { for (const item of items) { item.parent = this; this.childNodes.push(item); } },
+    replaceChildren(...items) { this.childNodes = []; this.append(...items); },
+    replaceWith(item) { const siblings = this.parent.childNodes; siblings[siblings.indexOf(this)] = item; item.parent = this.parent; },
+    setAttribute(){}, addEventListener(type, handler) { this[`on${type}`] = handler; }});
+  const context = {document:{createElement:node}};
+  context.window = context;
+  vm.createContext(context); vm.runInContext(materialsSource, context);
+  const target = node('div');
+  context.learningMaterials.render(target, [
+    {kind:'media', block_id:'image', status:'complete'},
+    {kind:'ordered_content', nodes:[{kind:'media', block_id:'image'}]},
+  ], () => '/synthetic-image');
+  const image = target.childNodes[0];
+  assert.equal(typeof image.onerror, 'function', 'A failed image must not leave an unexplained broken icon');
+  image.onerror();
+  const notice = target.childNodes[0];
+  assert.match(notice.childNodes[0].textContent, /图片读取失败/);
+  notice.childNodes[1].onclick();
+  assert.equal(target.childNodes[0].tag, 'img');
+  assert.equal(target.childNodes[0].src, '/synthetic-image?retry=1');
+  const legacy=node('div');
+  const shown=context.learningMaterials.render(legacy, [
+    {block_id:'legacy-image', path:'legacy.bin', status:'complete'},
+  ], () => '/legacy-image', 'Legacy reference');
+  assert.equal(shown, true, 'A path-only historical image must render in all reference views');
+  assert.equal(legacy.childNodes[0].tag, 'img');
+  const legacySheet=node('div');
+  assert.equal(context.learningMaterials.render(legacySheet, [{kind:'sheet', block_id:'sheet',
+    status:'complete', structure:{rows:1, columns:1, cells:[['cell value']]}}],
+  () => '/legacy-sheet', 'Legacy table'), true);
+  assert.equal(legacySheet.childNodes[0].childNodes[0].tag, 'table');
+}
+async function interviewMaterialRetry() {
+  let attempts = 0, rendered = 0, retryPrompt;
+  const node = () => ({dataset:{}, textContent:'', querySelectorAll:() => [],
+    addEventListener(){}, append(){}, replaceChildren(){}});
+  const root = node(); root.dataset = {sessionId:'synthetic', sessionStatus:'ended',
+    questionId:'question', questionVersion:'frozen-version'};
+  const question = node(); question.textContent = 'Frozen main question';
+  const elements = new Map([['[data-session-id]',root], ['[data-main-question]',question]]);
+  const store = {get:() => null, set(){}, remove(){}};
+  const context = {document:{querySelector:selector => {
+    if (!elements.has(selector)) elements.set(selector, node());
+    return elements.get(selector);
+  }, querySelectorAll:() => [], addEventListener(){}, createElement:node},
+  sessionStorage:{getItem:() => null}, learningStore:store, tabLearningStore:store,
+  bindDraft:() => ({clear(){}}), clearTimeout, setTimeout,
+  requestJSON:async path => {
+    assert.match(path, /question\/versions\/frozen-version\/prompt-materials$/);
+    attempts++;
+    if (attempts === 1) throw new Error('synthetic network loss');
+    return {materials:[]};
+  },
+  learningMaterials:{render:() => {rendered++;}, showLoadFailure:(target, retry) => {retryPrompt=retry;}}};
+  context.window = context;
+  vm.createContext(context); vm.runInContext(interviewSource, context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof retryPrompt, 'function', 'Interview must expose a frozen prompt retry');
+  retryPrompt();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attempts, 2);
+  assert.equal(rendered, 1);
+}
+async function interviewHistoricalCitation() {
+  const node = tag => ({tag, dataset:{}, childNodes:[], textContent:'', hidden:false,
+    addEventListener(type, handler) { this[`on${type}`]=handler; },
+    append(...items) { this.childNodes.push(...items); },
+    replaceChildren(...items) { this.childNodes=[...items]; },
+    querySelectorAll:() => [], querySelector:() => null});
+  const root=node('div'); root.dataset={sessionId:'synthetic', sessionStatus:'ended',
+    questionId:'question', questionVersion:'version'};
+  const question=node('div'), content=node('div');
+  const elements=new Map([['[data-session-id]',root], ['[data-main-question]',question],
+    ['#interview-reference-content',content]]);
+  const store={get:()=>null, set(){}, remove(){}};
+  const requestJSON=async path=>path.endsWith('/prompt-materials') ? {materials:[]} : {
+    available:true, question:'Synthetic question', reference_text:'Synthetic reference', materials:[],
+    reference_correction:{content:'Synthetic correction',
+      sources:['javascript:alert(1)','https://example.test/evidence']},
+  };
+  const context={document:{querySelector:selector=>{
+    if (!elements.has(selector)) elements.set(selector,node('div'));
+    return elements.get(selector);
+  }, querySelectorAll:()=>[], createElement:node, addEventListener(){}},
+  sessionStorage:{getItem:()=>null}, learningStore:store, tabLearningStore:store,
+  bindDraft:()=>({clear(){}}), clearTimeout, setTimeout, URL,
+  requestJSON,
+  learningMaterials:{render:()=>false, showLoadFailure(){}}, renderModelText(){}};
+  context.window=context;
+  vm.createContext(context); vm.runInContext(source, context);
+  context.learningStore=store; context.tabLearningStore=store; context.bindDraft=()=>({clear(){}}); context.requestJSON=requestJSON;
+  vm.runInContext(interviewSource, context);
+  root.onclick({target:{closest:()=>({dataset:{referenceTurn:''}})}});
+  await new Promise(resolve=>setImmediate(resolve));
+  const links=content.childNodes.filter(item=>item.tag==='a');
+  assert.equal(links.length,1,'Interview must not link unsafe historical citations');
+  assert.equal(links[0].href,'https://example.test/evidence');
+  assert.equal(content.childNodes.filter(item=>item.tag==='span').length,1);
+}
+async function legacyReferenceImageFailure() {
+  const calls=[];
+  const node = tag => ({tag, childNodes:[], textContent:'', hidden:false, dataset:{}, style:{},
+    append(...items) { for (const item of items) {item.parent = this; this.childNodes.push(item);} },
+    replaceChildren(...items) {this.childNodes = []; this.append(...items);},
+    replaceWith(item) {const siblings=this.parent.childNodes; siblings[siblings.indexOf(this)]=item; item.parent=this.parent;},
+    addEventListener(type, handler) {this[`on${type}`]=handler;},
+    setAttribute(){}, after(){}, before(){}, querySelector(){return null;}});
+  const card=node('div'); card.dataset={taskId:'legacy-reference', questionId:'question',
+    questionVersion:'version', taskStatus:'completed', questionType:'theory', variant:'false'};
+  const show=node('button'), reference=node('div'), media=node('div'), referencePanel=node('section');
+  const elements = {'[data-task-id]':card, '#question-content':node('div'), '#result':node('p'),
+    '#show-reference':show, '#reference-text':reference, '#reference-media':media, '#reference':referencePanel};
+  const context={document:{querySelector:selector=>elements[selector] || null,
+    querySelectorAll:()=>[], createElement:node, addEventListener(){}},
+    localStorage, sessionStorage:localStorage, crypto:{randomUUID}, AbortController, setTimeout, clearTimeout, URL,
+    location:{pathname:'/practice/legacy-reference'}, renderModelText(){}};
+  context.window=context;
+  vm.createContext(context); vm.runInContext(source, context); vm.runInContext(materialsSource, context);
+  context.requestJSON=async path => {
+    calls.push(path);
+    return path.endsWith('/expose-answer') ? {
+      materials:[{block_id:'legacy-image', path:'legacy.bin', status:'complete'}], reference_text:'legacy reference',
+      reference_correction:{content:'A frozen correction',
+        sources:['javascript:alert(1)', 'https://user@example.test/private', 'https://example.test/evidence']},
+    } : {materials:[]};
+  };
+  vm.runInContext(practiceSource, context);
+  assert.equal(calls.some(path => path.endsWith('/expose-answer')), false);
+  await show.onclick();
+  assert.equal(calls.filter(path => path.endsWith('/expose-answer')).length, 1);
+  assert.equal(referencePanel.hidden, false);
+  const correction=media.childNodes[0];
+  const links=correction.childNodes.filter(item=>item.tag==='a');
+  assert.equal(links.length, 1, 'Only safe historical citations may become clickable links');
+  assert.equal(links[0].href, 'https://example.test/evidence');
+  assert.equal(correction.childNodes.filter(item=>item.tag==='span').length, 2,
+    'Unsafe historical citations need a non-clickable edit prompt');
+  const image=reference.childNodes[0];
+  assert.equal(typeof image.onerror, 'function', 'Legacy reference images need a visible failure path');
+  image.onerror();
+  assert.match(reference.childNodes[0].childNodes[0].textContent, /图片读取失败/);
+  reference.childNodes[0].childNodes[1].onclick();
+  assert.equal(reference.childNodes[0].src, '/api/tasks/legacy-reference/materials/legacy-image?retry=1');
+}
+async function practiceChoice(kind) {
+  const calls = [], listeners = {};
+  let choice = null, reloads = 0, lostReviewResponse = true, promptFailure = true, retryPrompt;
+  const node = () => ({value:'', dataset:{}, hidden:false, disabled:false, textContent:'',
+    addEventListener(type, handler) { this[`on${type}`] = handler; },
+    after(){}, append(){}, before(){}, setAttribute(){}, querySelector(){return null;}});
+  const card = node(); card.dataset = {taskId:`choice-${kind}`, questionId:'question',
+    questionVersion:'version', taskStatus:'in_progress', questionType:kind, variant:'false'};
+  const result = node(), question = node(), note = node(), level = node(), button = node();
+  const reviewButton = node();
+  const conflict = node(); conflict.dataset.reviewRoundId = 'observed-round';
+  conflict.querySelector = () => choice ? {value:choice} : null;
+  note.value = 'A draft worth keeping'; level.value = 'unknown';
+  button.dataset.codeResult = 'cannot_solve';
+  const selectors = {'[data-task-id]':card, '#result':result, '#question-content':question,
+    '#answer,#note':note, '#note':note, '#mastery-level':level, '#review-basis-choice':conflict,
+    '#submit-unable':kind === 'theory' ? button : null,
+    '#enter-review':kind === 'theory' ? reviewButton : null};
+  const document = {querySelector: selector => selectors[selector] || null,
+    querySelectorAll: selector => selector === '[data-code-result]' && kind === 'code' ? [button] :
+      selector === '[data-code-result],#submit-theory' ? [button] : [],
+    createElement:node, addEventListener(){}};
+  const location = {pathname:'/practice/choice', reload(){reloads++;}};
+  const context = {document, location, localStorage, sessionStorage:localStorage,
+    crypto:{randomUUID}, AbortController, setTimeout, clearTimeout,
+    learningMaterials:{render(){}, showLoadFailure:(target, retry) => {retryPrompt = retry;}}, renderModelText(){}};
+  context.window = context;
+  vm.createContext(context); vm.runInContext(source, context);
+  context.requestJSON = async (path, options={}) => {
+    calls.push({path, options});
+    if (path.includes('prompt-materials') && promptFailure) {
+      promptFailure = false;
+      throw new Error('Prompt materials temporarily unavailable');
+    }
+    if (path.endsWith('/review') && lostReviewResponse) {
+      lostReviewResponse = false;
+      throw new Error('Response lost after save');
+    }
+    return path.includes('prompt-materials') ? {materials:[]} : {task_completed:true};
+  };
+  vm.runInContext(practiceSource, context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof retryPrompt, 'function', 'Practice must expose a frozen prompt retry');
+  retryPrompt();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.filter(call => call.path.includes('prompt-materials')).length, 2);
+  const click = () => button.onclick();
+  click();
+  assert.match(result.textContent, /请先选择/);
+  assert.equal(calls.filter(call => call.options.method === 'POST').length, 0,
+    'Canceling a review choice must not submit');
+  choice = 'keep_existing'; click();
+  await new Promise(resolve => setImmediate(resolve));
+  const submit = calls.find(call => call.path.endsWith(kind === 'code' ? '/code-submit' : '/unable-submit'));
+  assert.ok(submit, `No ${kind} submit after choosing a review basis`);
+  assert.equal(JSON.parse(submit.options.body).review_choice, 'keep_existing');
+  assert.equal(JSON.parse(submit.options.body).expected_review_round_id, 'observed-round');
+  assert.equal(reloads, 1);
+  if (kind === 'theory') {
+    reviewButton.onclick(); await new Promise(resolve => setImmediate(resolve));
+    const pending = context.learningStore.get(`learning-enter-review-choice-${kind}`);
+    assert.ok(pending, 'Lost review button response must retain the frozen request');
+    reviewButton.onclick(); await new Promise(resolve => setImmediate(resolve));
+    const reviews = calls.filter(call => call.path.endsWith('/review'));
+    assert.equal(reviews.length, 2);
+    assert.equal(reviews[0].options.headers['Idempotency-Key'], reviews[1].options.headers['Idempotency-Key']);
+    assert.equal(reviews[0].options.body, reviews[1].options.body);
+    assert.equal(context.learningStore.get(`learning-enter-review-choice-${kind}`), null);
+  }
+}
+async function backupCapacityError() {
+  localStorage.removeItem('learning-export-request');
+  const status = {textContent:''}, download = {disabled:false}, verify = {disabled:false};
+  const document = {querySelector: selector => ({'#backup-status':status,
+    '#download-backup':download, '#verify-backup':verify})[selector], addEventListener(){}};
+  const context = {document, localStorage, sessionStorage:localStorage, crypto:{randomUUID},
+    AbortController, setTimeout, clearTimeout,
+    fetch:async () => ({ok:false, status:409, text:async () => JSON.stringify({
+      detail:'备份文件数量超过上限 10000 项（含数据库和清单）；请检查附件数量。'} )})};
+  context.window = context;
+  vm.createContext(context); vm.runInContext(source, context); vm.runInContext(backupSource, context);
+  await download.onclick();
+  assert.match(status.textContent, /备份文件数量超过上限.*请检查附件数量/);
+  assert.equal(download.disabled, false);
+  assert.equal(verify.disabled, false);
+  assert.equal(context.learningStore.get('learning-export-request'), null);
+}
+async function backupResponseLossRecovery() {
+  const storageKey = 'learning-export-request';
+  localStorage.removeItem(storageKey);
+  const calls = [];
+  let responseLost = true;
+  const open = () => {
+    const status = {textContent:''}, download = {disabled:false, textContent:'下载学习备份'};
+    const verify = {disabled:false};
+    const body = {dataset:{localDate:'2026-09-29'}, append(){}};
+    const document = {body, addEventListener(){}, createElement:()=>({click(){}, remove(){}}),
+      querySelector: selector => ({'#backup-status':status,
+        '#download-backup':download, '#verify-backup':verify})[selector]};
+    const context = {document, localStorage, sessionStorage:localStorage, crypto:{randomUUID},
+      AbortController, setTimeout:()=>0, clearTimeout(){},
+      URL:{createObjectURL:()=> 'blob:test', revokeObjectURL(){}}, fetch(){}};
+    context.window = context;
+    vm.createContext(context); vm.runInContext(source, context);
+    context.requestBlob = async (path, options) => {
+      calls.push({path, options});
+      if (responseLost) { responseLost = false; throw new Error('Lost backup response'); }
+      return {};
+    };
+    vm.runInContext(backupSource, context);
+    return {context, download, status};
+  };
+  const first = open();
+  await first.download.onclick();
+  const pending = first.context.learningStore.get(storageKey);
+  assert.ok(pending, 'Lost backup response must retain its request key');
+  assert.equal(first.download.textContent, '恢复上次备份下载');
+  const reloaded = open();
+  await reloaded.download.onclick();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].options.headers['Idempotency-Key'], pending.key);
+  assert.equal(calls[1].options.headers['Idempotency-Key'], pending.key);
+  assert.equal(reloaded.context.learningStore.get(storageKey), null);
+  assert.equal(reloaded.download.textContent, '下载学习备份');
+  await reloaded.download.onclick();
+  assert.notEqual(calls[2].options.headers['Idempotency-Key'], pending.key);
+}
+async function masteryRecovery(failureMode) {
+  const taskId = `mastery-${randomUUID()}`, persisted = new Map(), tabValues = new Map();
+  const storage = map => ({getItem:key => map.get(key) ?? null,
+    setItem:(key,value) => map.set(key,value), removeItem:key => map.delete(key)});
+  const shared = storage(persisted), session = storage(tabValues);
+  const server = {id:'mastery-original', level:'unknown', writes:0, history:new Map()};
+  const calls = [];
+  let nextFailure = failureMode;
+  async function request(path, options={}) {
+    if (!path.endsWith('/mastery')) return {materials:[]};
+    calls.push({path, options});
+    const key = options.headers['Idempotency-Key'], values = JSON.parse(options.body);
+    if (server.history.has(key)) return server.history.get(key);
+    if (nextFailure === 'reject') {
+      nextFailure = null;
+      const error = new Error('Invalid choice'); error.status = 422; error.definitelyRejected = true;
+      throw error;
+    }
+    if (nextFailure === 'stale') {
+      nextFailure = null; server.id = 'mastery-other-tab'; server.level = 'partial'; server.writes = 1;
+      const error = new Error('Stale choice'); error.status = 409; error.definitelyRejected = true;
+      throw error;
+    }
+    if (values.expected_mastery_id !== server.id) {
+      const error = new Error('Stale choice'); error.status = 409; error.definitelyRejected = true;
+      throw error;
+    }
+    if (nextFailure === 'before-write') { nextFailure = null; throw new Error('Response timed out'); }
+    server.id = `mastery-${++server.writes}`; server.level = values.mastery_level;
+    const result = {mastery_id:server.id, mastery_level:server.level};
+    server.history.set(key, result);
+    if (nextFailure === 'after-write') { nextFailure = null; throw new Error('Response lost'); }
+    return result;
+  }
+  function mount() {
+    const node = () => ({disabled:false, hidden:false, textContent:'', dataset:{},
+      addEventListener(type, handler) { this[`on${type}`] = handler; }, after(){}, append(){}, before(){}});
+    const card = node(), result = node(), question = node(), button = node(), select = node(), status = node();
+    card.dataset = {taskId, questionId:'question', questionVersion:'version', taskStatus:'completed',
+      questionType:'theory', variant:'false'};
+    select.value = server.level; select.dataset.currentId = server.id;
+    const document = {querySelector: selector => ({'[data-task-id]':card, '#result':result,
+      '#question-content':question, '#save-mastery':button, '#mastery-edit':select,
+      '#mastery-status':status})[selector] || null,
+      querySelectorAll:() => [], addEventListener(){}, createElement:node};
+    let reloads = 0;
+    const context = {document, localStorage:shared, sessionStorage:session, crypto:{randomUUID},
+      AbortController, setTimeout, clearTimeout, location:{pathname:`/practice/${taskId}`, reload(){reloads++;}},
+      learningMaterials:{render(){}}, renderModelText(){}};
+    context.window = context;
+    vm.createContext(context); vm.runInContext(source, context);
+    context.requestJSON = request;
+    vm.runInContext(practiceSource, context);
+    return {button, select, result, status, context, reloads:() => reloads};
+  }
+  const first = mount();
+  first.select.value = 'vague'; first.select.onchange?.();
+  await first.button.onclick();
+  const storageKey = `learning-mastery-${taskId}`;
+  if (failureMode === 'reject') {
+    assert.equal(first.context.learningStore.get(storageKey), null);
+    first.select.value = 'partial'; first.select.onchange?.();
+    await first.button.onclick();
+    assert.equal(server.level, 'partial');
+    return;
+  }
+  if (failureMode === 'stale') {
+    assert.equal(first.context.learningStore.get(storageKey), null);
+    assert.equal(first.reloads(), 1, 'A stale version must refresh to get the new server ID');
+    const refreshed = mount();
+    assert.equal(refreshed.select.value, 'vague', 'Rejected choice remains editable after refresh');
+    refreshed.select.value = 'unknown'; refreshed.select.onchange?.();
+    await refreshed.button.onclick();
+    assert.equal(server.level, 'unknown');
+    return;
+  }
+  const pending = first.context.learningStore.get(storageKey);
+  assert.ok(pending, 'Unknown mastery outcome must keep its original request');
+  first.select.value = 'partial'; first.select.onchange?.();
+  const refreshed = mount();
+  assert.match(refreshed.button.textContent, /恢复上次掌握程度保存/);
+  assert.match(refreshed.status.textContent, /当前新选择暂不提交/);
+  assert.equal(refreshed.select.value, 'partial', 'New choice must survive refresh as an unsubmitted draft');
+  const beforeRetry = calls.length;
+  await refreshed.button.onclick();
+  assert.equal(calls.length, beforeRetry + 1, 'Recovery must send the frozen request');
+  const retry = calls.at(-1);
+  assert.equal(retry.path, pending.path);
+  assert.equal(retry.options.method, pending.method);
+  assert.equal(retry.options.headers['Idempotency-Key'], pending.key);
+  assert.equal(retry.options.body, JSON.stringify(pending.values));
+  assert.equal(server.writes, 1, 'Recovery must adopt at most one write');
+  assert.equal(refreshed.context.learningStore.get(storageKey), null);
+  const afterRecovery = mount();
+  assert.equal(afterRecovery.select.value, 'partial', 'Recovery must retain the newer choice');
+  await afterRecovery.button.onclick();
+  assert.equal(server.level, 'partial');
+  assert.equal(server.writes, 2);
 }
 const success = (index, id) => requests[index].resolve({ok:true, status:200, text:async () => JSON.stringify({id})});
 async function main() {
@@ -120,21 +624,26 @@ async function main() {
   await delayed;
   assert.equal(c.learningStore.get(other).key, freshKey);
   requests[5].reject(new Error('Unknown network outcome')); await fresh;
-  const alignmentCalls = [], alignment = alignmentTab(alignmentCalls);
-  await alignment.click();
-  const pendingAlignment = alignment.context.learningStore.get('learning-alignment-source-code');
-  assert.ok(pendingAlignment, 'Lost alignment response must retain the original request');
-  const postsBeforeReload = alignmentCalls.filter(call => call.method === 'POST').length;
-  alignmentTab(alignmentCalls);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(alignmentCalls.filter(call => call.method === 'POST').length, postsBeforeReload,
-    'Reload recovery must query the accepted run without another POST');
-  assert.ok(alignmentCalls.some(call => call.path.includes('/api/alignment-requests/')),
-    `Reload recovery must read the original alignment request: ${JSON.stringify(alignmentCalls)}`);
+  await alignmentRecovery();
   assert.ok(renderPendingTableImage().includes('表格内图片未完整归档'),
     'An incomplete image inside a table must render an explicit material gap');
+  materialLoadFailure();
+  imageLoadFailure();
+  await interviewMaterialRetry();
+  await interviewHistoricalCitation();
+  await legacyReferenceImageFailure();
+  await practiceChoice('code');
+  await practiceChoice('theory');
+  await backupCapacityError();
+  await backupResponseLossRecovery();
+  await masteryRecovery('after-write');
+  await masteryRecovery('before-write');
+  await masteryRecovery('reject');
+  await masteryRecovery('stale');
   console.log(JSON.stringify({...output, quotaFallback:true, lateRejectionPreservesNewer:true,
-    alignmentReadOnlyRecovery:true, nestedMaterialGap:true}, null, 2));
+    alignmentReadOnlyRecovery:true, nestedMaterialGap:true, backupCapacityVisible:true,
+    backupResponseLossRecovery:true,
+    masteryRecovery:true}, null, 2));
   assert.equal(output.reloadedTabCanRecover, true, 'Older tab response erased newer unknown request recovery');
 }
 main().catch(error => {console.error(error); process.exitCode = 1;});

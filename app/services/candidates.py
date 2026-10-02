@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime
+from hashlib import sha256
 
 from app.domain import QuestionDraft
 from app.services.sync import _publish_question
@@ -14,12 +15,23 @@ class CandidateError(RuntimeError):
 @atomic
 def approve_candidate(connection, candidate_id: str, existing_question_id: str | None = None,
                       as_new: bool = False) -> str:
+    if existing_question_id and as_new:
+        raise CandidateError('请选择沿用旧题或创建新题，不能同时选择两项')
+    decision_key = 'candidate-approve:' + candidate_id
+    decision_hash = sha256(json.dumps({'existing_question_id': existing_question_id, 'as_new': as_new},
+                                      sort_keys=True).encode()).hexdigest()
+    receipt = connection.execute('SELECT operation,payload_hash FROM idempotency_record WHERE request_key=?',
+                                 (decision_key,)).fetchone()
+    if receipt and (receipt['operation'] != 'candidate_approve' or receipt['payload_hash'] != decision_hash):
+        raise CandidateError('这条内容已按不同选择确认，请刷新来源页')
     resolution = connection.execute("SELECT question_id FROM candidate_resolution WHERE candidate_id=?",
                                     (candidate_id,)).fetchone()
     if resolution:
         if existing_question_id and resolution[0] != existing_question_id:
-            raise CandidateError("candidate was already resolved differently")
+            raise CandidateError('这条内容已按不同选择确认，请刷新来源页')
         return resolution[0]
+    if receipt:
+        raise CandidateError('确认记录不完整，请刷新来源页')
     row = connection.execute(
         "SELECT c.*,ss.parser_version FROM parser_candidate c JOIN source_snapshot ss ON ss.id=c.snapshot_id "
         "JOIN source_sync_state state ON state.source_id=c.source_id AND state.snapshot_id=c.snapshot_id "
@@ -53,6 +65,9 @@ def approve_candidate(connection, candidate_id: str, existing_question_id: str |
     ).fetchone()[0]
     connection.execute("UPDATE parser_candidate SET status='approved',decided_at=? WHERE id=?", (now, candidate_id))
     connection.execute("INSERT INTO candidate_resolution VALUES (?,?)", (candidate_id, question_id))
+    connection.execute('INSERT INTO idempotency_record VALUES (?,?,?,?,?)',
+                       (decision_key, 'candidate_approve', decision_hash,
+                        json.dumps({'question_id': question_id}), now))
     return question_id
 
 
@@ -84,7 +99,10 @@ def reject_candidate(connection, candidate_id: str) -> None:
         (datetime.now(UTC).isoformat(), candidate_id),
     ).rowcount
     if changed != 1:
-        raise CandidateError("pending candidate was not found")
+        row = connection.execute("SELECT status FROM parser_candidate WHERE id=?", (candidate_id,)).fetchone()
+        if row and row['status'] == 'rejected':
+            return
+        raise CandidateError("这条待确认内容不存在或已处理，请刷新来源页")
 
 
 def _draft_from_json(source_id: str, draft_json: str) -> QuestionDraft:

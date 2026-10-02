@@ -8,10 +8,12 @@ from fastapi.testclient import TestClient
 
 from app.adapters.agnes import AgnesConfigurationError
 from app.main import app
+from app.services.default_prompts import DEFAULT_PROMPTS
 from app.services.interview import add_turn, end_session, start_session
 from app.services.llm_config import (
     MODULES,
     client_for_config,
+    freeze_request,
     get_module_config,
     normalize_model_settings,
     save_module_config,
@@ -81,6 +83,8 @@ def test_module_settings_page_persists_independent_prompts():
     with TestClient(app) as client:
         before = client.get('/api/model-settings').json()
         assert len({item['prompt'] for item in before['modules']}) == len(MODULES)
+        assert {item['module'] for item in before['modules']} == set(DEFAULT_PROMPTS)
+        assert all(item['prompt'] == item['default_prompt'] and item['contract'] for item in before['modules'])
         body = {"model": "agnes-custom", "prompt": "custom <script> prompt", "max_tokens": 3072}
         assert client.post('/api/model-settings/theory_evaluation', headers=HEADERS, json=body).status_code == 200
         after = client.get('/api/model-settings').json()
@@ -89,7 +93,29 @@ def test_module_settings_page_persists_independent_prompts():
         html = client.get('/settings').text
         assert 'custom &lt;script&gt; prompt' in html
         assert 'custom <script> prompt' not in html
+        assert html.count('data-use-default-prompt') == len(MODULES)
+        assert html.count('data-default-prompt') == len(MODULES)
+        assert after['modules'][0]['default_prompt'] == DEFAULT_PROMPTS['theory_evaluation']
         assert after['credential_configured'] is False
+
+
+def test_default_prompts_are_structured_and_freeze_with_their_contracts(database):
+    assert set(DEFAULT_PROMPTS) == set(MODULES)
+    for module, prompt in DEFAULT_PROMPTS.items():
+        assert prompt.startswith('# 角色与目标\n')
+        assert '\n# 输入\n' in prompt and '\n# 工作步骤\n' in prompt
+        assert prompt.count('\n# ') >= 4 and len(prompt) < 16_000
+        job_id = 'default-prompt-' + module
+        database.execute(
+            "INSERT INTO model_job VALUES (?,?,?,'pending',0,NULL,NULL,NULL,?,?)",
+            (job_id, job_id, module, NOW.isoformat(), NOW.isoformat()),
+        )
+        frozen = freeze_request(database, job_id, module, {'source_id': 'synthetic'})
+        config = json.loads(frozen['config_json'])
+        assert config['prompt'] == prompt
+        assert 'default_prompt' not in config and 'contract' not in config
+        assert prompt in config['system_prompt']
+        assert MODULES[module]['contract'] in config['system_prompt']
 
 
 def test_interview_dialogue_requires_explicit_view_and_answer_retry_is_idempotent(monkeypatch):
@@ -98,6 +124,7 @@ def test_interview_dialogue_requires_explicit_view_and_answer_retry_is_idempoten
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:
+            database.execute("DELETE FROM source_provenance WHERE source_id='source-theory'")
             database.execute("DELETE FROM source WHERE id='source-theory'")
             seed_question(database, 'theory')
             task = dict(make_plan(database, 'theory'))

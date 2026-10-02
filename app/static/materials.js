@@ -10,11 +10,25 @@ function index(items) {
   return result;
 }
 
-function image(blockId, alt, materialUrl) {
+function image(blockId, alt, materialUrl, retry=0) {
   const element = document.createElement('img');
-  element.src = materialUrl(blockId);
   element.alt = alt;
   element.loading = 'lazy';
+  element.addEventListener('error', () => {
+    const notice = document.createElement('div');
+    const message = document.createElement('span');
+    const button = document.createElement('button');
+    notice.className = 'notice material-gap';
+    notice.setAttribute('role', 'status');
+    message.textContent = '冻结版本图片读取失败，当前内容可能不完整。重试仍失败时，请检查题库来源或学习备份。';
+    button.type = 'button';
+    button.textContent = '重新读取图片';
+    button.addEventListener('click', () => notice.replaceWith(image(blockId, alt, materialUrl, retry + 1)));
+    notice.append(message, button);
+    element.replaceWith(notice);
+  });
+  const path = materialUrl(blockId);
+  element.src = retry ? `${path}${path.includes('?') ? '&' : '?'}retry=${retry}` : path;
   return element;
 }
 
@@ -85,7 +99,19 @@ function render(target, materials, materialUrl, fallback='') {
   const ordered = values.find(item => item?.kind === 'ordered_content');
   if (!ordered) {
     target.textContent = fallback || '';
-    return false;
+    let shown = false;
+    for (const item of values) {
+      if (item?.kind === 'media' || (!item?.kind && item?.path)) {
+        shown = true;
+        if (item.status === 'complete' && item.block_id) target.append(image(item.block_id, '冻结版本原图', materialUrl));
+        else gap(target, '这张冻结版本图片未完整归档');
+      } else if (item?.kind === 'sheet' || item?.kind === 'table') {
+        shown = true;
+        if (item.status === 'complete') target.append(table(item, resources, materialUrl));
+        else gap(target, '这份冻结版本表格未完整归档');
+      }
+    }
+    return shown;
   }
   target.replaceChildren();
   for (const node of ordered.nodes || []) {
@@ -114,5 +140,26 @@ function render(target, materials, materialUrl, fallback='') {
   return true;
 }
 
-window.learningMaterials = {render};
+const loadFailures = new WeakMap();
+function showLoadFailure(target, retry) {
+  loadFailures.get(target)?.remove();
+  const notice = document.createElement('div');
+  const message = document.createElement('span');
+  const button = document.createElement('button');
+  notice.className = 'notice material-gap';
+  notice.setAttribute('role', 'status');
+  message.textContent = '题干图片或表格暂未载入，文字预览可能不完整。';
+  button.type = 'button';
+  button.textContent = '重新读取题干素材';
+  button.addEventListener('click', () => {
+    notice.remove();
+    loadFailures.delete(target);
+    retry();
+  });
+  notice.append(message, button);
+  target.after(notice);
+  loadFailures.set(target, notice);
+}
+
+window.learningMaterials = {render, showLoadFailure};
 })();

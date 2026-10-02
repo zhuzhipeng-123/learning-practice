@@ -6,7 +6,11 @@ from threading import Event, Lock, Thread
 from time import monotonic
 
 from app.adapters.agnes import AgnesClient, AgnesError, AgnesRateLimitError
-from app.services.evaluations import EvaluationValidationError, adopt_model_evaluation
+from app.services.evaluations import (
+    EvaluationValidationError,
+    adopt_model_evaluation,
+    reference_explicitly_indeterminate,
+)
 from app.services.llm_config import client_for_config, freeze_request
 from app.services.materials import material_closure
 from app.services.model_diagnostics import log_event, started_at
@@ -80,6 +84,10 @@ def run_evaluation_job(connection, job_id: str, client: AgnesClient | None = Non
             payload = parse_model_json(reply.content)
             if isinstance(payload, dict) and not (context["reference_text"] or "").strip() and payload.get("verdict") != "unable_to_assess":
                 raise EvaluationValidationError("缺少可核验参考文字，不能采用通过或需复习判断；请人工评价")
+            if (isinstance(payload, dict) and payload.get('verdict') != 'unable_to_assess'
+                    and not json.loads(request['input_json']).get('reference_correction')
+                    and reference_explicitly_indeterminate(context['reference_text'])):
+                raise EvaluationValidationError('参考明确表示信息不足，不能采用自动评分；请核对参考或手动评价')
             with transaction(connection):
                 assert_job_owner(connection, job_id, execution_id)
                 evaluation_id = adopt_model_evaluation(

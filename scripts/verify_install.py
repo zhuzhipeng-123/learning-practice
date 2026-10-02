@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -15,18 +16,26 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.parsers.p0_samples import load_reviewed_samples
 
-PACKAGED_RESOURCES = {
-    "p0_samples": PROJECT_ROOT / "app" / "parsers" / "fixtures" / "p0_questions.json",
-    "schema": PROJECT_ROOT / "app" / "storage" / "schema.sql",
-    "base_template": PROJECT_ROOT / "app" / "templates" / "base.html",
-    "stylesheet": PROJECT_ROOT / "app" / "static" / "app.css",
-    "favicon": PROJECT_ROOT / "app" / "static" / "favicon.svg",
-}
+ASSET_REFERENCE = re.compile(r"asset_url\(\s*['\"]([^'\"]+)['\"]\s*\)")
+
+
+def resource_status(root: Path) -> dict[str, bool]:
+    resources = {
+        "p0_samples": (root / "app/parsers/fixtures/p0_questions.json").is_file(),
+        "schema": (root / "app/storage/schema.sql").is_file(),
+        "base_template": (root / "app/templates/base.html").is_file(),
+    }
+    for template in (root / "app/templates").rglob("*.html"):
+        for name in ASSET_REFERENCE.findall(template.read_text(encoding="utf-8")):
+            relative = Path(name)
+            resources[f"static:{name}"] = (not relative.is_absolute() and ".." not in relative.parts
+                                            and (root / "app/static" / relative).is_file())
+    return resources
 
 
 def verify() -> dict[str, object]:
     drafts, candidates = load_reviewed_samples()
-    resources = {name: path.is_file() for name, path in PACKAGED_RESOURCES.items()}
+    resources = resource_status(PROJECT_ROOT)
     with (
         TemporaryDirectory(prefix="learning-check-") as temporary,
         patch.dict(os.environ, {"LEARNING_DATA_DIR": temporary}),

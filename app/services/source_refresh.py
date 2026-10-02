@@ -12,6 +12,7 @@ from app.services.model_json import parse_model_json
 from app.services.module_jobs import run_module_job
 from app.services.source_coverage import parsing_batches, validate_suggestions
 from app.services.tasks import IdempotencyConflictError, _payload_hash
+from app.services.wiki_sources import explicit_docx_source
 from app.storage.database import connect_database
 from app.storage.ids import new_id
 from app.storage.transactions import transaction
@@ -32,11 +33,16 @@ def source_status(connection):
         "COALESCE((SELECT status FROM alignment_run WHERE source_id=s.id ORDER BY rowid DESC LIMIT 1),"
         "(SELECT status FROM sync_run WHERE source_id=s.id ORDER BY rowid DESC LIMIT 1)) AS sync_status,"
         "(SELECT COUNT(*) FROM parser_candidate WHERE source_id=s.id AND status='pending') AS pending "
-        "FROM source s WHERE s.enabled=1 AND NOT EXISTS(SELECT 1 FROM source_tree_member m WHERE m.source_id=s.id AND m.root_source_id!=s.id) ORDER BY s.id")]
+        "FROM source s WHERE s.enabled=1 AND (NOT EXISTS(SELECT 1 FROM source_tree_member m WHERE m.source_id=s.id AND m.root_source_id!=s.id AND m.status='active') "
+        "OR (INSTR(s.wiki_url,'/docx/')>0 AND EXISTS(SELECT 1 FROM source_provenance p WHERE p.source_id=s.id AND p.origin='explicit'))) ORDER BY s.id")]
     with _lock:
         for row in rows:
             row['member_source_ids'] = [row['id'], *[item[0] for item in connection.execute(
-                'SELECT DISTINCT source_id FROM source_tree_member WHERE root_source_id=? AND source_id IS NOT NULL', (row['id'],))]]
+                "SELECT DISTINCT m.source_id FROM source_tree_member m WHERE m.root_source_id=? "
+                "AND m.source_id IS NOT NULL AND m.status='active' AND NOT EXISTS ("
+                "SELECT 1 FROM source s JOIN source_provenance p ON p.source_id=s.id "
+                "WHERE s.id=m.source_id AND s.id!=m.root_source_id AND p.origin='explicit' "
+                "AND INSTR(s.wiki_url,'/docx/')>0)", (row['id'],))]]
             job = _jobs.get((location, row['id']))
             row['running'] = row['sync_status'] in {'queued', 'running'} and bool(job and not job.done())
             row['recoverable'] = row['sync_status'] == 'recoverable'
@@ -45,8 +51,8 @@ def source_status(connection):
 
 def queue_source_refresh(connection, source_id=None, force=False, change_note='', request_key=None):
     if source_id:
-        parent = connection.execute('SELECT root_source_id FROM source_tree_member WHERE source_id=? AND root_source_id!=? LIMIT 1', (source_id, source_id)).fetchone()
-        source_id = parent[0] if parent else source_id
+        parent = connection.execute("SELECT root_source_id FROM source_tree_member WHERE source_id=? AND root_source_id!=? AND status='active' LIMIT 1", (source_id, source_id)).fetchone()
+        source_id = parent[0] if parent and not explicit_docx_source(connection, source_id) else source_id
     location = connection.execute("PRAGMA database_list").fetchone()[2]
     now = datetime.now(UTC)
     sources = source_status(connection)
@@ -55,6 +61,10 @@ def queue_source_refresh(connection, source_id=None, force=False, change_note=''
     selected = []
     for source in sources:
         if source_id and source['id'] != source_id:
+            continue
+        if not source_id and not explicit_docx_source(connection, source['id']) and connection.execute('SELECT 1 FROM source_tree_member WHERE source_id=? '
+                                                'AND root_source_id!=? AND status=\'active\' LIMIT 1',
+                                                (source['id'], source['id'])).fetchone():
             continue
         checked = datetime.fromisoformat(source['last_check_at']) if source['last_check_at'] else None
         if force or not checked or now - checked >= REFRESH_COOLDOWN:

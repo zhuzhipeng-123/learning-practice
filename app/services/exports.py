@@ -18,6 +18,12 @@ class ExportError(RuntimeError):
 FACT_TABLES = ("question", "question_version", "task", "attempt", "evaluation", "review_round", "valid_review_pass",
                "reflection", "interview_session", "interview_turn", "interview_derivation", "free_practice_batch", "reference_correction",
                "reference_verification", "reference_correction_history")
+LEGACY_FACT_TABLES = frozenset(FACT_TABLES[:7])
+# The v7 exporter recorded seven tables; the v12 exporter recorded every table above.
+FULL_FACT_COUNTS_SINCE_VERSION = 12
+MAX_ARCHIVE_ENTRIES = 10_000
+MAX_EXTRACTED_BYTES = 1_000_000_000
+MAX_MANIFEST_BYTES = 8_000_000
 
 
 def export_learning_data(connection, destination: Path, media_directory: Path) -> Path:
@@ -25,22 +31,23 @@ def export_learning_data(connection, destination: Path, media_directory: Path) -
     with TemporaryDirectory(dir=destination.parent, prefix="export-") as temporary:
         database_path = Path(temporary) / "learning.db"
         backup_database(connection, database_path)
-        media = _media_manifest(media_directory)
+        media, media_bytes = _media_manifest(media_directory)
         with closing(sqlite3.connect(database_path)) as backup:
             _validate_required_media(backup, media)
             manifest = {"schema_version": backup.execute("SELECT MAX(version) FROM schema_version").fetchone()[0],
                         "database_sha256": _file_hash(database_path), "media": media,
                         "counts": {table: backup.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in FACT_TABLES}}
+        manifest_bytes = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
+        _check_manifest_size(len(manifest_bytes))
+        _check_capacity(len(media) + 2, database_path.stat().st_size + len(manifest_bytes) + media_bytes)
         staged = Path(temporary) / "export.zip"
         with zipfile.ZipFile(staged, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.write(database_path, "learning.db")
-            archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False))
-            for relative_path, expected_hash in media.items():
+            archive.writestr("manifest.json", manifest_bytes)
+            for relative_path in media:
                 file = media_directory / relative_path
-                data = file.read_bytes()
-                if hashlib.sha256(data).hexdigest() != expected_hash:
-                    raise ExportError("media changed during export; retry")
-                archive.writestr(f"media/{relative_path}", data)
+                archive.write(file, f"media/{relative_path}")
+        verify_export(staged, Path(temporary) / 'verification')
         staged.replace(destination)
     return destination
 
@@ -55,41 +62,62 @@ def verify_export(archive_path: Path, extraction_directory: Path) -> dict[str, i
                 names = set(archive.namelist())
                 if not {"learning.db", "manifest.json"} <= names:
                     raise ExportError("archive is missing database or manifest")
+                _check_manifest_size(archive.getinfo('manifest.json').file_size)
                 manifest = json.loads(archive.read("manifest.json"))
                 _validate_manifest(manifest, names)
-                archive.extractall(root)
-            database_path = root / "learning.db"
-            if manifest.get("database_sha256") and _file_hash(database_path) != manifest["database_sha256"]:
-                raise ExportError("database hash mismatch")
-            with closing(sqlite3.connect(database_path.as_uri() + "?mode=ro", uri=True)) as restored:
-                if restored.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                    raise ExportError("database integrity check failed")
-                if restored.execute("PRAGMA foreign_key_check").fetchall():
-                    raise ExportError("restored database has foreign key violations")
-                version = restored.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
-                if version != manifest["schema_version"] or not 1 <= version <= CURRENT_VERSION:
-                    raise ExportError("unsupported or mismatched schema version")
-                for table, expected in manifest.get("counts", {}).items():
-                    if table not in FACT_TABLES or restored.execute(f"SELECT count(*) FROM {table}").fetchone()[0] != expected:
-                        raise ExportError("learning record counts do not match the manifest")
-                count = restored.execute("SELECT count(*) FROM question").fetchone()[0]
-                _validate_required_media(restored, manifest['media'])
-            for relative_path, expected in manifest["media"].items():
-                if _file_hash(root / "media" / relative_path) != expected:
-                    raise ExportError("media hash mismatch")
-            return {"question_count": count, "media_count": len(manifest["media"])}
+                database_path = Path(archive.extract('learning.db', root))
+                if _file_hash(database_path) != manifest["database_sha256"]:
+                    raise ExportError("database hash mismatch")
+                count = _verify_database(database_path, manifest)
+                for relative_path, expected in manifest["media"].items():
+                    with archive.open(f'media/{relative_path}') as member:
+                        if _stream_hash(member) != expected:
+                            raise ExportError("media hash mismatch")
+                return {"question_count": count, "media_count": len(manifest["media"])}
     except (OSError, sqlite3.Error, zipfile.BadZipFile, ValueError, KeyError, TypeError) as error:
         raise ExportError("archive could not be verified: " + type(error).__name__) from error
+
+
+def _verify_database(database_path, manifest):
+    with closing(sqlite3.connect(database_path.as_uri() + "?mode=ro", uri=True)) as restored:
+        if restored.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise ExportError("database integrity check failed")
+        if restored.execute("PRAGMA foreign_key_check").fetchall():
+            raise ExportError("restored database has foreign key violations")
+        version = restored.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+        if version != manifest["schema_version"] or not 1 <= version <= CURRENT_VERSION:
+            raise ExportError("unsupported or mismatched schema version")
+        for table, expected in manifest["counts"].items():
+            if table not in FACT_TABLES or restored.execute(f"SELECT count(*) FROM {table}").fetchone()[0] != expected:
+                raise ExportError("learning record counts do not match the manifest")
+        _validate_required_media(restored, manifest['media'])
+        return restored.execute("SELECT count(*) FROM question").fetchone()[0]
 
 
 def _validate_manifest(manifest, names):
     if not isinstance(manifest, dict) or not isinstance(manifest.get("media"), dict):
         raise ExportError("invalid manifest")
+    digest = manifest.get('database_sha256')
+    if not isinstance(digest, str) or len(digest) != 64 or any(char not in '0123456789abcdef' for char in digest):
+        raise ExportError('database hash missing or invalid')
+    version = manifest.get('schema_version')
+    if type(version) is not int or not 1 <= version <= CURRENT_VERSION:
+        raise ExportError('unsupported or mismatched schema version')
+    counts = manifest.get('counts')
+    if not isinstance(counts, dict) or not LEGACY_FACT_TABLES <= counts.keys():
+        raise ExportError('learning record counts missing or invalid')
+    if version >= FULL_FACT_COUNTS_SINCE_VERSION and counts.keys() != set(FACT_TABLES):
+        raise ExportError('learning record counts missing or invalid')
+    if any(table not in FACT_TABLES or type(value) is not int or value < 0 for table, value in counts.items()):
+        raise ExportError('learning record counts missing or invalid')
     for relative_path, digest in manifest["media"].items():
         if not _safe_path(relative_path) or not isinstance(digest, str):
             raise ExportError("invalid media manifest entry")
         if f"media/{relative_path}" not in names:
             raise ExportError("archive is missing referenced media")
+    expected_names = {'learning.db', 'manifest.json'} | {f'media/{path}' for path in manifest['media']}
+    if names != expected_names:
+        raise ExportError('archive contains unlisted files')
 
 
 def _validate_required_media(connection, media):
@@ -205,7 +233,10 @@ def _validate_grid(item, index):
                     or coordinate in coordinates):
                 raise ExportError('表格单元格坐标无效，备份未通过完整性检查')
             coordinates.add(coordinate)
-            for node in cell.get('content', []):
+            content = cell.get('content', [])
+            if not isinstance(content, list):
+                raise ExportError('表格单元格结构无效，备份未通过完整性检查')
+            for node in content:
                 _validate_cell_node(item, node, index)
         if rows * columns != len(coordinates):
             raise ExportError('表格单元格数量不完整，备份未通过完整性检查')
@@ -233,31 +264,58 @@ def _validate_cell_node(table, node, index):
         raise ExportError('表格单元格引用的附件不存在，备份未通过完整性检查')
 
 
-def _media_manifest(media_directory: Path) -> dict[str, str]:
+def _media_manifest(media_directory: Path) -> tuple[dict[str, str], int]:
     if not media_directory.exists():
-        return {}
-    return {path.relative_to(media_directory).as_posix(): _file_hash(path)
-            for path in media_directory.rglob("*") if path.is_file() and not path.is_symlink()}
+        return {}, 0
+    files, total = [], 0
+    for path in media_directory.rglob("*"):
+        parts = path.relative_to(media_directory).parts
+        # Downloads and atomic archive writes are not frozen media yet.
+        temporary_download = len(parts) > 1 and parts[0].startswith('download-')
+        temporary_archive = len(parts) == 1 and parts[0].startswith('archive-')
+        if temporary_download or temporary_archive:
+            continue
+        if path.is_file() and not path.is_symlink():
+            files.append(path)
+            total += path.stat().st_size
+            _check_capacity(len(files) + 2, total)
+    return {path.relative_to(media_directory).as_posix(): _file_hash(path) for path in files}, total
 
 
 def _file_hash(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(64 * 1024), b""):
-            digest.update(chunk)
+        return _stream_hash(source)
+
+
+def _stream_hash(source):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: source.read(64 * 1024), b''):
+        digest.update(chunk)
     return digest.hexdigest()
 
 
+def _check_capacity(entries: int, uncompressed_bytes: int) -> None:
+    if entries > MAX_ARCHIVE_ENTRIES:
+        raise ExportError(f'备份文件数量超过上限 {MAX_ARCHIVE_ENTRIES} 项（含数据库和清单）；请检查附件数量。')
+    if uncompressed_bytes > MAX_EXTRACTED_BYTES:
+        raise ExportError(f'备份解压后容量超过上限 {MAX_EXTRACTED_BYTES} 字节（含数据库、清单和附件）；请检查数据规模。')
+
+
+def _check_manifest_size(size: int) -> None:
+    if size > MAX_MANIFEST_BYTES:
+        raise ExportError(f'备份清单超过大小上限 {MAX_MANIFEST_BYTES} 字节；请检查附件数量或文件名。')
+
+
 def _safe_path(name):
-    return (isinstance(name, str) and bool(name) and "\\" not in name and ":" not in name
+    return (isinstance(name, str) and bool(name) and name != '.' and "\\" not in name and ":" not in name
             and not PurePosixPath(name).is_absolute() and not PureWindowsPath(name).is_absolute()
+            and PurePosixPath(name).as_posix() == name
             and ".." not in PurePosixPath(name).parts)
 
 
 def _reject_unsafe_paths(archive):
     entries = archive.infolist()
-    if len(entries) > 10000 or sum(item.file_size for item in entries) > 1_000_000_000:
-        raise ExportError("archive exceeds restore limits")
+    _check_capacity(len(entries), sum(item.file_size for item in entries))
     if len({item.filename for item in entries}) != len(entries):
         raise ExportError("archive contains duplicate paths")
     for item in entries:

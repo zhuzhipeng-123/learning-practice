@@ -9,6 +9,7 @@ import time
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -102,9 +103,21 @@ def _atomic_write(path, value):
     if path is None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + '.tmp')
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
-    temporary.replace(path)
+    with NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                            prefix=path.name + '.', suffix='.tmp', delete=False) as staged:
+        json.dump(value, staged, ensure_ascii=False, indent=2)
+        temporary = Path(staged.name)
+    try:
+        for attempt in range(10):
+            try:
+                temporary.replace(path)
+                return
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _load_progress(path, expected):

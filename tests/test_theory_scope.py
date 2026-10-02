@@ -19,6 +19,7 @@ from app.services.theory_scope import (
     theory_catalog,
 )
 from app.storage.database import connect_database, initialize_database
+from app.storage.migrations import CURRENT_VERSION
 from tests.helpers import add_source
 from tests.test_docx_parser import heading, text_block
 from tests.test_student_workflow import pool
@@ -169,13 +170,14 @@ def test_v14_migration_adds_scope_and_model_execution_with_backup(tmp_path):
     database = connect_database(path)
     initialize_database(database)
     database.execute('DROP TABLE model_job_execution')
+    database.execute('DROP TABLE source_provenance')
     database.execute('ALTER TABLE daily_plan DROP COLUMN theory_scope_json')
     database.execute('DELETE FROM schema_version WHERE version>=15')
     database.commit()
 
     initialize_database(database)
 
-    assert database.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 16
+    assert database.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == CURRENT_VERSION
     assert 'theory_scope_json' in {row['name'] for row in database.execute('PRAGMA table_info(daily_plan)')}
     assert database.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='model_job_execution'"

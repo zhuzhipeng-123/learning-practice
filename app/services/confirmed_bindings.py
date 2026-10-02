@@ -24,6 +24,8 @@ def rebuild_bindings(connection, source, blocks, parsed):
         anchor = binding["main_anchor_block_id"]
         if anchor not in by_id:
             continue
+        if source['question_type'] == 'code' and heading_level(by_id[anchor]) != 3:
+            continue
         if source['question_type'] == 'theory' and theory_roles.get(anchor) not in {'question', 'ambiguous_question'}:
             continue
         current = discovered.get(anchor)

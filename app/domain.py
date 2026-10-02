@@ -36,3 +36,5 @@ class Submission:
     note: str | None = None
     answer_exposed_at: datetime | None = None
     mastery_level: MasteryLevel | None = None
+    review_choice: Literal['keep_existing', 'use_current'] | None = None
+    expected_review_round_id: str | None = None

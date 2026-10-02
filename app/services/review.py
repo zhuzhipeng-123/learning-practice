@@ -166,7 +166,8 @@ def exposed_recently(
 
 def review_hint_flags(connection: sqlite3.Connection, at: datetime):
     """Load per-round hint inputs in two fixed queries instead of three per row."""
-    cutoff = (at - timedelta(hours=24)).isoformat()
+    instant = at.astimezone(UTC)
+    cutoff = (instant - timedelta(hours=24)).isoformat()
     today_passes = {row['review_round_id'] for row in connection.execute(
         'SELECT DISTINCT review_round_id FROM valid_review_pass WHERE activity_date=?',
         (at.date().isoformat(),))}
@@ -177,7 +178,7 @@ def review_hint_flags(connection: sqlite3.Connection, at: datetime):
         "AND julianday(a.answer_exposed_at)<=julianday(?)) OR EXISTS(SELECT 1 FROM answer_exposure e "
         "WHERE e.attempt_id=a.id AND julianday(e.happened_at)>julianday(?) "
         "AND julianday(e.happened_at)<=julianday(?))",
-        (cutoff, at.isoformat(), cutoff, at.isoformat(), cutoff, at.isoformat()))}
+        (cutoff, instant.isoformat(), cutoff, instant.isoformat(), cutoff, instant.isoformat()))}
     return today_passes, exposed_questions
 
 

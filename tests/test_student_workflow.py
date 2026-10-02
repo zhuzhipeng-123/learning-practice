@@ -207,6 +207,7 @@ def test_free_practice_api_without_existing_plan_returns_question_cards():
     with TestClient(app) as client:
         connection = connect_database(app.state.database_path)
         try:
+            connection.execute('DELETE FROM source_provenance')
             connection.execute('DELETE FROM source')
             connection.commit()
             seed_question(connection, 'code')

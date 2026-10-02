@@ -190,6 +190,7 @@ def test_reevaluation_api_is_idempotent_and_page_recovers_latest_job():
     with TestClient(app) as client:
         connection = connect_database(app.state.database_path)
         try:
+            connection.execute("DELETE FROM source_provenance WHERE source_id='source-theory'")
             connection.execute("DELETE FROM source WHERE id='source-theory'")
             result = submitted_theory(connection)
             task = connection.execute("SELECT task_id FROM attempt WHERE id=?", (result["attempt_id"],)).fetchone()[0]

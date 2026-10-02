@@ -9,6 +9,8 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Any
 
+MAX_MEDIA_BYTES = 32_000_000
+
 
 class LarkCliError(RuntimeError):
     """Base error for a controlled lark-cli invocation."""
@@ -50,12 +52,12 @@ class LarkCliClient:
         self.max_output_bytes = max_output_bytes
         self.work_directory = work_directory
 
-    def run_read(self, arguments: Sequence[str]) -> LarkCliResult:
+    def run_read(self, arguments: Sequence[str], *, watched_directory: Path | None = None) -> LarkCliResult:
         self._validate_arguments(arguments)
         command = [self.executable, *arguments, "--format", "json"]
         try:
             completed = _run_bounded(command, self.work_directory, self.timeout_seconds,
-                                     self.max_output_bytes)
+                                     self.max_output_bytes, watched_directory=watched_directory)
         except subprocess.TimeoutExpired as error:
             raise LarkCliError("lark-cli timed out; cached content remains available") from error
         except OSError as error:
@@ -82,7 +84,8 @@ class LarkCliClient:
         ]
         downloader = LarkCliClient(self.executable, self.timeout_seconds, self.max_output_bytes,
                                    work_directory=output.parent)
-        return downloader.run_read(arguments)
+        # Material collection gives each download a fresh directory; watch temporary names too.
+        return downloader.run_read(arguments, watched_directory=output.parent)
 
     def _validate_arguments(self, arguments: Sequence[str]) -> None:
         if not arguments:
@@ -145,8 +148,9 @@ class LarkCliClient:
         )
 
 
-def _run_bounded(command, work_directory, timeout_seconds, max_output_bytes):
-    """Drain both pipes concurrently and stop before either buffer grows without bound."""
+def _run_bounded(command, work_directory, timeout_seconds, max_output_bytes,
+                 *, watched_directory=None):
+    """Drain both pipes and stop an oversized download while it is running."""
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                shell=False, cwd=work_directory)
     overflow = Event()
@@ -174,17 +178,32 @@ def _run_bounded(command, work_directory, timeout_seconds, max_output_bytes):
         thread.start()
     deadline = time.monotonic() + timeout_seconds
     timed_out = False
-    while process.poll() is None:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            timed_out = True
-            _stop_process(process)
-            break
-        if overflow.wait(min(0.05, remaining)):
-            _stop_process(process)
-            break
-    for thread in threads:
-        thread.join(timeout=1)
+    download_exceeded = False
+    try:
+        while process.poll() is None:
+            if watched_directory is not None and _directory_bytes(watched_directory) > MAX_MEDIA_BYTES:
+                download_exceeded = True
+                _stop_process(process)
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                _stop_process(process)
+                break
+            if overflow.wait(min(0.05, remaining)):
+                _stop_process(process)
+                break
+        if watched_directory is not None and _directory_bytes(watched_directory) > MAX_MEDIA_BYTES:
+            download_exceeded = True
+    finally:
+        try:
+            if process.poll() is None:
+                _stop_process(process)
+        finally:
+            for thread in threads:
+                thread.join(timeout=1)
+    if download_exceeded:
+        raise LarkCliResponseError(f"download exceeded {MAX_MEDIA_BYTES} byte limit")
     if timed_out:
         raise subprocess.TimeoutExpired(command, timeout_seconds,
                                         output=bytes(buffers["stdout"]), stderr=bytes(buffers["stderr"]))
@@ -192,6 +211,17 @@ def _run_bounded(command, work_directory, timeout_seconds, max_output_bytes):
         raise LarkCliResponseError(f"{exceeded[0]} exceeded the output limit")
     return subprocess.CompletedProcess(command, process.returncode,
                                        bytes(buffers["stdout"]), bytes(buffers["stderr"]))
+
+
+def _directory_bytes(directory):
+    total = 0
+    for path in directory.rglob('*'):
+        try:
+            if path.is_file():
+                total += path.stat().st_size
+        except FileNotFoundError:
+            continue
+    return total
 
 
 def _stop_process(process):

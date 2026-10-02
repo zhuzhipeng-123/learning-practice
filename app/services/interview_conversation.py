@@ -79,10 +79,16 @@ def selected_dialogue(turns, turn_id):
 def learning_context(connection):
     weak = connection.execute(
         "SELECT t.question_id,substr(v.prompt,1,400) AS question,a.id AS evidence_id,"
-        "a.code_self_result,e.verdict,substr(COALESCE(a.answer_text,a.note,''),1,600) AS answer_excerpt "
+        "a.code_self_result,e.verdict,m.level AS mastery_level,"
+        "CASE WHEN m.level IS NOT NULL THEN 1 ELSE 0 END AS explicit_unable,"
+        "CASE WHEN m.level IS NOT NULL THEN '明确不会，未展开作答' END AS evidence_status,"
+        "CASE WHEN m.level IS NOT NULL THEN '' ELSE substr(COALESCE(a.answer_text,a.note,''),1,600) END AS answer_excerpt,"
+        "CASE WHEN m.level IS NOT NULL THEN substr(COALESCE(a.note,''),1,300) ELSE '' END AS note_excerpt "
         "FROM attempt a JOIN task t ON t.id=a.task_id JOIN question_version v ON v.id=a.question_version_id "
+        "JOIN question q ON q.id=t.question_id "
         "LEFT JOIN evaluation e ON e.attempt_id=a.id AND e.adopted=1 "
-        "WHERE a.submitted_at IS NOT NULL AND (a.code_self_result='cannot_solve' OR e.verdict='needs_review') "
+        "LEFT JOIN mastery_assessment m ON m.attempt_id=a.id AND q.question_type='theory' AND a.answer_text IS NULL "
+        "WHERE a.submitted_at IS NOT NULL AND (a.code_self_result='cannot_solve' OR e.verdict='needs_review' OR m.level IS NOT NULL) "
         "AND NOT EXISTS(SELECT 1 FROM attempt newer JOIN task nt ON nt.id=newer.task_id "
         "WHERE nt.question_id=t.question_id AND newer.submitted_at IS NOT NULL AND newer.rowid>a.rowid) "
         "ORDER BY a.rowid DESC LIMIT 8").fetchall()
@@ -98,4 +104,5 @@ def learning_context(connection):
         "SELECT question_id,question,category FROM candidates WHERE n<=2 ORDER BY n,category LIMIT 16").fetchall()
     return {'weak_points': [dict(row) for row in weak], 'unpracticed': [dict(row) for row in unseen],
             'limitations': '只列部分本地记录。未练是无本地作答、查看参考和面试记录，不代表现实中没见过或不会。'
-                            '错题仅代表该次自评或已采用评价；结合当前回答重新判断。只选择与岗位或本场方向相关的线索。'}
+                            '薄弱线索仅代表该次自评、明确不会或已采用评价；明确不会没有展开作答。'
+                            '结合当前回答重新判断，只选择与岗位或本场方向相关的线索。'}

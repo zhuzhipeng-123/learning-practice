@@ -1,5 +1,6 @@
 """Ten real service/API days with synthetic sources and deterministic model replies."""
 
+import hashlib
 import json
 import zipfile
 from datetime import UTC, date, datetime, timedelta
@@ -146,7 +147,15 @@ def test_ten_days_sources_reflections_review_and_restored_pages(database, tmp_pa
     derived = create_derived_theory_question(database, session, 'Explain safe retry after timeout', 'Keep the same request key.', 'Agent', True, datetime.now(UTC), turn, 'confirm-derived')
     media = tmp_path / 'media'
     media.mkdir()
-    (media / 'sample.txt').write_text('archived synthetic material', encoding='utf-8')
+    reference_bytes = b'archived old-version reference'
+    reference_digest = hashlib.sha256(reference_bytes).hexdigest()
+    reference_path = reference_digest + '.png'
+    (media / reference_path).write_bytes(reference_bytes)
+    database.execute('UPDATE version_resources SET materials_json=? WHERE version_id=?',
+                     (json.dumps([{'kind': 'media', 'block_id': 'old-reference-image', 'role': 'reference',
+                                   'status': 'complete', 'path': reference_path, 'sha256': reference_digest}]),
+                      old_version))
+    database.commit()
     archive = export_learning_data(database, tmp_path / 'backup.zip', media)
     assert verify_export(archive, tmp_path / 'verify')['media_count'] == 1
     restored_dir = tmp_path / 'restored'
@@ -158,7 +167,23 @@ def test_ten_days_sources_reflections_review_and_restored_pages(database, tmp_pa
                      f'/questions/{derived}/history', f'/interview/{session}', '/review', '/history']:
             assert client.get(path).status_code == 200, path
         assert 'Day 1: my own reflection' in client.get(f'/days/{first_day}').text
+        headers = {'X-Requested-With': 'learning-practice'}
+        old_reference = client.post(f'/api/tasks/{all_tasks[0]}/expose-answer', headers=headers,
+                                    json={'exposed_at': datetime.now(UTC).isoformat()})
+        assert old_reference.status_code == 200
+        assert old_reference.json()['reference_text'] == TOPICS[0][1]
+        attachment = client.get(f'/api/tasks/{all_tasks[0]}/materials/old-reference-image', headers=headers)
+        assert attachment.status_code == 200
+        assert attachment.content == reference_bytes
         recovered = connect_database(Path(app.state.database_path))
         assert recovered.execute('SELECT COUNT(*) FROM reflection').fetchone()[0] == 20
+        assert recovered.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0] == 18
+        recovered.close()
+    # A second application lifespan must restore the same saved facts without drawing tasks.
+    with TestClient(app) as restarted:
+        assert restarted.get('/').status_code == 200
+        assert restarted.get(f'/days/{first_day}').status_code == 200
+        recovered = connect_database(Path(app.state.database_path))
+        assert recovered.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 30
         assert recovered.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0] == 18
         recovered.close()

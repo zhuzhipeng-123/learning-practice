@@ -1,10 +1,11 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.domain import Submission
 from app.main import app
 from app.services.interview import InterviewError, add_turn, end_session, start_session
 from app.services.model_jobs import ModelJobError
@@ -28,6 +29,7 @@ def session_with_answer(database):
 def test_live_conversation_excludes_feedback_and_does_not_expose_answers():
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
+        database.execute("DELETE FROM source_provenance WHERE source_id='source-theory'")
         database.execute("DELETE FROM source WHERE id='source-theory'")
         session, _ = session_with_answer(database)
         run_module_job(database, 'interview_feedback', session, 'summary',
@@ -128,6 +130,7 @@ def test_other_tab_cannot_start_second_model_for_same_conversation(database):
 def test_api_rejects_stale_draft_without_inserting_it():
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
+        database.execute("DELETE FROM source_provenance WHERE source_id='source-theory'")
         database.execute("DELETE FROM source WHERE id='source-theory'")
         session, answer = session_with_answer(database)
         newer = add_turn(database, session, 'assistant', 'What about an empty input?', NOW)
@@ -148,6 +151,134 @@ def test_weak_point_is_removed_after_adopted_assessment_is_corrected(database):
     assert learning_context(database)['weak_points'][0]['evidence_id'] == result['attempt_id']
     adopt_theory_evaluation(database, result['attempt_id'], 'aligned', NOW, True)
     assert learning_context(database)['weak_points'] == []
+
+
+@pytest.mark.parametrize('level', ['unknown', 'vague', 'partial'])
+def test_explicit_theory_unable_is_interview_evidence(database, monkeypatch, level):
+    from app.services.interview_conversation import learning_context
+    from app.services.practice import set_mastery_level, start_attempt, submit_unable
+
+    submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
+    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    question_id = seed_question(database, 'theory')
+    task = make_plan(database, 'theory')
+    start_attempt(database, task['id'], 'daily', submitted_at)
+    saved = submit_unable(database, Submission(task['id'], f'unable-{level}', submitted_at, 'daily',
+                                               note='Synthetic note ' + 'x' * 700, mastery_level=level))
+
+    context = learning_context(database)
+    point = next((item for item in context['weak_points'] if item['question_id'] == question_id), None)
+    assert point is not None
+    assert point['evidence_id'] == saved['attempt_id']
+    assert point['mastery_level'] == level
+    assert point['explicit_unable'] == 1
+    assert point['answer_excerpt'] == ''
+    assert point['note_excerpt'].startswith('Synthetic note ')
+    assert len(point['note_excerpt']) == 300
+    assert '未展开作答' in point['evidence_status']
+    assert all(item['question_id'] != question_id for item in context['unpracticed'])
+    assert len(context['weak_points']) <= 8
+
+    set_mastery_level(database, task['id'], 'partial', f'level-only-{level}', saved['mastery_id'])
+    after = next(item for item in learning_context(database)['weak_points'] if item['question_id'] == question_id)
+    assert after['evidence_id'] == saved['attempt_id']
+    assert after['mastery_level'] == level
+
+
+def test_later_submitted_answer_supersedes_old_explicit_unable(database, monkeypatch):
+    from app.services.interview_conversation import learning_context
+    from app.services.practice import (
+        adopt_theory_evaluation,
+        start_attempt,
+        submit_theory,
+        submit_unable,
+    )
+    from app.services.tasks import add_tasks
+
+    submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
+    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    question_id = seed_question(database, 'theory')
+    first = make_plan(database, 'theory')
+    start_attempt(database, first['id'], 'daily', submitted_at)
+    old = submit_unable(database, Submission(first['id'], 'old-unable', submitted_at, 'daily', mastery_level='unknown'))
+    second_id = add_tasks(database, first['plan_id'], [question_id], 'review', 'new-review')['created_task_ids'][0]
+    start_attempt(database, second_id, 'review', submitted_at)
+    newer = submit_theory(database, Submission(second_id, 'new-answer', submitted_at, 'review',
+                                                answer_text='A concrete revised explanation.'))
+    adopt_theory_evaluation(database, newer['attempt_id'], 'aligned', submitted_at, True)
+
+    assert old['attempt_id'] not in {item['evidence_id'] for item in learning_context(database)['weak_points']}
+    assert not any(item['question_id'] == question_id for item in learning_context(database)['weak_points'])
+
+
+def test_latest_submitted_unable_is_the_only_weak_evidence(database, monkeypatch):
+    from app.services.interview_conversation import learning_context
+    from app.services.practice import start_attempt, submit_unable
+    from app.services.tasks import add_tasks
+
+    submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
+    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    question_id = seed_question(database, 'theory')
+    first = make_plan(database, 'theory')
+    start_attempt(database, first['id'], 'daily', submitted_at)
+    old = submit_unable(database, Submission(first['id'], 'first-unable', submitted_at, 'daily', mastery_level='unknown'))
+    second_id = add_tasks(database, first['plan_id'], [question_id], 'review', 'repeat-review')['created_task_ids'][0]
+    start_attempt(database, second_id, 'review', submitted_at)
+    new = submit_unable(database, Submission(second_id, 'second-unable', submitted_at, 'review', mastery_level='partial'))
+
+    points = [item for item in learning_context(database)['weak_points'] if item['question_id'] == question_id]
+    assert len(points) == 1
+    assert points[0]['evidence_id'] == new['attempt_id'] != old['attempt_id']
+    assert points[0]['mastery_level'] == 'partial'
+
+
+def test_code_self_assessed_error_remains_interview_evidence(database, monkeypatch):
+    from app.services.interview_conversation import learning_context
+    from app.services.practice import start_attempt, submit_code
+
+    submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
+    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    question_id = seed_question(database, 'code')
+    task = make_plan(database, 'code')
+    start_attempt(database, task['id'], 'daily', submitted_at)
+    saved = submit_code(database, Submission(task['id'], 'code-unable', submitted_at, 'daily',
+                                              code_self_result='cannot_solve'))
+    point = next(item for item in learning_context(database)['weak_points'] if item['question_id'] == question_id)
+    assert point['evidence_id'] == saved['attempt_id']
+    assert point['code_self_result'] == 'cannot_solve'
+    assert point['explicit_unable'] == 0
+
+
+def test_direction_and_followup_snapshots_include_explicit_unable_evidence(database, monkeypatch):
+    from app.services.interview_setup import prepare_direction, prepare_interview
+    from app.services.practice import start_attempt, submit_unable
+
+    submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
+    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    seed_question(database, 'theory')
+    task = make_plan(database, 'theory')
+    start_attempt(database, task['id'], 'daily', submitted_at)
+    saved = submit_unable(database, Submission(task['id'], 'snapshot-unable', submitted_at, 'daily', mastery_level='vague'))
+
+    direction_model = SimpleNamespace(complete=lambda *a, **k: SimpleNamespace(
+        content=json.dumps({'directions':['工具调用恢复','检索证据核对','异步任务状态']}), model='fake'))
+    prepare_direction(database, 'suggest', '', 'Agent', [], 'direction-evidence', direction_model)
+    session = prepare_interview(database, None, 'How should tool retries work?', 'Agent',
+                                'session-evidence', 'A stable request key prevents duplicate adoption.')['session_id']
+    answer = add_turn(database, session, 'user', 'I would preserve the request key.', submitted_at)
+    followup_model = SimpleNamespace(complete=lambda *a, **k: SimpleNamespace(
+        content=json.dumps({'question':'How would you recover after a timeout?',
+                            'reference_text':'Read status, then replay the same key and payload.'}), model='fake'))
+    run_module_job(database, 'interview_followup', session, 'followup-evidence', followup_model,
+                   expected_revision=answer)
+
+    requests = database.execute("SELECT module,input_json FROM model_request WHERE module IN "
+                                "('interview_preparation','interview_followup')").fetchall()
+    assert {row['module'] for row in requests} == {'interview_preparation', 'interview_followup'}
+    for row in requests:
+        points = json.loads(row['input_json'])['learning_context']['weak_points']
+        assert any(point['evidence_id'] == saved['attempt_id'] and point['explicit_unable'] == 1
+                   and point['mastery_level'] == 'vague' for point in points)
 
 
 def test_feedback_rejects_interviewer_quotes_and_fabricated_user_quotes(database):

@@ -5,10 +5,11 @@ const storageKey = `learning-submit-${taskId}`;
 const questionText = document.querySelector('#question-content');
 const questionFallback = questionText.textContent;
 if (card.dataset.variant === 'true') renderModelText(questionText, questionFallback);
-requestJSON(`/api/questions/${card.dataset.questionId}/versions/${card.dataset.questionVersion}/prompt-materials`)
+const loadQuestionMaterials = () => requestJSON(`/api/questions/${card.dataset.questionId}/versions/${card.dataset.questionVersion}/prompt-materials`)
   .then(data => learningMaterials.render(questionText, data.materials,
     blockId => `/api/tasks/${taskId}/materials/${encodeURIComponent(blockId)}`, questionFallback))
-  .catch(() => { /* The frozen plain-text prompt remains usable. */ });
+  .catch(() => learningMaterials.showLoadFailure(questionText, loadQuestionMaterials));
+loadQuestionMaterials();
 const draft = bindDraft(document.querySelector('#answer,#note'), `learning-draft-${taskId}`);
 // A recovered older submission must not erase edits made after its response was lost.
 const remainingDraft = learningStore.get(`learning-draft-${taskId}`);
@@ -64,6 +65,15 @@ async function submit(path, values, preserveDraft=false) {
     show('请先填写回答，再保存。');
     return;
   }
+  if (values.code_self_result === 'cannot_solve' || preserveDraft) {
+    const conflict = document.querySelector('#review-basis-choice');
+    if (conflict) {
+      const choice = conflict.querySelector('input[name="review-choice"]:checked')?.value;
+      if (!choice) { show('请先选择保留旧复习版本，或改用本次题目版本。'); return; }
+      values.review_choice = choice;
+      values.expected_review_round_id = conflict.dataset.reviewRoundId;
+    }
+  }
   const buttons = document.querySelectorAll("[data-code-result],#submit-theory");
   const unlock = lockControls([...buttons, document.querySelector('#answer,#note')]);
   try {
@@ -118,15 +128,37 @@ actionMastery();
 function actionMastery() {
   const button=document.querySelector('#save-mastery'), select=document.querySelector('#mastery-edit');
   if (!button || !select) return;
+  const status=document.querySelector('#mastery-status');
+  const requestKey=`learning-mastery-${taskId}`, draftKey=`learning-mastery-draft-${taskId}`;
+  const path=`/api/tasks/${taskId}/mastery`;
+  const draftLevel=tabLearningStore.get(draftKey);
+  if (['unknown','vague','partial'].includes(draftLevel) && draftLevel !== select.value) select.value=draftLevel;
+  else if (draftLevel && !learningStore.get(requestKey)) tabLearningStore.remove(draftKey);
+  const refresh=() => {
+    const pending=learningStore.get(requestKey);
+    button.textContent=pending ? '恢复上次掌握程度保存' : '保存掌握程度';
+    if (status) {
+      status.textContent=pending
+        ? '上次保存结果未确认。点击恢复会提交原选择；当前新选择暂不提交。'
+        : tabLearningStore.get(draftKey) ? '当前选择尚未保存。' : '';
+      status.hidden=!status.textContent;
+    }
+  };
+  select.addEventListener('change', () => { tabLearningStore.set(draftKey, select.value); refresh(); });
+  refresh();
   button.addEventListener('click', async () => {
     const unlock=lockControls([button,select]);
+    const pending=learningStore.get(requestKey);
+    const values=pending?.values || {mastery_level:select.value,
+      expected_mastery_id:select.dataset.currentId || null};
     try {
-      await savedRequest(`learning-mastery-${taskId}`, `/api/tasks/${taskId}/mastery`, {
-        mastery_level:select.value, expected_mastery_id:select.dataset.currentId || null
-      }, 'PUT');
+      await savedRequest(requestKey, pending?.path || path, values, pending?.method || 'PUT');
+      if (tabLearningStore.get(draftKey) === values.mastery_level) tabLearningStore.remove(draftKey);
       location.reload();
-    } catch(error) { show(error.definitelyRejected ? `没有保存：${error.message}` : `保存结果未确认：${error.message}`); }
-    finally { unlock(); }
+    } catch(error) {
+      show(error.definitelyRejected ? `没有保存：${error.message}` : `保存结果未确认：${error.message}`);
+      if (error.status === 409 && error.definitelyRejected) location.reload();
+    } finally { refresh(); unlock(); }
   });
 }
 
@@ -137,6 +169,7 @@ function action(selector, operation) {
     const unlock = lockControls(controls);
     try { await operation(button); } catch (error) {
       show(error.message);
+      if (selector === '#enter-review' && error.pending) button.textContent = '恢复上次加入复习请求';
       if (selector === '#correct-evaluation') {
         if (error.pending) show('这次评价的结果尚未确认。点击“重试上次评价”恢复原提交，当前选择暂不生效。');
         if (error.status === 409) await refreshEvaluationState();
@@ -167,27 +200,33 @@ action("#show-reference", async () => {
     title.textContent = '本版本的参考校正'; text.textContent = data.reference_correction.content;
     correction.append(title, text);
     for (const source of data.reference_correction.sources) {
-      const link = document.createElement('a'); link.href = source; link.textContent = source; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      correction.append(document.createElement('br'), link);
+      appendReferenceSource(correction, source);
     }
     media.append(correction);
-  }
-  for (const item of data.materials) {
-    if (rendered || item.kind !== "media" || item.status !== "complete") continue;
-    const img = document.createElement("img");
-    img.src = `/api/tasks/${taskId}/materials/${encodeURIComponent(item.block_id)}`;
-    img.alt = "参考原图";
-    img.style.maxWidth = "100%";
-    media.append(img);
   }
   document.querySelector("#reference").hidden = false;
 });
 
+const reviewRequestKey = `learning-enter-review-${taskId}`;
+if (learningStore.get(reviewRequestKey)) {
+  const button = document.querySelector('#enter-review');
+  if (button) button.textContent = '恢复上次加入复习请求';
+}
 action("#enter-review", async () => {
-  await request(`/api/questions/${card.dataset.questionId}/review`, {
-    entered_by: "explicit_click", happened_at: new Date().toISOString(), task_id: taskId
-  });
-  show("已加入复习库，可从复习库开始或继续练习。");
+  const conflict = document.querySelector('#review-basis-choice');
+  const pending = learningStore.get(reviewRequestKey);
+  let values = pending?.values;
+  if (!values) {
+    const choice = conflict?.querySelector('input[name="review-choice"]:checked')?.value;
+    if (conflict && !choice) { show('请先选择保留旧复习版本，或改用本次题目版本。'); return; }
+    values = {entered_by:'explicit_click', happened_at:new Date().toISOString(), task_id:taskId};
+    if (choice) {
+      values.review_choice = choice;
+      values.expected_review_round_id = conflict.dataset.reviewRoundId;
+    }
+  }
+  await savedRequest(reviewRequestKey, `/api/questions/${card.dataset.questionId}/review`, values);
+  show(values.review_choice === 'keep_existing' ? '已保留原复习版本。' : '已加入本次题目版本的复习。');
 });
 action("#run-evaluation", async button => {
   show("正在评价，回答已保存在本地……");

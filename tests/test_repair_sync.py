@@ -1,4 +1,7 @@
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event, Timer
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +12,7 @@ from app.services.candidates import CandidateError, approve_candidate
 from app.services.source_state import observe_missing_questions
 from app.services.source_sync import sync_registered_source
 from app.services.sync import publish_snapshot
+from app.storage.database import connect_database, initialize_database
 from tests.helpers import add_source
 from tests.test_docx_parser import heading, text_block
 from tests.test_sync import blocks, draft
@@ -25,6 +29,79 @@ def run_live(database, monkeypatch, revision, content, client=None):
         revision=str(revision), blocks=content, page_count=1,
     ))
     return sync_registered_source(database, "live", client)
+
+
+def test_transient_writer_lock_before_sync_run_recovers(tmp_path, monkeypatch):
+    path = tmp_path / 'busy-sync.db'
+    setup = connect_database(path)
+    initialize_database(setup)
+    add_source(setup, 'live')
+    setup.close()
+    worker = connect_database(path)
+    worker.execute('PRAGMA busy_timeout=50')
+    blocker = connect_database(path)
+    blocker.execute('BEGIN IMMEDIATE')
+    release = Timer(0.15, blocker.rollback)
+    monkeypatch.setattr(DocxReader, 'read_latest', lambda *args: SimpleNamespace(
+        revision='1', blocks=[heading('q', 3, 'Why?'), text_block('r', 'A')], page_count=1,
+    ))
+    release.start()
+    try:
+        result = sync_registered_source(worker, 'live', SimpleNamespace())
+        assert result['run_id']
+        assert worker.execute('SELECT count(*) FROM sync_run WHERE source_id=?', ('live',)).fetchone()[0] == 1
+        assert worker.execute('SELECT status FROM sync_run WHERE source_id=?', ('live',)).fetchone()[0] != 'failed'
+    finally:
+        release.join(timeout=2)
+        blocker.close()
+        worker.close()
+
+
+def test_parallel_source_publications_wait_without_losing_a_document(tmp_path, monkeypatch):
+    from app.services import source_sync
+
+    path = tmp_path / 'parallel-sync.db'
+    setup = connect_database(path)
+    initialize_database(setup)
+    add_source(setup, 'first')
+    add_source(setup, 'second')
+    setup.close()
+    ready = Barrier(2)
+    publishing = Event()
+    original_publish = source_sync.publish_snapshot
+
+    def read_latest(_reader, document_id):
+        ready.wait(timeout=3)
+        if document_id == 'document-second':
+            assert publishing.wait(timeout=3)
+        return SimpleNamespace(revision='1', blocks=[heading('q', 3, 'Why?'), text_block('r', 'A')], page_count=1)
+
+    def slow_first(connection, source_id, *args, **kwargs):
+        if source_id == 'first':
+            publishing.set()
+            time.sleep(0.25)
+        return original_publish(connection, source_id, *args, **kwargs)
+
+    def run(source_id):
+        connection = connect_database(path)
+        connection.execute('PRAGMA busy_timeout=50')
+        try:
+            return sync_registered_source(connection, source_id, SimpleNamespace())
+        finally:
+            connection.close()
+
+    monkeypatch.setattr(DocxReader, 'read_latest', read_latest)
+    monkeypatch.setattr(source_sync, 'publish_snapshot', slow_first)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(run, 'first')
+        second = pool.submit(run, 'second')
+        assert first.result(timeout=5)['run_id']
+        assert second.result(timeout=5)['run_id']
+    check = connect_database(path)
+    try:
+        assert check.execute("SELECT count(*) FROM sync_run WHERE status!='failed'").fetchone()[0] == 2
+    finally:
+        check.close()
 
 
 @pytest.mark.parametrize("unrelated_changes", [False, True])
@@ -48,6 +125,21 @@ def test_confirmed_theory_refreshes_without_reapproval(database, monkeypatch):
     assert tuple(row) == ("Why now?", "B")
     assert database.execute("SELECT count(*) FROM question").fetchone()[0] == 1
     assert approve_candidate(database, candidate) == question_id
+
+
+def test_code_heading_demotion_excludes_confirmed_question(database, monkeypatch):
+    add_source(database, "live")
+    run_live(database, monkeypatch, 1, [heading("q", 3, "Explain loops"), text_block("r", "Use an invariant")])
+    original = database.execute("SELECT current_version_id FROM question").fetchone()[0]
+
+    result = run_live(database, monkeypatch, 2, [heading("q", 4, "Explain loops"), text_block("r", "Use an invariant")])
+
+    row = database.execute("SELECT current_version_id,source_status FROM question").fetchone()
+    assert tuple(row) == (original, "excluded_by_rule")
+    assert result["excluded_by_heading_rule"] == 1
+
+    run_live(database, monkeypatch, 3, [heading("q", 3, "Explain loops"), text_block("r", "Use an invariant")])
+    assert database.execute("SELECT source_status FROM question").fetchone()[0] == "active"
 
 
 def test_stale_candidate_cannot_overwrite_new_content(database, monkeypatch):
@@ -74,6 +166,34 @@ def test_rebuilt_anchor_requires_explicit_identity_decision(database, monkeypatc
     assert approve_candidate(database, candidate, existing_question_id=question_id) == question_id
     assert database.execute("SELECT count(*) FROM question").fetchone()[0] == 1
     assert database.execute("SELECT source_status FROM question").fetchone()[0] == "active"
+
+
+def test_candidate_approval_replay_rejects_changed_identity_decision(database, monkeypatch):
+    live_theory(database)
+    run_live(database, monkeypatch, 1, [heading('old', 3, 'Why?'), text_block('r', 'A')])
+    original = database.execute('SELECT id FROM parser_candidate').fetchone()[0]
+    question_id = approve_candidate(database, original)
+    run_live(database, monkeypatch, 2, [heading('new', 3, 'Why?'), text_block('r', 'A')])
+    candidate = database.execute("SELECT id FROM parser_candidate WHERE status='pending'").fetchone()[0]
+
+    assert approve_candidate(database, candidate, existing_question_id=question_id) == question_id
+    assert approve_candidate(database, candidate, existing_question_id=question_id) == question_id
+    assert database.execute("SELECT COUNT(*) FROM idempotency_record WHERE operation='candidate_approve'").fetchone()[0] == 2
+    with pytest.raises(CandidateError, match='已按不同选择'):
+        approve_candidate(database, candidate, as_new=True)
+    assert database.execute('SELECT COUNT(*) FROM question').fetchone()[0] == 1
+
+
+def test_new_candidate_approval_replay_keeps_its_original_choice(database, monkeypatch):
+    live_theory(database)
+    run_live(database, monkeypatch, 1, [heading('q', 3, 'Why?'), text_block('r', 'A')])
+    candidate = database.execute('SELECT id FROM parser_candidate').fetchone()[0]
+    question_id = approve_candidate(database, candidate, as_new=True)
+
+    assert approve_candidate(database, candidate, as_new=True) == question_id
+    with pytest.raises(CandidateError, match='已按不同选择'):
+        approve_candidate(database, candidate)
+    assert database.execute('SELECT COUNT(*) FROM question').fetchone()[0] == 1
 
 
 def test_deleted_anchor_can_be_restored(database):

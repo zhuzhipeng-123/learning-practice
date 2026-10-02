@@ -13,12 +13,27 @@ for (const button of document.querySelectorAll('[data-review-question]')) {
   });
 }
 
-for (const target of document.querySelectorAll('[data-material-version]')) {
+function loadReviewMaterial(target) {
   const question = target.dataset.materialQuestion, version = target.dataset.materialVersion;
   const fallback = target.textContent;
-  requestJSON(`/api/questions/${question}/versions/${version}/prompt-materials`)
+  const load = () => requestJSON(`/api/questions/${question}/versions/${version}/prompt-materials`)
     .then(data => learningMaterials.render(target, data.materials,
       blockId => `/api/questions/${question}/versions/${version}/materials/${encodeURIComponent(blockId)}`,
       fallback))
-    .catch(() => { /* Keep the frozen plain-text preview available. */ });
+    .catch(() => learningMaterials.showLoadFailure(target, load));
+  load();
+}
+
+const materialTargets = document.querySelectorAll('[data-material-version]');
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      loadReviewMaterial(entry.target);
+    }
+  }, {rootMargin:'600px 0px'});
+  for (const target of materialTargets) observer.observe(target);
+} else {
+  for (const target of materialTargets) loadReviewMaterial(target);
 }

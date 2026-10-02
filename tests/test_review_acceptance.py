@@ -4,13 +4,17 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.parsers.docx import parse_docx_blocks
-from app.services.practice import add_theory_to_review
+from app.services.learning_clock import local_today
+from app.services.practice import PracticeError, add_theory_to_review, start_attempt
 from app.services.practice_selection import validate_selection
-from app.services.review import exposed_recently
+from app.services.review import exposed_recently, review_hint_flags
 from app.services.review_tasks import start_review_task
-from app.services.tasks import create_daily_plan
+from app.services.tasks import add_tasks, create_daily_plan
+from app.storage.database import connect_database
 from tests.test_practice_review import seed_question
 
 
@@ -30,6 +34,20 @@ def test_exposure_compares_absolute_instants(database, zone):
     assert not exposed_recently(database, question, now + timedelta(hours=4))
 
 
+@pytest.mark.parametrize('at,elapsed_minutes,expected', [
+    (datetime(2026, 3, 8, 3, 30, tzinfo=ZoneInfo('America/New_York')), 1410, True),
+    (datetime(2026, 11, 1, 1, 30, tzinfo=ZoneInfo('America/New_York'), fold=1), 1470, False),
+])
+def test_review_hint_matches_absolute_exposure_window_at_dst(database, at, elapsed_minutes, expected):
+    question = seed_question(database, 'theory')
+    exposed_at = at.astimezone(UTC) - timedelta(minutes=elapsed_minutes)
+    database.execute('INSERT INTO question_exposure VALUES (?,?)',
+                     (question, exposed_at.isoformat()))
+    _, hinted_questions = review_hint_flags(database, at)
+    assert (question in hinted_questions) is expected
+    assert exposed_recently(database, question, at) is expected
+
+
 def test_review_version_conflict_returns_existing_without_duplicate(database):
     question = seed_question(database, 'theory')
     add_theory_to_review(database, question, 'test', datetime.now(UTC))
@@ -46,6 +64,72 @@ def test_review_version_conflict_returns_existing_without_duplicate(database):
     assert result['version_conflict'] is True
     assert database.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
     assert database.execute('SELECT added_target FROM daily_plan').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('origin,day_offset,should_create', [
+    ('daily', -1, True), ('free_practice', -1, True), ('review', -1, False),
+    ('daily', 0, False), ('free_practice', 0, False),
+    ('daily', 1, True), ('free_practice', 1, True),
+])
+def test_review_entry_reuses_only_current_day_practice_tasks(
+    database, monkeypatch, origin, day_offset, should_create,
+):
+    question = seed_question(database, 'theory')
+    add_theory_to_review(database, question, 'test', datetime.now(UTC))
+    today = local_today()
+    monkeypatch.setattr('app.services.practice.local_today', lambda: today)
+    plan_day = today + timedelta(days=day_offset)
+    if origin == 'daily':
+        old_task = create_daily_plan(database, plan_day, 0, 1, {}, 'old-plan')['tasks'][0]['id']
+    else:
+        plan = create_daily_plan(database, plan_day, 0, 0, {}, 'old-plan')
+        old_task = add_tasks(database, plan['plan_id'], [question], origin, 'old-task')['created_task_ids'][0]
+    if should_create and day_offset < 0:
+        with pytest.raises(PracticeError, match='跨天过期'):
+            start_attempt(database, old_task, 'review', datetime.now(UTC))
+
+    result = start_review_task(database, question, today, f'new-review-{origin}')
+    assert result['created'] is should_create
+    assert (result['task_id'] != old_task) is should_create
+    task = database.execute('SELECT t.origin,p.plan_date FROM task t JOIN daily_plan p '
+                            'ON p.id=t.plan_id WHERE t.id=?', (result['task_id'],)).fetchone()
+    assert task['origin'] == ('review' if should_create else origin)
+    assert task['plan_date'] == (today if should_create else plan_day).isoformat()
+    assert start_attempt(database, result['task_id'], 'review', datetime.now(UTC))
+
+
+def test_review_request_from_prior_day_guides_new_click(monkeypatch):
+    first_day = date(2026, 9, 11)
+    second_day = first_day + timedelta(days=1)
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client, connect_database(app.state.database_path) as database:
+        question = seed_question(database, 'theory')
+        add_theory_to_review(database, question, 'test', datetime.now(UTC))
+        old_task = create_daily_plan(database, first_day, 0, 1, {}, 'old-day')['tasks'][0]['id']
+        database.commit()
+        monkeypatch.setattr('app.routes.api.local_today', lambda: first_day)
+        monkeypatch.setattr('app.services.current_practice.local_today', lambda: first_day)
+        url = f'/api/questions/{question}/start-review'
+        headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'lost-response'}
+        first = client.post(url, headers=headers)
+        assert first.status_code == 200 and first.json()['task_id'] == old_task
+        original_result = database.execute('SELECT result_json FROM idempotency_record WHERE request_key=?',
+                                           ('lost-response',)).fetchone()[0]
+
+        monkeypatch.setattr('app.routes.api.local_today', lambda: second_day)
+        monkeypatch.setattr('app.services.current_practice.local_today', lambda: second_day)
+        monkeypatch.setattr('app.services.practice.local_today', lambda: second_day)
+        replay = client.post(url, headers=headers)
+        assert replay.status_code == 409
+        assert '再点一次' in replay.json()['detail']
+        assert database.execute('SELECT result_json FROM idempotency_record WHERE request_key=?',
+                                ('lost-response',)).fetchone()[0] == original_result
+        assert database.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
+        assert database.execute('SELECT status FROM task WHERE id=?', (old_task,)).fetchone()[0] == 'cancelled'
+        fresh = client.post(url, headers=headers | {'Idempotency-Key': 'new-day'})
+        assert fresh.status_code == 200 and fresh.json()['task_id'] != old_task
+        assert client.post(url, headers=headers | {'Idempotency-Key': 'new-day'}).json() == fresh.json()
+        assert start_attempt(database, fresh.json()['task_id'], 'review', datetime.now(UTC))
 
 
 @pytest.mark.parametrize('tail', [

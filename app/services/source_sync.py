@@ -1,6 +1,9 @@
 import json
+import sqlite3
+import time
 from dataclasses import asdict
 from datetime import UTC, datetime
+from threading import Lock
 
 from app.adapters.docx_reader import DocxReader
 from app.adapters.lark_cli import LarkCliClient
@@ -15,6 +18,7 @@ from app.storage.ids import new_id
 from app.storage.transactions import transaction
 
 PARSER_VERSION = "ordered-h3-image-suffix-v8"
+_SYNC_WRITE_LOCK = Lock()
 
 
 class SyncSupersededError(SyncIntegrityError):
@@ -27,11 +31,8 @@ def sync_registered_source(connection, source_id: str, client=None):
         raise ValueError("enabled source was not found")
     started_at = datetime.now(UTC).isoformat()
     run_id = new_id("sync")
-    with transaction(connection):
-        connection.execute(
-            "INSERT INTO sync_run(id,source_id,started_at,status) VALUES (?,?,?,'running')",
-            (run_id, source_id, started_at),
-        )
+    with _SYNC_WRITE_LOCK:
+        _start_sync_run(connection, run_id, source_id, started_at)
     try:
         before = source_inventory(connection, source_id)
         remote = client or LarkCliClient()
@@ -45,7 +46,7 @@ def sync_registered_source(connection, source_id: str, client=None):
         candidates = [apply_materials(draft, materials, result.blocks) for draft in candidates]
         ambiguous = bool(invalid or parsed.unsupported_block_ids or candidates)
         incomplete = any(item["status"] != "complete" for item in materials.values())
-        with transaction(connection):
+        with _SYNC_WRITE_LOCK, transaction(connection):
             if connection.execute("SELECT 1 FROM sync_run WHERE source_id=? AND status IN ('complete','partial') "
                                   "AND rowid>(SELECT rowid FROM sync_run WHERE id=?)", (source_id, run_id)).fetchone():
                 raise SyncSupersededError("a newer sync has already published; retry if needed")
@@ -90,7 +91,7 @@ def sync_registered_source(connection, source_id: str, client=None):
                                    (source["last_complete_sync_at"], "部分内容需要确认或素材读取失败", source_id))
         return {"run_id": run_id, **summary, "page_count": result.page_count}
     except Exception as error:
-        with transaction(connection):
+        with _SYNC_WRITE_LOCK, transaction(connection):
             message = f"{type(error).__name__}: {error}"
             connection.execute("UPDATE sync_run SET finished_at=?,status='failed',error=? WHERE id=?",
                                (datetime.now(UTC).isoformat(), message, run_id))
@@ -99,6 +100,26 @@ def sync_registered_source(connection, source_id: str, client=None):
             else:
                 record_source_failure(connection, source_id, message, datetime.now(UTC))
         raise
+
+
+def _start_sync_run(connection, run_id, source_id, started_at):
+    """Retry only a busy transaction entry, before any sync work has begun."""
+    for attempt in range(3):
+        entered = False
+        try:
+            with transaction(connection):
+                entered = True
+                connection.execute(
+                    "INSERT INTO sync_run(id,source_id,started_at,status) VALUES (?,?,?,'running')",
+                    (run_id, source_id, started_at),
+                )
+            return
+        except sqlite3.OperationalError as error:
+            if entered or attempt == 2 or not any(
+                word in str(error).lower() for word in ('locked', 'busy')
+            ):
+                raise
+            time.sleep(0.25 * (attempt + 1))
 
 
 def _store_candidates(connection, source_id, snapshot_id, candidates):

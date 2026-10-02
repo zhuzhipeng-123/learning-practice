@@ -1,6 +1,7 @@
 """Enumerate all descendants, explicitly distinguishing a partial traversal."""
 
 from collections import deque
+from urllib.parse import urlsplit
 
 from app.adapters.lark_cli import LarkCliError
 from app.services.sync import SyncIntegrityError
@@ -10,6 +11,9 @@ def read_wiki_tree(client, url, identity):
     root = client.run_read(['wiki', '+node-get', '--node-token', url, '--as', identity]).data
     root = root.get('node', root)
     _validate_node(root)
+    path_parts = urlsplit(url).path.rstrip('/').split('/')
+    if len(path_parts) != 3 or path_parts[1] != 'wiki' or root['node_token'] != path_parts[2]:
+        raise SyncIntegrityError('目录根节点与登记的 Wiki 链接不一致')
     nodes, errors, seen = [], [], set()
     queue = deque([(root, root['title'], 0)])
     while queue:
@@ -53,6 +57,8 @@ def _children(client, node, identity):
             _validate_node(child)
             if child.get('parent_node_token') != node['node_token']:
                 raise SyncIntegrityError('目录返回了不属于当前父节点的内容')
+            if child['space_id'] != node['space_id']:
+                raise SyncIntegrityError('目录返回了另一知识空间的节点')
             result.append(child)
         if not data['has_more']:
             return result

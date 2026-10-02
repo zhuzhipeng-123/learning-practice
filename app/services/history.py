@@ -4,7 +4,7 @@
 def question_history(connection, question_id, page=1):
     from app.services.reference_state import verification
     question = connection.execute(
-        'SELECT q.*,v.prompt,v.category_path FROM question q JOIN question_version v ON v.id=q.current_version_id WHERE q.id=?',
+        'SELECT q.*,v.prompt,v.reference_text,v.category_path FROM question q JOIN question_version v ON v.id=q.current_version_id WHERE q.id=?',
         (question_id,),
     ).fetchone()
     if not question:
@@ -12,7 +12,8 @@ def question_history(connection, question_id, page=1):
     where = ' FROM attempt a JOIN task t ON t.id=a.task_id WHERE t.question_id=? AND a.submitted_at IS NOT NULL'
     total = connection.execute('SELECT COUNT(*)' + where, (question_id,)).fetchone()[0]
     attempts = connection.execute(
-        'SELECT a.id,a.task_id,a.activity_date,a.submitted_at,t.origin, '
+        "SELECT a.id,a.task_id,a.activity_date,a.submitted_at,"
+        "CASE WHEN a.entry_mode='interview' THEN 'interview' ELSE t.origin END origin, "
         '(SELECT verdict FROM evaluation e WHERE e.attempt_id=a.id AND e.adopted=1) verdict, a.code_self_result' + where +
         ' ORDER BY a.submitted_at DESC,a.rowid DESC LIMIT 40 OFFSET ?', (question_id, (page-1)*40),
     ).fetchall()

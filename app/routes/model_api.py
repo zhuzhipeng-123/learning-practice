@@ -9,7 +9,7 @@ from app.routes.model_errors import model_error_response
 from app.services.llm_config import (
     MODULES,
     agnes_configured,
-    get_module_config,
+    get_module_settings_view,
     save_module_config,
 )
 from app.services.model_budget import OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MIN
@@ -86,7 +86,7 @@ def read_dialogue(session_id: str, database: Database):
 @router.get("/model-settings")
 def model_settings(database: Database):
     return {
-        "modules": [get_module_config(database, module) for module in MODULES],
+        "modules": [get_module_settings_view(database, module) for module in MODULES],
         "credential_configured": agnes_configured(),
     }
 

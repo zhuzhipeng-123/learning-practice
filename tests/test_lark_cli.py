@@ -90,3 +90,53 @@ def test_bounded_runner_times_out_and_preserves_utf8_boundaries():
                            "import os; os.write(1,bytes.fromhex('e5ada6e4b9a0e5ae8ce68890'))"],
                           None, 2, 1024)
     assert result.stdout.decode('utf-8').strip() == '学习完成'
+
+
+def test_bounded_runner_stops_oversized_download_while_writer_is_running(tmp_path, monkeypatch):
+    monkeypatch.setattr('app.adapters.lark_cli.MAX_MEDIA_BYTES', 2_000_000)
+    script = ("from pathlib import Path; import time; "
+              "file=Path('image.bin').open('wb'); "
+              "[(file.write(b'x'*1_000_000),file.flush(),time.sleep(.02)) for _ in range(20)]; "
+              "Path('finished').write_text('yes')")
+    with pytest.raises(LarkCliResponseError, match='download'):
+        _run_bounded([sys.executable, '-c', script], tmp_path, 5, 1024,
+                     watched_directory=tmp_path)
+    assert not (tmp_path / 'finished').exists()
+
+
+def test_media_download_watches_its_output_directory(monkeypatch, tmp_path):
+    def fake_runner(command, work_directory, timeout, max_output, **kwargs):
+        assert command[0] == sys.executable
+        assert work_directory == tmp_path
+        assert kwargs['watched_directory'] == tmp_path
+        return completed({'ok': True, 'identity': 'bot', 'data': {}})
+
+    monkeypatch.setattr('app.adapters.lark_cli._run_bounded', fake_runner)
+    result = LarkCliClient(executable=sys.executable).download_media('safe', tmp_path / 'image.bin', 'bot')
+    assert result.identity == 'bot'
+
+
+def test_watcher_failure_stops_download_process(monkeypatch, tmp_path):
+    processes = []
+    original_popen = subprocess.Popen
+
+    def tracked_popen(*args, **kwargs):
+        process = original_popen(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    def unreadable_directory(_):
+        raise PermissionError('synthetic locked download directory')
+
+    monkeypatch.setattr('app.adapters.lark_cli.subprocess.Popen', tracked_popen)
+    monkeypatch.setattr('app.adapters.lark_cli._directory_bytes', unreadable_directory)
+    try:
+        with pytest.raises(PermissionError):
+            _run_bounded([sys.executable, '-c', 'import time; time.sleep(5)'], tmp_path, 2, 1024,
+                         watched_directory=tmp_path)
+        assert processes[0].poll() is not None
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=2)

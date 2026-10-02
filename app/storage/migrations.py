@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.storage.transactions import transaction
 
-CURRENT_VERSION = 16
+CURRENT_VERSION = 18
 MIGRATION_2 = [
     ("CREATE TABLE answer_exposure (attempt_id TEXT NOT NULL REFERENCES attempt(id),"
      "happened_at TEXT NOT NULL, PRIMARY KEY(attempt_id,happened_at))"),
@@ -121,6 +121,29 @@ MIGRATION_16 = [
      "lease_expires_at TEXT NOT NULL,deadline_at TEXT NOT NULL)"),
 ]
 
+MIGRATION_17 = [
+    ("CREATE TABLE source_dependency_next (id TEXT PRIMARY KEY,"
+     "source_id TEXT NOT NULL REFERENCES source(id),"
+     "kind TEXT NOT NULL CHECK(kind IN ('media','sheet','table')),"
+     "token TEXT NOT NULL,subresource_id TEXT,revision TEXT,content_hash TEXT,"
+     "status TEXT NOT NULL DEFAULT 'pending',last_error TEXT,"
+     "UNIQUE(source_id,kind,token,subresource_id))"),
+    ("INSERT INTO source_dependency_next SELECT id,source_id,kind,token,subresource_id,"
+     "revision,content_hash,status,last_error FROM source_dependency"),
+    "DROP TABLE source_dependency",
+    "ALTER TABLE source_dependency_next RENAME TO source_dependency",
+]
+
+MIGRATION_18 = [
+    ("CREATE TABLE source_provenance (source_id TEXT PRIMARY KEY REFERENCES source(id),"
+     "origin TEXT NOT NULL CHECK(origin IN ('explicit','discovered','legacy_unknown')))"),
+    ("INSERT INTO source_provenance SELECT s.id,CASE WHEN "
+     "INSTR(s.wiki_url,'/docx/')>0 OR "
+     "NOT EXISTS(SELECT 1 FROM source_tree_member m WHERE m.source_id=s.id AND m.root_source_id!=s.id) OR "
+     "EXISTS(SELECT 1 FROM alignment_run a WHERE a.source_id=s.id) "
+     "THEN 'explicit' ELSE 'legacy_unknown' END FROM source s"),
+]
+
 
 def migrate(connection, backup=True):
     version = connection.execute("SELECT COALESCE(MAX(version),0) FROM schema_version").fetchone()[0]
@@ -134,7 +157,7 @@ def migrate(connection, backup=True):
         with closing(sqlite3.connect(backup_path)) as destination:
             connection.backup(destination)
     with transaction(connection):
-        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16)):
+        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16), (17, MIGRATION_17), (18, MIGRATION_18)):
             if version < target:
                 for statement in statements:
                     connection.execute(statement)

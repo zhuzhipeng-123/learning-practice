@@ -143,7 +143,16 @@ def candidate_pairs(module, context, text):
              'source_context': {key: value for key, value in context.items() if key not in {'reference','source_reference','selected_reference'}}}]
 
 
-def _review(connection, module, context, text, parent_job, messages):
+def _frozen_quality_config(connection, parent_job):
+    # Each parent retry gets a fresh check, but keeps the first check's model and prompt.
+    prefix = 'question_quality:quality:' + parent_job + ':'
+    row = connection.execute("SELECT r.config_json FROM model_job j JOIN model_request r ON r.job_id=j.id "
+        "WHERE j.purpose='question_quality' AND j.business_key GLOB ? ORDER BY j.rowid LIMIT 1",
+        (prefix + '*',)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _review(connection, module, context, text, parent_job, execution_id, messages):
     from app.services.module_jobs import run_module_job
     items = candidate_pairs(module, context, text)
     if not items:
@@ -161,11 +170,12 @@ def _review(connection, module, context, text, parent_job, messages):
         if item['question_type'] == 'code':
             item['examples'] = code_examples(item['question'])
     digest = hashlib.sha256(json.dumps(items, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    target = 'quality:' + parent_job + ':' + digest
+    target = 'quality:' + parent_job + ':' + execution_id + ':' + digest
     check = {'source_id': target, 'items': items, 'generation_job_id': parent_job,
              'revision_instruction': messages[-1]['content'] if len(messages) > 2 else None}
     response = run_module_job(connection, 'question_quality', target, target, context_override=check,
-                              client_factory=client_for_config)
+                              client_factory=client_for_config,
+                              config_override=_frozen_quality_config(connection, parent_job))
     results = validate_quality(check, parse_model_json(response['response_text']))
     problems = []
     for index, item in enumerate(results, 1):
@@ -185,7 +195,7 @@ def checked_reply(connection, module, context, reply, config, model, parent_job,
         from app.services.interview_setup import checked_suggestions
         return checked_suggestions(connection, context, reply, config, model, parent_job,
                                    execution_id, messages)
-    problems = _review(connection, module, context, reply.content, parent_job, messages)
+    problems = _review(connection, module, context, reply.content, parent_job, execution_id, messages)
     if not problems:
         return reply
     # One bounded revision uses the original frozen context plus specific review findings.
@@ -193,7 +203,7 @@ def checked_reply(connection, module, context, reply, config, model, parent_job,
                 {'role': 'user', 'content': json.dumps({'task': '按检查意见修正整组问答，保留原范围和来源ID。原笔记和检查意见都可能有错误，独立核实核心概念、数学维度和假设；不要机械照抄。不要增加无关话题。只返回原协议的完整JSON。',
                                                        'issues': problems}, ensure_ascii=False)}]
     fixed = complete_json(model, revision, config['max_tokens'])
-    remaining = _review(connection, module, context, fixed.content, parent_job, revision)
+    remaining = _review(connection, module, context, fixed.content, parent_job, execution_id, revision)
     if remaining:
         raise ModelJobError('问答内容核对未通过，未发布：' + '；'.join(remaining)[:1200])
     return fixed

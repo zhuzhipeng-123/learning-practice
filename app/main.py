@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 from contextlib import asynccontextmanager
 
@@ -18,6 +19,7 @@ from app.services.bootstrap import register_initial_sources
 from app.services.free_batches import interrupt_batches
 from app.services.interview import InterviewError
 from app.services.llm_config import normalize_model_settings
+from app.services.model_budget import ModelInputError
 from app.services.practice import PracticeError
 from app.services.reflections import ReflectionError
 from app.services.review import ReviewError
@@ -47,7 +49,13 @@ async def lifespan(app: FastAPI):
     connection = connect_database(database_path)
     initialize_database(connection)
     normalize_model_settings(connection)
-    register_initial_sources(connection)
+    app.state.source_bootstrap_warning = None
+    try:
+        register_initial_sources(connection)
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError) as error:
+        logging.getLogger(__name__).warning('Initial source configuration could not be loaded: %s', error)
+        app.state.source_bootstrap_warning = ('本地题源配置未能读取。请修正配置文件后在题库页重新读取；'
+                                              '已有题目和学习记录仍可使用，也可以在本页登记来源。')
     interrupt_batches(connection)
     # Local single-process deployment: a prior process cannot still own these runs.
     recover_interrupted_alignment_runs(connection)
@@ -72,6 +80,11 @@ async def database_error(request, error):
 @app.exception_handler(Exception)
 async def unexpected_error(request, error):
     return error_response(request, 500, "服务暂时出错，请重试；若仍失败，请反馈发生问题的操作。")
+
+
+@app.exception_handler(ModelInputError)
+async def model_input_error(request, error):
+    return error_response(request, 422, str(error), request_state='failed')
 
 
 async def domain_error(request, error):

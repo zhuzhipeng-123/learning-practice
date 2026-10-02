@@ -30,6 +30,7 @@ def test_direct_reference_material_fetch_records_a_fresh_exposure(monkeypatch):
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:
+            database.execute("DELETE FROM source_provenance WHERE source_id='source-theory'")
             database.execute("DELETE FROM source WHERE id='source-theory'")
             seed_question(database, "theory")
             task = dict(make_plan(database, "theory"))
@@ -67,6 +68,7 @@ def test_completed_answer_and_correction_across_requests(monkeypatch):
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:
+            database.execute("DELETE FROM source_provenance WHERE source_id='source-theory'")
             database.execute("DELETE FROM source WHERE id='source-theory'")
             question = seed_question(database, "theory")
             task = dict(make_plan(database, "theory"))

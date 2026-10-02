@@ -132,12 +132,20 @@ def test_legacy_multiple_active_bindings_require_explicit_owner(database, monkey
     assert database.execute('SELECT active FROM source_binding WHERE question_id=? AND source_id=?', (question, b)).fetchone()[0] == 0
 
 
-@pytest.mark.parametrize('broken', ['cycle', 'missing_child'])
+@pytest.mark.parametrize('broken', ['cycle', 'missing_child', 'shared_child', 'duplicate_child'])
 def test_invalid_block_graph_never_replaces_saved_source(database, monkeypatch, broken):
     _, _, source, question = migrated_question(database, monkeypatch)
     version = database.execute('SELECT current_version_id FROM question WHERE id=?', (question,)).fetchone()[0]
-    raw = [heading('module', 1, 'Topic'), heading('q', 3, 'Explain conditions'),
-           {'block_id':'box', 'block_type':19, 'children':['box' if broken == 'cycle' else 'absent']}]
+    raw = [heading('module', 1, 'Topic'), heading('q', 3, 'Explain conditions')]
+    if broken == 'shared_child':
+        raw += [{'block_id': 'box-a', 'block_type': 19, 'children': ['answer']},
+                {'block_id': 'box-b', 'block_type': 19, 'children': ['answer']},
+                text_block('answer', 'Keep the old answer')]
+    elif broken == 'duplicate_child':
+        raw += [{'block_id': 'box', 'block_type': 19, 'children': ['answer', 'answer']},
+                text_block('answer', 'Keep the old answer')]
+    else:
+        raw += [{'block_id':'box', 'block_type':19, 'children':['box' if broken == 'cycle' else 'absent']}]
     monkeypatch.setattr(DocxReader, 'read_latest', lambda *args: SimpleNamespace(revision='broken', blocks=raw, page_count=1))
     with pytest.raises((ValueError, RuntimeError)):
         sync_registered_source(database, source, client=object())

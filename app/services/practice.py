@@ -111,19 +111,13 @@ def submit_code(connection: sqlite3.Connection, submission: Submission) -> dict[
     submitted_utc = submission.submitted_at.astimezone(UTC)
     activity_date = local_date(submission.submitted_at).isoformat()
     if submission.code_self_result == 'cannot_solve':
-        _require_review_basis_available(connection, task['question_id'], task['review_basis_id'])
+        _check_review_choice(connection, task, submission)
     with transaction(connection):
         _complete_attempt(connection, attempt["id"], submission, submitted_utc, activity_date)
         round_id = attempt["review_round_id"]
         mastery_id = None
         if submission.code_self_result == "cannot_solve":
-            round_id = enter_review(
-                connection,
-                task["question_id"],
-                task["review_basis_id"],
-                "code_cannot_solve",
-                submitted_utc,
-            )
+            round_id = _round_for_unable(connection, task, submission, 'code_cannot_solve', submitted_utc)
             connection.execute(
                 "UPDATE attempt SET review_round_id=? WHERE id=?",
                 (round_id, attempt["id"]),
@@ -144,7 +138,7 @@ def submit_code(connection: sqlite3.Connection, submission: Submission) -> dict[
             "task_completed": True,
             "passed": passed,
             "review_round_id": round_id,
-            "review_basis_conflict": False,
+            "review_basis_conflict": round_id is None and not passed,
             "mastery_id": mastery_id,
             "mastery_level": submission.mastery_level,
         }
@@ -206,13 +200,13 @@ def submit_unable(connection: sqlite3.Connection, submission: Submission) -> dic
     kind = connection.execute('SELECT question_type FROM question WHERE id=?', (task['question_id'],)).fetchone()[0]
     if kind != 'theory':
         raise PracticeError('代码题请使用代码自评提交')
-    _require_review_basis_available(connection, task['question_id'], task['review_basis_id'])
+    _check_review_choice(connection, task, submission)
     submitted_utc = submission.submitted_at.astimezone(UTC)
     with transaction(connection):
         _complete_attempt(connection, attempt['id'], submission, submitted_utc,
                           local_date(submission.submitted_at).isoformat())
-        round_id = enter_review(connection, task['question_id'], task['review_basis_id'],
-                                'theory_explicit_unable', submitted_utc)
+        round_id = _round_for_unable(connection, task, submission,
+                                     'theory_explicit_unable', submitted_utc)
         connection.execute('UPDATE attempt SET review_round_id=? WHERE id=?', (round_id, attempt['id']))
         mastery_id = _record_mastery(connection, task, attempt['id'], submission.mastery_level,
                                      submission.request_key, submitted_utc)
@@ -327,7 +321,23 @@ def add_theory_to_review(
     entered_by: str,
     happened_at: datetime,
     version_id: str | None = None,
+    review_choice: str | None = None,
+    expected_review_round_id: str | None = None,
+    request_key: str | None = None,
+    request_task_id: str | None = None,
+    request_timestamp: str | None = None,
 ) -> str:
+    from app.services.tasks import _load_idempotent, _save_idempotent
+
+    if review_choice is not None and not request_key:
+        raise PracticeError('选择复习依据需要请求编号，请刷新页面后重试')
+    payload = {'question_id': question_id, 'entered_by': entered_by, 'version_id': version_id,
+               'review_choice': review_choice, 'expected_review_round_id': expected_review_round_id,
+               'task_id': request_task_id, 'happened_at': request_timestamp}
+    if request_key:
+        saved = _load_idempotent(connection, request_key, 'enter_theory_review', payload)
+        if saved is not None:
+            return saved['review_round_id']
     version = connection.execute(
         "SELECT v.review_basis_id FROM question q JOIN question_version v "
         "ON v.question_id=q.id AND v.id=COALESCE(?,q.current_version_id) WHERE q.id=? AND q.question_type='theory'",
@@ -337,15 +347,21 @@ def add_theory_to_review(
         raise PracticeError("theory question was not found")
     with transaction(connection):
         active = get_active_round(connection, question_id)
+        if review_choice is not None and (review_choice not in {'keep_existing', 'use_current'}
+            or not active or active['id'] != expected_review_round_id):
+            raise PracticeError('复习依据已在其他页面变化；请刷新后重新选择')
         if active and active['review_basis_id'] != version['review_basis_id']:
-            raise PracticeError('复习库已有另一个版本，请前往复习库继续该版本；旧任务不会替换当前复习依据')
-        return enter_review(
-            connection,
-            question_id,
-            version["review_basis_id"],
-            entered_by,
-            happened_at.astimezone(UTC),
-        )
+            if review_choice is None:
+                raise PracticeError('复习库已有另一个版本，请刷新本页选择复习依据')
+            round_id = active['id'] if review_choice == 'keep_existing' else enter_review(
+                connection, question_id, version['review_basis_id'], entered_by, happened_at.astimezone(UTC))
+        else:
+            round_id = enter_review(connection, question_id, version['review_basis_id'],
+                                    entered_by, happened_at.astimezone(UTC))
+        if request_key:
+            _save_idempotent(connection, request_key, 'enter_theory_review', payload,
+                             {'review_round_id': round_id}, happened_at.astimezone(UTC).isoformat())
+        return round_id
 
 
 def _complete_attempt(
@@ -371,7 +387,7 @@ def _complete_attempt(
         ),
     )
     connection.execute(
-        "UPDATE task SET status='completed', completed_at=COALESCE(completed_at, ?) WHERE id=?",
+        "UPDATE task SET status='completed', completed_at=COALESCE(completed_at, ?) WHERE id=? AND status!='cancelled'",
         (submitted_at.isoformat(), submission.task_id),
     )
     connection.execute(
@@ -415,7 +431,29 @@ def _reject_expired_practice(task) -> None:
 def _require_review_basis_available(connection, question_id, review_basis_id):
     active = get_active_round(connection, question_id)
     if active and active['review_basis_id'] != review_basis_id:
-        raise PracticeError('复习库已有另一个版本，请先选择要保留的复习依据；本次提交尚未保存')
+        raise PracticeError('复习库已有另一个版本，请刷新本页选择复习依据；本次提交尚未保存')
+
+
+def _check_review_choice(connection, task, submission):
+    active = get_active_round(connection, task['question_id'])
+    if submission.review_choice is None:
+        _require_review_basis_available(connection, task['question_id'], task['review_basis_id'])
+        return
+    if submission.expected_review_round_id is None or not active or (
+        active['id'] != submission.expected_review_round_id
+    ):
+        raise PracticeError('复习依据已在其他页面变化；本次提交尚未保存，请刷新后重新选择')
+
+
+def _round_for_unable(connection, task, submission, entered_by, submitted_at):
+    active = get_active_round(connection, task['question_id'])
+    if active and active['review_basis_id'] != task['review_basis_id']:
+        if submission.review_choice == 'keep_existing':
+            return None
+        if submission.review_choice != 'use_current':
+            raise PracticeError('复习库已有另一个版本，请先选择要保留的复习依据；本次提交尚未保存')
+    return enter_review(connection, task['question_id'], task['review_basis_id'],
+                        entered_by, submitted_at)
 
 
 def _record_mastery(connection, task, attempt_id, level, request_key, created_at):
@@ -436,6 +474,9 @@ def _submission_payload(submission: Submission) -> dict[str, str | None]:
     # Preserve the exact legacy hash when an old client did not submit a level.
     if submission.mastery_level is not None:
         payload['mastery_level'] = submission.mastery_level
+    if submission.review_choice is not None:
+        payload['review_choice'] = submission.review_choice
+        payload['expected_review_round_id'] = submission.expected_review_round_id
     return payload
 
 

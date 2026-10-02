@@ -43,6 +43,7 @@ def test_ten_days_visible_and_every_day_clickable(monkeypatch):
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         try:
+            db.execute("DELETE FROM source_provenance")
             db.execute("DELETE FROM source")
             db.commit()
             today = datetime.now(ZoneInfo("Asia/Shanghai")).date()

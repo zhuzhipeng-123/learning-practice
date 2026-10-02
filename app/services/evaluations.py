@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from typing import Any
@@ -6,10 +7,24 @@ from typing import Any
 from app.services.practice import adopt_theory_evaluation
 
 ALLOWED_VERDICTS = {"aligned", "needs_review", "unable_to_assess"}
+EXPLICIT_REFERENCE_GAP = re.compile(
+    r"(?:无法|不能|不足以|难以)(?:直接|准确|唯一|据此)?(?:确定|判断|得出|推断)"
+    r"|(?:信息|条件|数据|资料|依据)(?:明显)?不足"
+    r"|(?:cannot|can't|unable to)\s+(?:determine|conclude|infer)"
+    r"|insufficient\s+to\s+(?:determine|conclude|infer)"
+    r"|(?:insufficient|not enough)\s+(?:information|data|evidence)"
+    r"|underdetermined",
+    re.IGNORECASE,
+)
 
 
 class EvaluationValidationError(RuntimeError):
     """Model output cannot be safely adopted."""
+
+
+def reference_explicitly_indeterminate(reference_text: str | None) -> bool:
+    """Conservatively hold an answer when its reference disclaims a conclusion."""
+    return bool(reference_text and EXPLICIT_REFERENCE_GAP.search(reference_text))
 
 
 def validate_evaluation(payload: dict[str, Any], allowed_reference_ids: set[str]) -> None:

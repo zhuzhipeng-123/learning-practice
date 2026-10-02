@@ -17,13 +17,6 @@ class FreePracticeResult:
     used_cache: bool
 
 
-THEME_ALIASES = {
-    "优化器": ("优化器", "Adam", "AdamW"),
-    "transformer": ("Transformer", "attention", "注意力"),
-    "链表": ("链表", "linked list"),
-}
-
-
 def find_new_originals(
     connection: sqlite3.Connection,
     theme: str,
@@ -31,7 +24,6 @@ def find_new_originals(
     question_type: str | None = None,
 ) -> list[sqlite3.Row]:
     """Find eligible originals without allowing generated fallback questions."""
-    terms = THEME_ALIASES.get(theme.lower(), (theme,))
     rows = connection.execute(
         "SELECT q.id, q.question_type, v.id version_id, v.prompt, v.reference_text, v.category_path "
         "FROM question q JOIN question_version v ON v.id=q.current_version_id "
@@ -43,7 +35,7 @@ def find_new_originals(
         "AND t.status IN ('pending', 'in_progress'))",
         (int(only_new), question_type, question_type),
     ).fetchall()
-    return [row for row in rows if _matches(row, terms)]
+    return [row for row in rows if _matches(row, theme)]
 
 
 @atomic
@@ -99,8 +91,8 @@ def add_free_practice(
     return result
 
 
-def _matches(row: sqlite3.Row, terms: tuple[str, ...]) -> bool:
+def _matches(row: sqlite3.Row, theme: str) -> bool:
     searchable = " ".join(
         [row["prompt"] or "", row["reference_text"] or "", row["category_path"] or ""]
     ).casefold()
-    return any(term.casefold() in searchable for term in terms)
+    return theme.casefold() in searchable

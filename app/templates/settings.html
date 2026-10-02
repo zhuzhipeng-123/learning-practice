@@ -4,8 +4,11 @@
 <h3>模型与提示词</h3><p class="muted">日常练习无需调整。每个环节有独立提示词，展开后可以修改；不会改写已有评价。</p>
 <section class="panel"><h3>Agnes 连接</h3><p>{{ '已配置本机密钥' if credential_configured else '尚未配置本机密钥' }}</p><p class="muted">各环节可以使用不同的 Agnes 模型与提示词；密钥只从本机环境读取。</p></section>
 {% for module in modules %}<details class="panel settings-module"><summary><strong>{{ module.label }}</strong><span class="muted">{{ module.purpose }}</span></summary><form data-module="{{ module.module }}">
-<label>希望模型怎样帮助我？<textarea name="prompt" required maxlength="16000" rows="5">{{ module.prompt }}</textarea></label>
+<label>这个环节的提示词<textarea name="prompt" required maxlength="16000" rows="17">{{ module.prompt }}</textarea></label>
+<template data-default-prompt>{{ module.default_prompt }}</template><button type="button" data-use-default-prompt>填入推荐模板（未保存）</button>
+<p class="muted">模板按角色、输入、步骤和边界组织。你保存的自定义内容不会自动被新版模板覆盖；点击上方按钮后仍需点“保存”，新请求才会使用。</p>
+<details class="advanced"><summary>查看程序固定的输出协议</summary><p class="muted">以下要求随请求自动附加，不能在上方编辑；部分模式还会附加细化校验。</p><pre class="prompt-contract">{{ module.contract }}</pre></details>
 <details class="advanced"><summary>高级设置</summary><label>Agnes 模型 ID<input name="model" required maxlength="200" value="{{ module.model }}"></label>
 <label>最多输出 token<input name="max_tokens" type="number" min="{{ token_min }}" max="{{ token_max }}" required value="{{ module.max_tokens }}"></label><p class="muted">建议 {{ module.recommended_tokens }}：{{ module.token_rationale }} 这是上限，不是每次必须输出的长度；部分模型推理也可能占用预算。</p></details>
-<button type="submit">保存</button><p role="status"></p></form></details>{% endfor %}
-<p class="muted">程序另行约束输出格式和证据引用，不必在提示词里维护 JSON。密钥只保存在本机配置中。</p><script src="{{ asset_url('settings.js') }}"></script><script src="{{ asset_url('backup.js') }}"></script>{% endblock %}
+<button type="submit">保存此环节设置</button><p role="status"></p></form></details>{% endfor %}
+<p class="muted">程序另行约束输出格式和证据引用；编辑提示词时关注目标与判断步骤。密钥只保存在本机配置中。</p><script src="{{ asset_url('settings.js') }}"></script><script src="{{ asset_url('backup.js') }}"></script>{% endblock %}

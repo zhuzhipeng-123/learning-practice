@@ -22,6 +22,7 @@ from app.services.tasks import IdempotencyConflictError, create_daily_plan
 from app.storage.database import connect_database
 from tests.test_free_batches import spec
 from tests.test_practice_variants import model_reply
+from tests.test_repair_business import submitted_theory
 from tests.test_student_workflow import pool
 
 
@@ -70,6 +71,106 @@ def test_cursor_does_not_skip_later_candidates_when_earlier_items_are_resolved(m
         assert '待整理内容 · 共 199 条' in second
         previous = re.search(r'href="([^"]+)">← 上一页', second)[1]
         assert 'Candidate-098' in client.get(previous).text
+
+
+def test_candidate_identity_choices_show_question_context_not_internal_ids(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client, connect_database(app.state.database_path) as db:
+        seed_candidates(db, 1)
+        question_id = db.execute("SELECT id FROM question WHERE source_kind='feishu' LIMIT 1").fetchone()[0]
+        row = db.execute("SELECT draft_json FROM parser_candidate WHERE id='candidate-000'").fetchone()
+        draft = json.loads(row[0])
+        draft['match_question_ids'] = [question_id]
+        db.execute("UPDATE parser_candidate SET draft_json=? WHERE id='candidate-000'", (json.dumps(draft),))
+        db.commit()
+
+        page = client.get('/sources').text
+        assert 'Old module · anchor-000' not in page
+        assert f'<option value="{question_id}">沿用已有题目 Question 0 · Old module</option>' in page
+
+
+def test_candidate_review_links_to_valid_source_anchor_only(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client, connect_database(app.state.database_path) as db:
+        seed_candidates(db, 1)
+        row = db.execute("SELECT draft_json FROM parser_candidate WHERE id='candidate-000'").fetchone()
+        draft = json.loads(row[0])
+        draft['main_anchor_block_id'] = 'anchor#/a'
+        db.execute("UPDATE parser_candidate SET main_anchor_block_id=?,draft_json=? WHERE id='candidate-000'",
+                   ('anchor#/a', json.dumps(draft)))
+        db.execute("UPDATE source SET wiki_url=? WHERE id='source-theory'",
+                   ('https://team.feishu.cn/wiki/Node?from=review#old',))
+        db.commit()
+
+        page = client.get('/sources').text
+        assert 'href="https://team.feishu.cn/wiki/Node?from=review#anchor%23%2Fa"' in page
+        assert '在飞书中核对原文' in page
+
+        db.execute("UPDATE source SET wiki_url='javascript:alert(1)' WHERE id='source-theory'")
+        db.commit()
+        page = client.get('/sources').text
+        assert 'href="javascript:alert(1)' not in page
+        assert '来源链接不可用，请先修复来源设置' in page
+
+
+def test_candidate_without_reference_explains_assessment_limit(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client, connect_database(app.state.database_path) as db:
+        seed_candidates(db, 3, reference=lambda index: ('', 'Source answer', '  ')[index])
+        page = client.get('/sources').text
+        assert page.count('当前候选没有可用的参考文字；模型无法据此给出确定性评分，你仍可手动评价。') == 2
+        assert page.count('· 缺参考</span>') == 2
+        assert 'data-candidate-retry="candidate-000" hidden' in page
+        assert 'id="candidate-recovery"' in page
+        assert '/static/candidate.js?v=' in page
+        assert 'Source answer' in page
+
+
+def test_candidate_distinguishes_missing_text_from_reference_material(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client, connect_database(app.state.database_path) as db:
+        seed_candidates(db, 4, reference='')
+        for index, status in ((1, 'complete'), (2, 'pending')):
+            candidate_id = f'candidate-{index:03}'
+            draft = json.loads(db.execute('SELECT draft_json FROM parser_candidate WHERE id=?',
+                                          (candidate_id,)).fetchone()[0])
+            draft['reference_block_ids'] = ['reference-image']
+            draft['material_status'] = 'complete' if status == 'complete' else 'media_required'
+            draft['materials'] = [{'kind': 'media', 'role': 'reference', 'status': status,
+                                   'block_id': 'reference-image'}]
+            db.execute('UPDATE parser_candidate SET draft_json=? WHERE id=?',
+                       (json.dumps(draft), candidate_id))
+        draft = json.loads(db.execute("SELECT draft_json FROM parser_candidate WHERE id='candidate-003'").fetchone()[0])
+        draft['reference_block_ids'] = ['reference-image']
+        draft['materials'] = [{'kind': 'ordered_content', 'role': 'reference', 'status': 'complete',
+                               'nodes': [{'kind': 'media', 'block_id': 'reference-image'}]}]
+        db.execute("UPDATE parser_candidate SET draft_json=? WHERE id='candidate-003'", (json.dumps(draft),))
+        db.commit()
+
+        page = client.get('/sources').text
+        assert page.count('· 缺参考</span>') == 1
+        assert page.count('· 仅有参考素材</span>') == 1
+        assert page.count('· 参考素材未齐</span>') == 2
+        assert '参考素材状态为已归档，但当前没有可用于自动评分的参考文字' in page
+        assert '参考素材尚未完整归档，请重新对齐后核对原文' in page
+
+
+def test_reject_candidate_replay_recovers_success_and_conflicts_stay_explicit(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client, connect_database(app.state.database_path) as db:
+        seed_candidates(db, 2)
+        headers = {'X-Requested-With': 'learning-practice'}
+        path = '/api/candidates/candidate-000/reject'
+        assert client.post(path, headers=headers).json() == {'status': 'rejected'}
+        decided_at = db.execute("SELECT decided_at FROM parser_candidate WHERE id='candidate-000'").fetchone()[0]
+        assert client.post(path, headers=headers).json() == {'status': 'rejected'}
+        assert tuple(db.execute("SELECT status,decided_at FROM parser_candidate WHERE id='candidate-000'").fetchone()) == (
+            'rejected', decided_at)
+
+        db.execute("UPDATE parser_candidate SET status='approved' WHERE id='candidate-001'")
+        db.commit()
+        assert client.post('/api/candidates/candidate-001/reject', headers=headers).status_code == 409
+        assert client.post('/api/candidates/missing/reject', headers=headers).status_code == 409
 
 
 def test_large_pool_is_partitioned_without_dropping_titles_or_matches(database):
@@ -229,3 +330,19 @@ def test_json_budget_counts_escaped_bytes_and_accepts_exact_boundary(monkeypatch
     assert len(batches) == 2 and [item for batch in batches for item in batch['items']] == items
     with pytest.raises(ValueError, match='超过单次输入预算'):
         split_inputs(base, 'items', [{'text': '\\' * limit}])
+
+
+def test_oversized_daily_reflection_returns_actionable_rejection_without_model_job(monkeypatch):
+    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    with TestClient(app, raise_server_exceptions=False) as client, connect_database(app.state.database_path) as db:
+        submitted_theory(db)
+        day = db.execute('SELECT activity_date FROM attempt').fetchone()[0]
+        previous_jobs = db.execute('SELECT COUNT(*) FROM model_job').fetchone()[0]
+        monkeypatch.setattr('app.services.model_budget.MODEL_INPUT_CHAR_LIMIT', 100)
+        response = client.post('/api/reflections/generate', headers={
+            'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'large-reflection',
+        }, json={'activity_date': day})
+        assert response.status_code == 422
+        assert '超过单次输入预算' in response.json()['detail']
+        assert response.json()['request_state'] == 'failed'
+        assert db.execute('SELECT COUNT(*) FROM model_job').fetchone()[0] == previous_jobs

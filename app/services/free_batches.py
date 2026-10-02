@@ -8,6 +8,8 @@ from pathlib import Path
 
 from app.services.free_requests import execute_free_request, free_cards, validate_spec
 from app.services.learning_clock import local_today
+from app.services.model_budget import ModelInputError
+from app.services.model_jobs import ModelJobError
 from app.services.review_tasks import _get_or_create_plan
 from app.services.tasks import IdempotencyConflictError, _load_idempotent, _save_idempotent
 from app.storage.database import connect_database
@@ -155,9 +157,11 @@ def run_batch(location, batch_id):
             row = connection.execute('SELECT * FROM free_practice_batch WHERE id=?', (batch_id,)).fetchone()
             spec = {**json.loads(row['payload_json']), 'plan_id': row['plan_id']}
         # No transaction spans selection or generation. The original plan remains frozen over midnight.
+        from app.services.current_practice import replace_free_tasks, retire_expired, retire_tasks
+
+        retire_expired(connection)
         result = execute_free_request(connection, spec, 'free-batch:' + batch_id)
         with transaction(connection):
-            from app.services.current_practice import replace_free_tasks, retire_tasks
             current = connection.execute('SELECT b.status,p.plan_date FROM free_practice_batch b '
                 'JOIN daily_plan p ON p.id=b.plan_id WHERE b.id=?', (batch_id,)).fetchone()
             if current['status'] != 'running' or current['plan_date'] != local_today().isoformat():
@@ -169,9 +173,11 @@ def run_batch(location, batch_id):
                 (json.dumps(result, ensure_ascii=False), datetime.now(UTC).isoformat(), batch_id))
     except Exception as error:
         logging.getLogger(__name__).exception('Free-practice batch failed')
+        message = (str(error)[:1000] if isinstance(error, (IdempotencyConflictError, ModelJobError, ModelInputError))
+                   else '生成未完成，请按原设置重试；若反复失败，请查看服务日志。')
         with transaction(connection):
             connection.execute("UPDATE free_practice_batch SET status='failed',error=?,updated_at=? WHERE id=?",
-                (str(error)[:1000] or '生成未完成，可以按原设置重试。', datetime.now(UTC).isoformat(), batch_id))
+                (message, datetime.now(UTC).isoformat(), batch_id))
     finally:
         connection.close()
 

@@ -38,12 +38,16 @@ form.addEventListener('submit', event => { event.preventDefault(); request('open
 })();
 for (const button of document.querySelectorAll('[data-interview-pool]')) {
   const output = document.createElement('p'); output.setAttribute('role','status'); button.after(output);
-  async function draw(restored) {
+  async function draw(restored, selectedPool=button.dataset.interviewPool) {
     const unlock = lockControls([button]);
-    const key = `learning-interview-pool-${button.dataset.interviewPool}`;
+    const key = `learning-interview-pool-${selectedPool}`;
     try {
-      const data = await savedRequest(key, '/api/interviews/pool', restored || {pool:button.dataset.interviewPool, job_focus:document.querySelector('#job-focus').value});
-      if (data.message) {
+      const data = await savedRequest(key, '/api/interviews/pool', restored || {pool:selectedPool, job_focus:document.querySelector('#job-focus').value});
+      if (data.fallback_available) {
+        output.textContent = data.message;
+        const start = document.createElement('button'); start.type = 'button'; start.textContent = '从原题库随机开始';
+        start.onclick = () => draw(null, 'original'); output.append(start);
+      } else if (data.message) {
         output.textContent = data.message;
         const link = document.createElement('a'); link.href = `/interview/${data.session_id}`; link.textContent = '开始这场面试 →'; output.append(link);
       } else location.href = `/interview/${data.session_id}`;
@@ -51,9 +55,17 @@ for (const button of document.querySelectorAll('[data-interview-pool]')) {
       output.textContent = error.message;
       if (error.pending) {
         const retry = document.createElement('button'); retry.textContent = '重试上次提交';
-        retry.onclick = () => draw(error.pending.values); output.append(retry);
+        retry.onclick = () => draw(error.pending.values, error.pending.values.pool); output.append(retry);
       }
     } finally { unlock(); }
   }
   button.addEventListener('click', () => draw());
+  if (button.dataset.interviewPool === 'classic') {
+    const pendingOriginal = learningStore.get('learning-interview-pool-original');
+    if (pendingOriginal) {
+      output.textContent = '上次从原题库开始的结果未确认。';
+      const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '恢复上次原题请求';
+      retry.onclick = () => draw(pendingOriginal.values, 'original'); output.append(retry);
+    }
+  }
 }
