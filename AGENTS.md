@@ -6,6 +6,29 @@ Build a local personal learning, practice, and review web app. Feishu owns origi
 
 The authoritative design is `docs/original-learning-app-plan.md`. Do not treat that design as already implemented or tested.
 
+## Offline closeout
+
+Use `starlette>=1.7,<2` for the corrected AnyIO portal import and install
+`httpx2>=2,<3` in the development group for the supported TestClient transport.
+Keep Agnes on the existing runtime HTTPX adapter; do not suppress dependency warnings.
+Backup recovery must verify a frozen archive copy before extracting it and restore
+only into a new directory outside the active learning data directory. Never replace
+an existing destination or restore into the production data directory during a rehearsal.
+Candidate audits are read-only. Preserve pending decisions and the user's choice to
+keep the 20 candidates without reference text until their material is prepared.
+The October 2 offline closeout passed 649 tests with warnings treated as errors.
+A verified production backup was restored into fresh isolated directories and
+opened with source and separately installed code: 624 questions, 875 versions,
+593 verified media files, nine readable routes and clone-only reflection writes.
+The original 15 fact tables and all candidate decisions remained unchanged.
+Read-only candidate audit found 17 unique exact prompt/reference matches, 22 changed
+texts and 20 blank references; these are review cues, not approved identity decisions.
+The user explicitly deferred another formal theory Wiki alignment on October 2.
+Do not run the prepared alignment script without a new authorization.
+The user's separately confirmed dependency restart was rejected by automatic
+approval before execution. The retained 8000 service remains healthy but has not
+reloaded the new dependencies; leave that restart to the user without a workaround.
+
 ## September 19 review implementation
 
 September 30 progress: C01-C12 are complete within isolated local acceptance;

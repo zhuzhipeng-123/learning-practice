@@ -5,6 +5,7 @@ description = "Local learning, practice, and review web application"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "fastapi>=0.116,<1",
+  "starlette>=1.7,<2",
   "httpx>=0.28,<1",
   "jinja2>=3.1,<4",
   "python-multipart>=0.0.20,<1",
@@ -29,6 +30,7 @@ packages = ["app", "scripts"]
 
 [dependency-groups]
 dev = [
+  "httpx2>=2,<3",
   "pytest>=9.0.3,<10",
   "ruff>=0.12,<1",
 ]
