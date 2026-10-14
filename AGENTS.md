@@ -8,6 +8,15 @@ The authoritative design is `docs/original-learning-app-plan.md`. Do not treat t
 
 ## Offline closeout
 
+October 14 authorized code-source alignment refreshed only the code Wiki root.
+The reported DP sizing note is now a plain-text block with a new anchor; its old
+question is `missing_pending` and excluded from new daily/free/catalog draws.
+Preserve its frozen tasks, question identity and versions. The run remains partial:
+seven code candidates need review and Agnes analysis disconnected (0/7 processed).
+Do not describe that analysis as complete or silently approve candidates. Theory
+sources and learning facts were unchanged. Section 10.2 of the implementation plan
+records the backup, checks and updated inventory; no parser change was needed.
+
 Use `starlette>=1.7,<2` for the corrected AnyIO portal import and install
 `httpx2>=2,<3` in the development group for the supported TestClient transport.
 Keep Agnes on the existing runtime HTTPX adapter; do not suppress dependency warnings.
