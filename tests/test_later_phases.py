@@ -4,21 +4,21 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.domain import QuestionDraft
-from app.services.free_practice import add_free_practice, find_new_originals
-from app.services.interview import (
+from app.learning.interview import (
     InterviewError,
     add_turn,
     create_derived_theory_question,
     start_session,
 )
-from app.services.reflections import (
+from app.learning.reflections import (
     activity_timeline,
     mark_model_reflections_stale,
     save_model_reflection,
     save_user_reflection,
 )
-from app.services.sync import publish_snapshot
-from app.services.tasks import create_daily_plan
+from app.learning.sync import publish_snapshot
+from app.plugins.free_practice.free_practice import add_free_practice, find_new_originals
+from app.plugins.today.tasks import create_daily_plan
 from tests.helpers import add_source
 
 

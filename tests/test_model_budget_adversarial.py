@@ -7,12 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.free_batches import batch_state, queue_batch, run_batch
-from app.services.llm_config import get_module_config, save_module_config
-from app.services.model_jobs import ModelJobError
-from app.services.practice_selection import select_by_description
-from app.services.source_refresh import analyze_alignment
-from app.services.sync import publish_snapshot
+from app.core.llm_config import get_module_config, save_module_config
+from app.core.model_jobs import ModelJobError
+from app.learning.sync import publish_snapshot
+from app.plugins.free_practice.free_batches import batch_state, queue_batch, run_batch
+from app.plugins.free_practice.practice_selection import select_by_description
+from app.plugins.sources.source_refresh import analyze_alignment
 from app.storage.database import connect_database
 from tests.test_free_batches import spec
 from tests.test_model_budget_repairs import seed_candidates
@@ -93,7 +93,7 @@ def test_source_model_cannot_claim_complete_analysis_using_invalid_anchors(datab
 
 @pytest.mark.parametrize('question_source', ['original', 'variant'])
 def test_source_change_during_partitioned_selection_does_not_assign_a_different_question(database, monkeypatch, question_source):
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     drafts = pool(database, 6, 'code')
     config = get_module_config(database, 'practice_selection')
     save_module_config(database, 'practice_selection', 'test', config['prompt'], 128)
@@ -108,7 +108,7 @@ def test_source_change_during_partitioned_selection_does_not_assign_a_different_
                              [replace(draft, prompt='Completely different topic after selection began') for draft in drafts], 'v2')
             database.commit()
         return SimpleNamespace(content=json.dumps({'question_ids': [q['id'] for q in context['questions']]}), model='test')
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=reply))
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=reply))
     batch = queue_batch(database, {**spec(), 'question_source': question_source, 'mode': 'topic', 'theme': 'Original topic'}, 'changed')
     run_batch(location, batch['id'])
     result = batch_state(database, batch['id'])

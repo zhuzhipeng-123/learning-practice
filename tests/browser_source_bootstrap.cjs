@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../app/static/source_bootstrap.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../app/plugins/sources/static/source_bootstrap.js'), 'utf8');
 
 function mount(reply) {
   const calls = [];

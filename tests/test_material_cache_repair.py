@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from app.services.exports import ExportError, export_learning_data, verify_export
-from app.services.materials import _collect_one
+from app.core.exports import ExportError, export_learning_data, verify_export
+from app.learning.materials import _collect_one
 from tests.test_native_table_sync import TableResources, full_sync
 from tests.test_structured_materials import native_table_blocks
 

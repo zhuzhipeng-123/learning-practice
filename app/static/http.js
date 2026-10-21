@@ -10,8 +10,9 @@ window.readResponse = async function(response) {
   if (!response.ok) {
     const error = new Error(typeof value.detail === 'string' ? value.detail : `请求失败（HTTP ${response.status}），请检查输入长度和内容后重试。`);
     error.status = response.status;
-    error.definitelyRejected = value.request_state === 'failed' ||
-      (value.request_state !== 'pending' && [400,401,403,404,405,409,413,422].includes(response.status));
+    error.moduleId = typeof value.module_id === 'string' ? value.module_id : null;
+    error.definitelyRejected = !error.moduleId && (value.request_state === 'failed' ||
+      (value.request_state !== 'pending' && [400,401,403,404,405,409,413,422].includes(response.status)));
     throw error;
   }
   return value;
@@ -100,7 +101,9 @@ window.bindDraft = function(input, key, store=learningStore) {
   };
   input.addEventListener('input', () => { store.set(key, input.value); announce(); });
   announce();
-  return {clear(savedValue) { if (savedValue === undefined || input.value === savedValue) store.remove(key); }};
+  return {clear(savedValue) {
+    if (savedValue === undefined || (input.value === savedValue && store.get(key) === savedValue)) store.remove(key);
+  }};
 };
 
 // Overlapping actions on the same object must not unlock one another's controls.

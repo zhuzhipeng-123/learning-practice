@@ -4,8 +4,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from app.learning.sync import publish_snapshot
 from app.parsers.p0_samples import SAMPLES_PATH, load_reviewed_samples
-from app.services.sync import publish_snapshot
 from app.storage.database import connect_database, initialize_database
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent

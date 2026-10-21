@@ -8,13 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.lark_cli import LarkCliClient, LarkCliPermissionError
+from app.core.model_jobs import ModelJobError
+from app.learning.practice import add_theory_to_review, expose_answer, start_attempt
+from app.learning.review import exposed_recently
+from app.learning.review_tasks import start_review_task
 from app.main import app
-from app.services.model_jobs import ModelJobError, run_evaluation_job
-from app.services.practice import add_theory_to_review, expose_answer, start_attempt
-from app.services.review import exposed_recently
-from app.services.review_tasks import start_review_task
-from app.services.source_sync import SyncSupersededError, sync_registered_source
-from app.services.tasks import create_daily_plan
+from app.plugins.assessment.evaluation_jobs import run_evaluation_job
+from app.plugins.sources.source_sync import SyncSupersededError, sync_registered_source
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import SCHEMA_PATH, connect_database, initialize_database
 from app.storage.migrations import CURRENT_VERSION
 from tests.test_docx_parser import heading, text_block
@@ -26,7 +27,8 @@ HEADERS = {"X-Requested-With": "learning-practice"}
 
 
 def test_direct_reference_material_fetch_records_a_fresh_exposure(monkeypatch):
-    monkeypatch.setattr('app.services.current_practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:
@@ -64,7 +66,8 @@ def test_direct_reference_material_fetch_records_a_fresh_exposure(monkeypatch):
 
 
 def test_completed_answer_and_correction_across_requests(monkeypatch):
-    monkeypatch.setattr('app.services.current_practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:
@@ -200,7 +203,7 @@ def test_older_sync_cannot_replace_newer_published_snapshot(database, monkeypatc
 
 
 def test_rejected_candidate_does_not_keep_source_partial(database, monkeypatch):
-    from app.services.candidates import reject_candidate
+    from app.plugins.sources.candidates import reject_candidate
     live_theory(database)
     blocks = [heading('q', 3, 'Why?' * 101), text_block('r', 'answer')]
     run_live(database, monkeypatch, 1, blocks)

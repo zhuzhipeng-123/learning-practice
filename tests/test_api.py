@@ -2,17 +2,18 @@ from datetime import UTC, date, datetime
 
 from fastapi.testclient import TestClient
 
+from app.learning.sync import publish_snapshot
 from app.main import app
-from app.services.bootstrap import register_initial_sources
-from app.services.sync import publish_snapshot
+from app.plugins.sources.bootstrap import register_initial_sources
 from app.storage.database import connect_database
 from tests.test_practice_review import seed_question
 from tests.test_sync import blocks, draft
 
 
 def test_api_plan_and_code_submission_flow(monkeypatch) -> None:
-    monkeypatch.setattr('app.routes.api.local_today', lambda: date(2026, 9, 11))
-    monkeypatch.setattr('app.services.current_practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.plugins.today.api.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:
@@ -112,7 +113,7 @@ def test_test_client_host_is_not_allowed_on_a_real_listener_scope() -> None:
 
 
 def test_correction_source_validation_allows_editing_after_rejection(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         question = seed_question(database, 'theory')
@@ -132,12 +133,12 @@ def test_correction_source_validation_allows_editing_after_rejection(monkeypatch
 
 
 def test_bootstrap_source_count_is_total_and_repeated_calls_are_idempotent(database, monkeypatch):
-    from app.routes.api import bootstrap_sources
+    from app.plugins.sources.api import bootstrap_sources
 
     database.execute("INSERT INTO source(id,document_id,wiki_url,question_type) "
                      "VALUES ('manual','manual-doc','https://example.test/manual','code')")
     database.commit()
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', lambda: [
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', lambda: [
         ['configured-code', 'code-doc', 'https://example.test/code', 'code'],
         ['configured-theory', 'theory-doc', 'https://example.test/theory', 'theory'],
     ])

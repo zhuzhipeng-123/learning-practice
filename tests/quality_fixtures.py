@@ -1,6 +1,6 @@
 """Synthetic reviewer protocol responses; these fixtures do not verify semantics."""
 
-from app.services.question_quality import CHECKS
+from app.plugins.assessment.question_quality import CHECKS
 
 
 def quality_result(items, passed=True):

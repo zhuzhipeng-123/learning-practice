@@ -3,12 +3,12 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 
+from app.learning.interview import add_turn, start_session
+from app.learning.learning_clock import local_today
+from app.learning.practice import add_theory_to_review
 from app.main import app
-from app.services.current_practice import draw_daily_batch
-from app.services.free_batches import batch_state, queue_batch, run_batch
-from app.services.interview import add_turn, start_session
-from app.services.learning_clock import local_today
-from app.services.practice import add_theory_to_review
+from app.plugins.free_practice.free_batches import batch_state, queue_batch, run_batch
+from app.plugins.today.current_practice import draw_daily_batch
 from app.storage.database import connect_database
 from tests.test_free_batches import spec
 from tests.test_student_workflow import pool
@@ -16,8 +16,8 @@ from tests.test_student_workflow import pool
 
 @pytest.fixture
 def saved_work(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         pool(db, 8, 'code')

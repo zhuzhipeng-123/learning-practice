@@ -2,12 +2,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.sources import (
+from app.plugins.sources.sources import (
     SourceRegistrationError,
     inspect_and_register_source,
     register_source,
 )
-from app.services.wiki_alignment import align_source_tree
+from app.plugins.sources.wiki_alignment import align_source_tree
 from tests.test_docx_parser import heading, text_block
 
 DOCX = 'https://team.feishu.cn/docx/RootDoc'
@@ -136,7 +136,7 @@ def test_partial_tree_after_upgrade_does_not_mark_child_missing(database):
 
 
 def test_parent_discovery_does_not_replace_child_explicit_wiki_scope(database):
-    from app.services.wiki_sources import reconcile_tree
+    from app.plugins.sources.wiki_sources import reconcile_tree
 
     parent_id = register_source(database, 'https://team.feishu.cn/wiki/ParentNode', 'ParentDoc', 'theory')
     child_id = register_source(database, DOCX, 'RootDoc', 'theory')
@@ -152,10 +152,10 @@ def test_parent_discovery_does_not_replace_child_explicit_wiki_scope(database):
 
 
 def test_explicit_docx_survives_removal_from_parent_wiki(database, monkeypatch):
+    from app.learning.sync import publish_snapshot
     from app.parsers.docx import parse_docx_blocks
-    from app.services.source_refresh import queue_source_refresh, source_status
-    from app.services.sync import publish_snapshot
-    from app.services.wiki_sources import reconcile_tree
+    from app.plugins.sources.source_refresh import queue_source_refresh, source_status
+    from app.plugins.sources.wiki_sources import reconcile_tree
 
     parent_id = register_source(database, 'https://team.feishu.cn/wiki/ParentNode', 'ParentDoc', 'theory')
     child_id = register_source(database, DOCX, 'RootDoc', 'theory')
@@ -180,8 +180,8 @@ def test_explicit_docx_survives_removal_from_parent_wiki(database, monkeypatch):
     assert child_id in statuses
     assert child_id not in statuses[parent_id]['member_source_ids']
     scheduled = []
-    monkeypatch.setattr('app.services.source_refresh._schedule_run',
-                        lambda _location, source_id, _run_id, _note: scheduled.append(source_id))
+    monkeypatch.setattr('app.plugins.sources.source_refresh._schedule_run',
+                        lambda _location, source_id, _run_id, _note, _owner: scheduled.append(source_id))
     queue_source_refresh(database, child_id, force=True, request_key='explicit-docx-after-move')
     assert scheduled == [child_id]
 
@@ -202,7 +202,7 @@ def test_source_registration_api_reports_scope_upgrade(monkeypatch):
     from app.main import app
     from app.storage.database import connect_database
 
-    monkeypatch.setattr('app.services.sources.LarkCliClient', SourceClient)
+    monkeypatch.setattr('app.plugins.sources.sources.LarkCliClient', SourceClient)
     headers = {'X-Requested-With': 'learning-practice'}
     with TestClient(app) as http:
         first = http.post('/api/sources', json={'url': DOCX, 'question_type': 'theory'}, headers=headers)
@@ -235,7 +235,7 @@ def test_inspection_failure_keeps_docx_scope(database):
 
 
 def test_parent_tree_reports_identity_conflict_without_reassigning_child(database):
-    from app.services.wiki_sources import reconcile_tree
+    from app.plugins.sources.wiki_sources import reconcile_tree
 
     parent_id = register_source(database, 'https://team.feishu.cn/wiki/ParentNode', 'ParentDoc', 'theory')
     child_id = register_source(database, DOCX, 'RootDoc', 'theory', 'user')

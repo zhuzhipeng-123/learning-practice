@@ -1,20 +1,17 @@
 import sqlite3
-from datetime import UTC, date, datetime
-from typing import Annotated, Literal
+from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from app.routes.model_errors import model_error_response
-from app.services.llm_config import (
-    MODULES,
+from app.core.llm_config import (
     agnes_configured,
+    configured_modules,
     get_module_settings_view,
     save_module_config,
 )
-from app.services.model_budget import OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MIN
-from app.services.model_jobs import ModelJobError
-from app.services.module_jobs import run_module_job
+from app.core.model_budget import OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MIN
 from app.storage.dependencies import get_database
 from app.storage.transactions import transaction
 
@@ -29,42 +26,19 @@ class ModuleSettings(BaseModel):
     max_tokens: int = Field(ge=OUTPUT_TOKEN_MIN, le=OUTPUT_TOKEN_MAX)
 
 
-class ReflectionGeneration(BaseModel):
-    activity_date: date
-
-
 class InterviewReference(BaseModel):
     turn_id: str | None = Field(default=None, max_length=200)
 
 
-class InterviewGeneration(BaseModel):
-    expected_revision: str | None = Field(default=None, max_length=200)
-
-
-@router.get('/interviews/{session_id}/conversation')
-def read_live_conversation(session_id: str, database: Database, pending_revision: str | None = Query(None, max_length=200)):
-    from app.services.interview_conversation import live_conversation
-    return live_conversation(database, session_id, pending_revision)
-
-
 @router.post('/interviews/{session_id}/reference')
 def read_interview_reference(session_id: str, body: InterviewReference, database: Database):
-    from app.services.interview_answers import view_reference
+    from app.learning.interview_references import view_reference
     return view_reference(database, session_id, body.turn_id)
-
-
-@router.post('/interviews/{session_id}/reference/generate')
-def complete_interview_reference(session_id: str, body: InterviewReference, database: Database):
-    from app.services.interview_answers import generate_reference
-    try:
-        return generate_reference(database, session_id, body.turn_id)
-    except ModelJobError as error:
-        return model_error_response(error, 409)
 
 
 @router.post('/model-reflections/{reflection_id}/view')
 def read_model_reflection(reflection_id: str, database: Database):
-    from app.services.reflections import view_model_reflection
+    from app.learning.reflections import view_model_reflection
     row = database.execute("SELECT id FROM reflection WHERE id=? AND author='model'", (reflection_id,)).fetchone()
     if not row:
         raise HTTPException(404, '这份模型复盘不存在')
@@ -86,17 +60,9 @@ def read_dialogue(session_id: str, database: Database):
 @router.get("/model-settings")
 def model_settings(database: Database):
     return {
-        "modules": [get_module_settings_view(database, module) for module in MODULES],
+        "modules": [get_module_settings_view(database, module) for module in configured_modules(database)],
         "credential_configured": agnes_configured(),
     }
-
-
-@router.post("/sources/{source_id}/analyze")
-def analyze_source(source_id: str, idempotency_key: RequestKey, database: Database):
-    try:
-        return run_module_job(database, "source_parsing", source_id, idempotency_key)
-    except ModelJobError as error:
-        return model_error_response(error, 409)
 
 
 @router.post("/model-settings/{module}")
@@ -105,22 +71,3 @@ def update_model_settings(module: str, body: ModuleSettings, database: Database)
         return save_module_config(database, module, **body.model_dump())
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
-
-
-@router.post("/interviews/{session_id}/generate/{kind}")
-def generate_interview(session_id: str, kind: Literal["followup", "feedback"], idempotency_key: RequestKey, database: Database,
-                       body: InterviewGeneration | None = None):
-    try:
-        result = run_module_job(database, "interview_" + kind, session_id, idempotency_key,
-                                expected_revision=body.expected_revision if body else None)
-        return {**result, 'turn_count': database.execute('SELECT COUNT(*) FROM interview_turn WHERE session_id=?', (session_id,)).fetchone()[0]}
-    except ModelJobError as error:
-        return model_error_response(error, 409)
-
-
-@router.post("/reflections/generate")
-def generate_reflection(body: ReflectionGeneration, idempotency_key: RequestKey, database: Database):
-    try:
-        return run_module_job(database, "daily_reflection", body.activity_date.isoformat(), idempotency_key)
-    except ModelJobError as error:
-        return model_error_response(error, 409)

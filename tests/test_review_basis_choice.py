@@ -3,20 +3,21 @@ from datetime import UTC, date, datetime
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.idempotency import IdempotencyConflictError
 from app.domain import QuestionDraft, Submission
-from app.main import app
-from app.services.dashboard import heatmap
-from app.services.practice import (
+from app.learning.dashboard import heatmap
+from app.learning.practice import (
     PracticeError,
     add_theory_to_review,
     start_attempt,
     submit_code,
     submit_unable,
 )
-from app.services.review import enter_review
-from app.services.review_tasks import start_review_task
-from app.services.sync import publish_snapshot
-from app.services.tasks import IdempotencyConflictError, add_tasks
+from app.learning.review import enter_review
+from app.learning.review_tasks import start_review_task
+from app.learning.sync import publish_snapshot
+from app.learning.task_allocation import add_tasks
+from app.main import app
 from app.storage.database import connect_database
 from tests.helpers import add_source
 from tests.test_practice_review import make_plan
@@ -68,7 +69,7 @@ def changed_task(database, kind, prior_pass=False):
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 @pytest.mark.parametrize('choice', ['keep_existing', 'use_current'])
 def test_unable_conflict_choice_completes_without_changing_history(database, monkeypatch, kind, choice):
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question, task_id, old_round = changed_task(database, kind)
     submission = Submission(task_id, 'chosen-unable', NOW, 'review',
                             code_self_result='cannot_solve' if kind == 'code' else None,
@@ -103,7 +104,7 @@ def test_unable_conflict_choice_completes_without_changing_history(database, mon
 
 
 def test_stale_choice_rejected_without_partial_submission(database, monkeypatch):
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     _, task_id, old_round = changed_task(database, 'code')
     with pytest.raises(PracticeError):
         submit_code(database, Submission(task_id, 'stale', NOW, 'review',
@@ -126,7 +127,7 @@ def test_stale_choice_rejected_without_partial_submission(database, monkeypatch)
 
 @pytest.mark.parametrize('choice', ['keep_existing', 'use_current'])
 def test_conflict_choice_preserves_old_valid_pass(database, monkeypatch, choice):
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     _, task_id, old_round = changed_task(database, 'code', prior_pass=True)
     before = database.execute('SELECT attempt_id FROM valid_review_pass WHERE review_round_id=?',
                               (old_round,)).fetchone()[0]
@@ -144,7 +145,7 @@ def test_conflict_choice_preserves_old_valid_pass(database, monkeypatch, choice)
 
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 def test_conflict_choice_is_reachable_from_practice_page_and_api(monkeypatch, kind):
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     with TestClient(app) as client, connect_database(app.state.database_path) as database:
         question, task_id, old_round = changed_task(database, kind)
         page = client.get(f'/practice/{task_id}')

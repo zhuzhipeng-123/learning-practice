@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from app.domain import QuestionDraft
-from app.services.sync import SyncIntegrityError, publish_snapshot
+from app.learning.sync import SyncIntegrityError, publish_snapshot
 from tests.helpers import add_source
 
 

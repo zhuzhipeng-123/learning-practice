@@ -1,32 +1,34 @@
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from html import unescape
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.idempotency import IdempotencyConflictError
 from app.domain import Submission
+from app.learning.interview import InterviewError, add_turn, start_session
+from app.learning.interview_assessment import assess_code
+from app.learning.learning_clock import local_today
+from app.learning.lifecycle import retire_expired
+from app.learning.practice import PracticeError, start_attempt, submit_code
+from app.learning.review import enter_review
 from app.main import app
-from app.services.current_practice import (
-    adopt_legacy_daily_batch,
-    current_daily_batch,
-    draw_daily_batch,
-    retire_expired,
-)
-from app.services.free_batches import (
+from app.plugins.free_practice.free_batches import (
     batch_state,
     practice_state,
     queue_batch,
     retry_batch,
     run_batch,
 )
-from app.services.interview import add_turn, start_session
-from app.services.interview_assessment import assess_code
-from app.services.learning_clock import local_today
-from app.services.practice import PracticeError, start_attempt, submit_code
-from app.services.review import enter_review
-from app.services.tasks import IdempotencyConflictError, create_daily_plan
+from app.plugins.today.current_practice import (
+    adopt_legacy_daily_batch,
+    current_daily_batch,
+    draw_daily_batch,
+)
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from tests.test_free_batches import spec
 from tests.test_student_workflow import pool
@@ -114,7 +116,7 @@ def test_adopt_legacy_batch_replays_without_changing_tasks_or_progress(database)
 
 
 def test_adopt_legacy_batch_api_is_replayable_and_rejects_changed_payload(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         pool(db, 1, 'code')
@@ -186,7 +188,7 @@ def test_expired_practice_task_keeps_its_already_open_interview(database, origin
 
 @pytest.mark.parametrize('days_ago,expected_session', [(1, 'active'), (0, 'ended')])
 def test_free_batch_replacement_respects_interview_date(database, monkeypatch, days_ago, expected_session):
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *args: None)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *args, **kwargs: None)
     pool(database, 1 if days_ago else 3, 'theory')
     old_day = local_today() - timedelta(days=days_ago)
     old_task = create_daily_plan(database, old_day, 0, 1, {}, 'old-free-interview')['tasks'][0]
@@ -209,7 +211,7 @@ def test_free_batch_replacement_respects_interview_date(database, monkeypatch, d
 
 @pytest.mark.parametrize('kind', ['theory', 'code'])
 def test_interview_page_request_continues_after_daily_task_expires(monkeypatch, kind):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         with connect_database(app.state.database_path) as database:
             pool(database, 1, kind)
@@ -252,8 +254,90 @@ def test_expired_code_interview_assessment_keeps_task_retired(database):
     assert database.execute('SELECT submitted_at FROM attempt WHERE id=?', (result['attempt_id'],)).fetchone()[0]
 
 
+@pytest.mark.parametrize('origin', ['daily', 'free_practice'])
+@pytest.mark.parametrize('kind', ['theory', 'code'])
+def test_rollover_interview_preserves_retired_practice_draft(monkeypatch, origin, kind):
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
+    day = date(2026, 10, 18)
+    now = datetime(2026, 10, 18, 15, 59, tzinfo=UTC)
+    monkeypatch.setattr('app.learning.learning_clock.local_now', lambda: now.astimezone(ZoneInfo('Asia/Shanghai')))
+    monkeypatch.setattr('app.learning.practice.local_today', local_today)
+    with TestClient(app) as client:
+        with connect_database(app.state.database_path) as db:
+            pool(db, 1, kind)
+            task = create_daily_plan(db, day, int(kind == 'code'), int(kind == 'theory'), {},
+                                     'draft-before-midnight')['tasks'][0]
+            db.execute('UPDATE task SET origin=? WHERE id=?', (origin, task['id']))
+            session = start_session(db, task['id'], now)
+            attempt = start_attempt(db, task['id'], origin, now)
+            db.execute('UPDATE attempt SET answer_text=?,note=? WHERE id=?',
+                       ('  Unsubmitted draft\n逐字保留  ', 'Original practice note', attempt))
+            before = dict(db.execute('SELECT * FROM attempt WHERE id=?', (attempt,)).fetchone())
+
+        now += timedelta(minutes=2)  # Shanghai midnight, while UTC is still October 18.
+        conversation = client.get(f'/api/interviews/{session}/conversation')
+        assert conversation.status_code == 200
+        headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'retired-answer'}
+        body = {'role': 'user', 'content': 'Interview answer after midnight',
+                'created_at': now.isoformat(), 'expected_revision': conversation.json()['revision']}
+        saved = client.post(f'/api/interviews/{session}/turns', json=body, headers=headers)
+        assert saved.status_code == 200, saved.text
+        assert client.post(f'/api/interviews/{session}/turns', json=body, headers=headers).json() == saved.json()
+        changed = client.post(f'/api/interviews/{session}/turns',
+                              json={**body, 'content': 'Changed answer'}, headers=headers)
+        assert changed.status_code == 409
+        stale = client.post(f'/api/interviews/{session}/turns', json=body,
+                            headers={**headers, 'Idempotency-Key': 'stale-retired-answer'})
+        assert stale.status_code == 409 and '对话已更新' in stale.text
+        if kind == 'code':
+            assessment_headers = {**headers, 'Idempotency-Key': 'retired-assessment'}
+            assessment_body = {'result': 'cannot_solve', 'note': 'Interview self-assessment'}
+            assessed = client.post(f'/api/interviews/{session}/code-assessment',
+                                   json=assessment_body, headers=assessment_headers)
+            assert assessed.status_code == 200, assessed.text
+            assert assessed.json()['attempt_id'] != attempt
+            assert client.post(f'/api/interviews/{session}/code-assessment',
+                               json=assessment_body, headers=assessment_headers).json() == assessed.json()
+        with connect_database(app.state.database_path) as db:
+            assert dict(db.execute('SELECT * FROM attempt WHERE id=?', (attempt,)).fetchone()) == before
+            if kind == 'code':
+                recorded = db.execute('SELECT entry_mode,code_self_result,note,submitted_at '
+                                      'FROM attempt WHERE id=?', (assessed.json()['attempt_id'],)).fetchone()
+                assert recorded[:3] == ('interview', 'cannot_solve', 'Interview self-assessment')
+                assert recorded['submitted_at']
+            assert db.execute('SELECT status,completed_at FROM task WHERE id=?',
+                              (task['id'],)).fetchone()[:] == ('cancelled', None)
+            assert db.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
+            assert db.execute('SELECT COUNT(*) FROM daily_plan').fetchone()[0] == 1
+            assert db.execute('SELECT COUNT(*) FROM interview_turn WHERE session_id=?', (session,)).fetchone()[0] == 1
+            assert db.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0] == 0
+            assert db.execute('SELECT COUNT(*) FROM model_job').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('origin', ['daily', 'free_practice'])
+def test_explicit_replacement_ended_interview_stays_closed_with_draft(database, origin):
+    from app.learning.lifecycle import replace_free_tasks
+
+    pool(database, 3, 'theory')
+    batch = draw_daily_batch(database, local_today(), 0, 1, {}, 'before-replacement', '')
+    task_id = batch['task_ids'][0]
+    database.execute('UPDATE task SET origin=? WHERE id=?', (origin, task_id))
+    session = start_session(database, task_id, datetime.now(UTC))
+    attempt = start_attempt(database, task_id, origin, datetime.now(UTC))
+    before = dict(database.execute('SELECT * FROM attempt WHERE id=?', (attempt,)).fetchone())
+    if origin == 'daily':
+        draw_daily_batch(database, local_today(), 0, 1, {}, 'after-replacement', batch['batch_key'])
+    else:
+        replace_free_tasks(database, 'theory', [])
+    with pytest.raises(InterviewError, match='not active'):
+        add_turn(database, session, 'user', 'Must not reopen', datetime.now(UTC), 'ended-answer')
+    assert database.execute('SELECT status FROM interview_session WHERE id=?', (session,)).fetchone()[0] == 'ended'
+    assert database.execute('SELECT COUNT(*) FROM interview_turn').fetchone()[0] == 0
+    assert dict(database.execute('SELECT * FROM attempt WHERE id=?', (attempt,)).fetchone()) == before
+
+
 def test_new_daily_api_progress_and_stale_page_are_current_batch_only(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         pool(db, 5, 'code')
@@ -280,7 +364,7 @@ def test_new_daily_api_progress_and_stale_page_are_current_batch_only(monkeypatc
 
 
 def test_free_replacement_is_per_kind_and_failed_new_request_keeps_current(database, monkeypatch):
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     pool(database, 6, 'code')
     pool(database, 6, 'theory')
     database.commit()
@@ -295,7 +379,7 @@ def test_free_replacement_is_per_kind_and_failed_new_request_keeps_current(datab
     assert batch_state(database, theory['id'])['result']['tasks'][0]['status'] == 'pending'
     with pytest.raises(ValueError, match='替换'):
         retry_batch(database, code['id'])
-    monkeypatch.setattr('app.services.free_batches.execute_free_request', lambda *a: (_ for _ in ()).throw(RuntimeError('synthetic outage')))
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.execute_free_request', lambda *a, **kwargs: (_ for _ in ()).throw(RuntimeError('synthetic outage')))
     failed = queue_batch(database, spec(), 'failed')
     run_batch(location, failed['id'])
     assert practice_state(database)['code']['result_batch']['id'] == code_next['id']
@@ -303,18 +387,18 @@ def test_free_replacement_is_per_kind_and_failed_new_request_keeps_current(datab
 
 
 def test_late_free_result_after_midnight_cannot_become_current(database, monkeypatch):
-    from app.services.free_requests import execute_free_request
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
+    from app.plugins.free_practice.free_requests import execute_free_request
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     pool(database, 4, 'code')
     database.commit()
     location = Path(database.execute('PRAGMA database_list').fetchone()[2])
     batch = queue_batch(database, {**spec(), 'question_source': 'original'}, 'late')
     tomorrow = local_today() + timedelta(days=1)
-    def midnight(*args):
-        result = execute_free_request(*args)
-        monkeypatch.setattr('app.services.free_batches.local_today', lambda: tomorrow)
+    def midnight(*args, **kwargs):
+        result = execute_free_request(*args, **kwargs)
+        monkeypatch.setattr('app.plugins.free_practice.free_batches.local_today', lambda: tomorrow)
         return result
-    monkeypatch.setattr('app.services.free_batches.execute_free_request', midnight)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.execute_free_request', midnight)
     run_batch(location, batch['id'])
     assert batch_state(database, batch['id'])['status'] == 'interrupted'
     assert practice_state(database)['code']['result_batch'] is None
@@ -322,7 +406,7 @@ def test_late_free_result_after_midnight_cannot_become_current(database, monkeyp
 
 
 def test_review_page_has_separate_code_and_theory_collections(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         for kind in ['code', 'theory']:
@@ -339,7 +423,7 @@ def test_review_page_has_separate_code_and_theory_collections(monkeypatch):
 
 
 def test_completed_review_round_links_to_question_history(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         pool(db, 1, 'code')
@@ -358,7 +442,7 @@ def test_completed_review_round_links_to_question_history(monkeypatch):
 
 
 def test_review_history_shows_recent_rounds_first(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         pool(db, 3, 'code')
@@ -378,7 +462,7 @@ def test_review_history_shows_recent_rounds_first(monkeypatch):
 
 
 def test_review_lists_keep_both_modules_and_archives_bounded(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         for kind, count in [('code', 120), ('theory', 55)]:
@@ -425,8 +509,8 @@ def test_review_lists_keep_both_modules_and_archives_bounded(monkeypatch):
 
 
 def test_review_hint_queries_are_constant(database):
-    from app.services.learning_clock import local_now
-    from app.services.review import review_hint_flags
+    from app.learning.learning_clock import local_now
+    from app.learning.review import review_hint_flags
 
     statements = []
     database.set_trace_callback(lambda statement: statements.append(statement)

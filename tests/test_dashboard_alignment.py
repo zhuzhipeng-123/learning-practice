@@ -9,16 +9,20 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 
 from app.domain import Submission
+from app.learning.dashboard import day_details, heatmap
+from app.learning.interview import add_turn, start_session
+from app.learning.practice import start_attempt, submit_code
+from app.learning.sync import publish_snapshot
 from app.main import app
-from app.services.alignment_report import inventory_changes, source_inventory
-from app.services.dashboard import day_details, heatmap
-from app.services.interview import add_turn, start_session
-from app.services.practice import start_attempt, submit_code
-from app.services.source_coverage import validate_suggestions
-from app.services.source_refresh import analyze_alignment, queue_source_refresh, source_status
-from app.services.source_state import observe_missing_questions
-from app.services.sync import publish_snapshot
-from app.services.tasks import create_daily_plan, fill_daily_plan
+from app.plugins.sources.alignment_report import inventory_changes, source_inventory
+from app.plugins.sources.source_coverage import validate_suggestions
+from app.plugins.sources.source_refresh import (
+    analyze_alignment,
+    queue_source_refresh,
+    source_status,
+)
+from app.plugins.sources.source_state import observe_missing_questions
+from app.plugins.today.tasks import create_daily_plan, fill_daily_plan
 from app.storage.database import connect_database
 from tests.helpers import add_source
 from tests.test_docx_parser import heading, text_block
@@ -31,7 +35,7 @@ def seed_ten_days(connection, today, monkeypatch):
     publish_snapshot(connection, 'source-code', '1', '1', blocks(), [draft()], 'v1')
     for offset in range(10):
         day = today - timedelta(days=9-offset)
-        monkeypatch.setattr('app.services.practice.local_today', lambda current=day: current)
+        monkeypatch.setattr('app.learning.practice.local_today', lambda current=day: current)
         plan = create_daily_plan(connection, day, 1, 0, {}, f'day-{offset}')
         task = plan['tasks'][0]['id']
         now = datetime.combine(day, datetime.min.time(), UTC) + timedelta(hours=8)
@@ -71,7 +75,7 @@ def test_heatmap_deduplicates_and_uses_actual_local_day(database, monkeypatch):
     plan = create_daily_plan(database, date(2026, 9, 11), 1, 0, {}, 'plan')
     task = plan['tasks'][0]['id']
     now = datetime(2026, 9, 10, 16, 30, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     session = start_session(database, task, now)
     add_turn(database, session, 'assistant', 'Question', now-timedelta(days=1))
     start_attempt(database, task, 'daily', now)
@@ -163,12 +167,12 @@ def test_alignment_includes_model_analysis_and_persists_failure(database, monkey
 
 
 def test_day_details_distinguishes_cannot_and_pending_theory(database, monkeypatch):
-    from app.services.practice import submit_theory
+    from app.learning.practice import submit_theory
     from tests.test_practice_review import seed_question
     seed_question(database, 'code')
     seed_question(database, 'theory')
     now = datetime(2026, 9, 12, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: now.date())
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: now.date())
     plan = create_daily_plan(database, now.date(), 1, 1, {}, 'mixed')
     for task in plan['tasks']:
         start_attempt(database, task['id'], 'daily', now)
@@ -183,11 +187,11 @@ def test_day_details_distinguishes_cannot_and_pending_theory(database, monkeypat
 
 
 def test_day_details_uses_only_adopted_theory_verdict(database, monkeypatch):
-    from app.services.practice import adopt_theory_evaluation, submit_theory
+    from app.learning.practice import adopt_theory_evaluation, submit_theory
     from tests.test_practice_review import seed_question
     seed_question(database, 'theory')
     now = datetime(2026, 9, 12, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: now.date())
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: now.date())
     task = create_daily_plan(database, now.date(), 0, 1, {}, 'verdicts')['tasks'][0]['id']
     start_attempt(database, task, 'daily', now)
     saved = submit_theory(database, Submission(task, 'answer', now, 'daily', answer_text='Saved answer'))
@@ -217,7 +221,7 @@ def test_every_click_refreshes_but_inflight_clicks_deduplicate(database, monkeyp
     add_source(database)
     started, release = Event(), Event()
     calls = []
-    def fake(location, source_id, run_id, change_note=''):
+    def fake(location, source_id, run_id, change_note='', owner_token=None):
         calls.append(source_id)
         started.set()
         assert release.wait(5)
@@ -230,14 +234,14 @@ def test_every_click_refreshes_but_inflight_clicks_deduplicate(database, monkeyp
             worker_database.commit()
         finally:
             worker_database.close()
-    monkeypatch.setattr('app.services.source_refresh._refresh', fake)
+    monkeypatch.setattr('app.plugins.sources.source_refresh._refresh', fake)
     queue_source_refresh(database, force=True, request_key='refresh-first')
     assert started.wait(2)
     queue_source_refresh(database, force=True, request_key='refresh-alias')
     assert source_status(database)[0]['running']
     assert calls == ['source-code']
     release.set()
-    from app.services.source_refresh import _jobs
+    from app.plugins.sources.source_refresh import _jobs
     key = (database.execute('PRAGMA database_list').fetchone()[2], 'source-code')
     _jobs[key].result(timeout=2)
     queue_source_refresh(database, force=True, request_key='refresh-second')
@@ -246,10 +250,10 @@ def test_every_click_refreshes_but_inflight_clicks_deduplicate(database, monkeyp
 
 
 def test_parallel_api_allocation_never_fetches_sources(monkeypatch):
-    monkeypatch.setattr('app.routes.api.local_today', lambda: date(2026, 9, 1))
+    monkeypatch.setattr('app.plugins.today.api.local_today', lambda: date(2026, 9, 1))
     def forbidden(*args, **kwargs):
         raise AssertionError('ordinary allocation must not fetch sources')
-    monkeypatch.setattr('app.routes.api.queue_source_refresh', forbidden)
+    monkeypatch.setattr('app.plugins.sources.api.queue_source_refresh', forbidden)
     with TestClient(app) as client:
         def request(index):
             return client.post('/api/plans', headers={'X-Requested-With': 'learning-practice', 'Idempotency-Key': f'parallel-{index}'},

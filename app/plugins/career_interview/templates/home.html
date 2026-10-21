@@ -1,0 +1,30 @@
+{% extends 'base.html' %}{% block title %}项目面试 · 学习练习{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ asset_url('plugins/career_interview/interview.css') }}">
+<div class="page-heading"><div><p class="eyebrow">从你实际做过的事情开始</p><h2>项目面试</h2><p class="muted">选1至3段经历，核对本轮资料，再开始一场面试。</p></div><a href="/career">编辑经历</a></div>
+<div id="career-interview-home" data-version="{{ catalog.resume_version_id or '' }}">
+<section class="panel"><h3>选择已确认版本</h3>
+{% if catalog.versions %}<form method="get"><label>经历版本<select name="resume_version_id" aria-label="经历版本">{% for row in catalog.versions %}<option value="{{ row.id }}"{% if row.id==catalog.resume_version_id %} selected{% endif %}>{{ row.confirmed_at[:19] | replace('T',' ') }} 的确认版</option>{% endfor %}</select></label><button type="submit">查看这个版本</button></form>
+{% else %}<p>先在求职档案保存一段项目或实习经历，并确认这一版。</p><a href="/career">填写项目与实习经历 →</a>{% endif %}</section>
+{% if catalog.resume_version_id %}
+<section class="panel"><h3>本轮想聊哪段经历</h3><p class="muted">整段经历可以直接使用，无需再拆主张。日后改卡片不会改动本轮确认版。</p>
+<div class="ci-choices">{% for item in catalog.experiences %}<label class="ci-choice"><input type="checkbox" data-select-experience="{{ item.id }}"><span><strong>{{ item.title }}</strong><small>{{ item.section_label }}{% if item.organization %} · {{ item.organization }}{% endif %}{% if item.role %} · {{ item.role }}{% endif %}{% if item.period %} · {{ item.period }}{% endif %}</small></span></label>{% endfor %}</div>
+<details><summary>补充主张、证据和岗位（选填）</summary><p class="muted">经历和主张合计最多3项，材料最多10份；只使用你选中的内容。</p>
+{% for item in catalog.claims %}<label class="ci-choice"><input type="checkbox" data-select-claim="{{ item.id }}"><span>{{ item.title }}<small>本人整理的主张 · {{ item.evidence_count }}份活动材料</small></span></label>{% endfor %}
+<nav aria-label="主张分页">{% if catalog.page>1 %}<a href="?resume_version_id={{ catalog.resume_version_id|urlencode }}&claim_page={{ catalog.page-1 }}">上一页</a>{% endif %}<span>第{{ catalog.page }} / {{ catalog.page_count }}页 · 共{{ catalog.claim_total }}条主张</span>{% if catalog.page<catalog.page_count %}<a href="?resume_version_id={{ catalog.resume_version_id|urlencode }}&claim_page={{ catalog.page+1 }}">下一页</a>{% endif %}</nav>
+{% for item in catalog.evidence %}<label class="ci-choice"><input type="checkbox" data-select-evidence="{{ item.id }}" data-claim-owner="{{ item.claim_id }}"><span>{{ item.title }}<small>须同时选择其所属主张</small></span></label>{% endfor %}
+<label>目标岗位<select id="ci-jd"><option value="">本轮不使用岗位</option>{% for item in catalog.jd_versions %}<option value="{{ item.id }}">{{ item.title }} · {{ item.created_at[:19]|replace('T',' ') }}</option>{% endfor %}</select></label>
+<p><a href="/career/materials">管理主张、材料与更多岗位版本 →</a></p></details>
+<label>本轮关注点（选填）<textarea id="ci-direction" rows="2" maxlength="1000" placeholder="例如：多问我实现细节与取舍。"></textarea></label>
+<p id="ci-selection-count" class="muted"></p><div class="ci-actions"><button id="ci-preview">预览本轮资料</button><button id="ci-clear" type="button">清空本轮选择</button></div></section>
+<section id="ci-preview-output" class="panel" hidden aria-label="本轮完整资料预览"></section>
+<button id="ci-start" hidden>确认这些资料，开始面试</button>
+{% endif %}
+<p id="ci-status" class="notice" role="status"></p><button id="ci-retry" hidden>恢复上次开始请求</button><div id="ci-result"></div>
+</div>
+<section class="panel"><h3>已保存的面试</h3>{% if history.sessions %}<ol class="ci-history">{% for row in history.sessions %}<li><a href="/career/interviews/{{ row.id }}">{{ row.created_at[:19]|replace('T',' ') }} 的项目面试</a><span class="muted"> · {{ {'preparing':'待首问','active':'进行中','ended':'已结束'}[row.status] }} · {{ row.revision }}次更新</span></li>{% endfor %}</ol>{% else %}<p class="muted">开始后会保留在这里；刷新不会新建面试。</p>{% endif %}
+<nav aria-label="会话分页">{% if history.page>1 %}<a href="?page={{ history.page-1 }}">上一页</a>{% endif %}<span>第{{ history.page}} / {{ history.page_count }}页</span>{% if history.page<history.page_count %}<a href="?page={{ history.page+1 }}">下一页</a>{% endif %}</nav></section>
+<script id="ci-catalog" type="application/json">{{ catalog|tojson }}</script>
+<script src="{{ asset_url('plugins/career_interview/view.js') }}" defer></script>
+<script src="{{ asset_url('plugins/career_interview/prepare.js') }}" defer></script>
+{% endblock %}

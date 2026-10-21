@@ -1,0 +1,40 @@
+{% extends 'base.html' %}{% block title %}求职档案 · 学习练习{% endblock %}
+{% macro card(row=None,kind='project',slot=False) %}
+<form class="career-card" data-career-card data-id="{{ row.id if row else '' }}" data-revision="{{ row.revision if row else 0 }}" data-slot="{{ kind if slot else '' }}">
+  <h4 data-card-heading>{{ row.title if row else '新的一段' ~ {'project':'项目经历','internship':'实习经历','custom':'其他经历'}[kind] }}</h4>
+  <input type="hidden" name="kind" value="{{ row.kind if row else kind }}"><input type="hidden" name="sort_order" value="{{ row.sort_order if row else 0 }}">
+  <label data-custom-label{% if kind != 'custom' %} hidden{% endif %}>经历类型<input name="section_label" maxlength="40" value="{{ row.section_label if row else {'project':'项目经历','internship':'实习经历','custom':''}[kind] }}" placeholder="例如科研、开源贡献"></label>
+  <label>名称<input name="title" required maxlength="200" value="{{ row.title if row else '' }}" placeholder="项目名称，或公司与实习岗位"></label>
+  <label>这一段的内容<textarea name="content" required maxlength="20000" rows="8" placeholder="写清做了什么、你负责什么、怎样验证结果，也可以补充遇到的问题。">{{ row.content if row else '' }}</textarea></label>
+  <details class="career-metadata"><summary>补充组织、角色与时间（选填）</summary><div class="career-fields">
+    <label>组织 / 公司<input name="organization" maxlength="200" value="{{ row.organization if row else '' }}"></label>
+    <label>角色 / 岗位<input name="role" maxlength="200" value="{{ row.role if row else '' }}"></label>
+    <label>时间<input name="period" maxlength="100" value="{{ row.period if row else '' }}" placeholder="例如 2026.03—2026.08"></label>
+  </div></details>
+  <p data-card-status class="muted" role="status">{{ '已保存；修改后只影响下一版。' if row else '每段经历单独保存，可以继续添加。' }}</p>
+  <div class="career-actions"><button type="submit" data-card-save>保存这一段</button><button type="button" data-card-discard hidden>放弃未保存修改</button><button type="button" data-card-archive{% if not row %} hidden{% endif %}>归档这段经历</button></div>
+  <div data-card-compare hidden class="notice"><p>这一段已有其他更新。下面是当前已存内容，输入框中的草稿仍保留。</p><pre data-card-stored></pre><button type="button" data-card-use-latest>使用已存内容</button><button type="button" data-card-keep-draft>保留我的草稿，按当前版本再保存</button></div>
+</form>
+{% endmacro %}
+{% block content %}
+<link rel="stylesheet" href="{{ asset_url('plugins/career/career.css') }}">
+<div class="page-heading"><div><p class="eyebrow">把经历留成可核对的版本</p><h2>项目与实习经历</h2><p class="muted">一段经历一个框。先填内容，再按段保存。</p></div><a href="/settings">模块设置</a></div>
+<div id="career-app" data-revision="{{ career.profile.revision }}" data-hash="{{ career.experience_hash }}" data-page="{{ career.page }}" data-archive-page="{{ career.archive_page }}">
+{% if 'career_interview' in enabled_plugins %}<p><a class="button" href="/career/interviews">选经历，开始项目面试 →</a></p>{% endif %}
+<p class="muted"><a href="/career/materials">补充主张、证据与目标岗位（选填） →</a></p>
+<section class="panel career-current"><div><h3>当前面试资料</h3><p id="career-current-label">{% if career.current %}已确认 {{ career.current.confirmed_at[:10] }} 的版本 · {{ career.current.experience_count }} 段经历{% elif career.experiences %}已保存 {{ career.experiences|length }} 段经历，可以确认这一版。{% else %}还没有确认版本，先保存一段经历。{% endif %}</p><p id="career-dirty-label" class="muted">{{ '经历卡片有更新，确认后才用于新面试。' if career.has_unconfirmed_changes and career.current else '确认版本保留原样，日后修改会另存一版。' }}</p></div><button id="career-confirm">确认这一版用于面试</button></section>
+<div class="career-operation"><p id="career-status" role="status" class="notice"></p><button id="career-retry" hidden>恢复上次请求</button><button id="career-refresh">重读已存内容与版本</button><p class="muted">输入保存在当前标签页；重读不会覆盖未保存草稿。</p></div>
+{% for kind,label in [('project','项目经历'),('internship','实习经历'),('custom','其他经历')] %}
+{% set items=career.experiences|selectattr('kind','equalto',kind)|list %}
+<section class="career-section" data-career-section="{{ kind }}"><div class="section-heading"><h3>{{ label }}</h3><button type="button" data-add-kind="{{ kind }}">添加一段{{ '其他经历' if kind=='custom' else label }}</button></div>
+<div class="career-cards">{% for row in items %}{{ card(row,kind) }}{% endfor %}</div>
+<details class="panel career-new" data-new-kind="{{ kind }}"{% if not items and kind!='custom' %} open{% endif %}><summary>填写新的一段{{ label }}</summary>{{ card(None,kind,True) }}</details>
+</section>
+{% endfor %}
+<details class="panel" id="career-versions"><summary>已确认的版本 · <span id="career-version-total">{{ career.total }}</span></summary><p class="muted">来源为本人填写。选择旧版只改变新面试使用的资料，不回写经历框。</p><ul id="career-version-list">{% for version in career.versions %}<li><span>{{ version.confirmed_at[:10] }} · {{ version.experience_count }}段经历{{ ' · 当前版本' if career.profile.current_resume_version_id==version.id }}</span><button data-view-version="{{ version.id }}">查看这一版</button>{% if career.profile.current_resume_version_id!=version.id %}<button data-activate-version="{{ version.id }}">选择这一版</button>{% endif %}</li>{% else %}<li>尚无已确认版本。</li>{% endfor %}</ul>
+<nav id="career-version-pagination" aria-label="经历版本分页">{% if career.page>1 %}<a href="/career?page={{ career.page-1 }}#career-versions">上一页</a>{% endif %}<span>第{{ career.page }} / {{ career.page_count }}页</span>{% if career.page<career.page_count %}<a href="/career?page={{ career.page+1 }}#career-versions">下一页</a>{% endif %}</nav><pre class="career-snapshot" id="career-version-output" hidden></pre></details>
+<details class="panel" id="career-archives"><summary>已归档经历 · <span id="career-archive-total">{{ career.archive_total }}</span></summary><ul id="career-archive-list">{% for row in career.archived %}<li>{{ row.section_label }} · {{ row.title }} <button data-restore-experience="{{ row.id }}" data-revision="{{ row.revision }}">恢复这段经历</button></li>{% else %}<li>暂无。</li>{% endfor %}</ul><nav id="career-archive-pagination" aria-label="归档经历分页">{% if career.archive_page>1 %}<a href="/career?archive_page={{ career.archive_page-1 }}">上一页</a>{% endif %}<span>第{{ career.archive_page}} / {{ career.archive_page_count }}页</span>{% if career.archive_page<career.archive_page_count %}<a href="/career?archive_page={{ career.archive_page+1 }}">下一页</a>{% endif %}</nav></details>
+<details class="panel" id="career-original"><summary>简历原件（可选，只存档）</summary><p>只需存一次，不解析。后续内容在上面的经历框里维护。</p><div id="career-file-saved"{% if not career.profile.resume_asset_id %} hidden{% endif %}><span id="career-file-name">{{ career.profile.resume_original_name or '' }}</span> <a href="/api/career/resume-file">下载已存原件</a></div><div id="career-file-controls"{% if career.profile.resume_asset_id %} hidden{% endif %}><label>选择PDF原件，最多20MiB<input type="file" id="career-file" accept="application/pdf,.pdf"></label><button id="career-upload">存档这份原件</button><button id="career-default">存档本机配置的默认原件</button><p class="muted">原件不替代经历填写，也不会发送给模型。</p></div></details>
+<template id="career-card-template">{{ card(None,'custom') }}</template>
+</div><script src="{{ asset_url('plugins/career/career.js') }}"></script>
+{% endblock %}

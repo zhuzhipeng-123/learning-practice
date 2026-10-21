@@ -6,19 +6,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.model_jobs import (
+from app.core.model_execution import run_module_job
+from app.core.model_jobs import (
     ModelJobError,
     _claim_job,
     job_lease_heartbeat,
     update_model_request_owned,
 )
-from app.services.module_jobs import run_module_job
 from app.storage.database import connect_database
 
 
 def _pending_job(connection, job_id='lease-job'):
     now = datetime.now(UTC).isoformat()
-    connection.execute("INSERT INTO model_job VALUES (?,?,?,'pending',0,NULL,NULL,NULL,?,?)",
+    connection.execute("INSERT INTO model_job(id,business_key,purpose,status,retry_count,error,next_retry_at,result_id,created_at,updated_at,owner_plugin_id) VALUES (?,?,?,'pending',0,NULL,NULL,NULL,?,?,'reflection')",
                        (job_id, job_id, 'daily_reflection', now, now))
     connection.execute(
         "INSERT INTO model_request(job_id,module,config_json,input_json,prompt_hash) VALUES (?,?,?,?,?)",
@@ -28,7 +28,7 @@ def _pending_job(connection, job_id='lease-job'):
 
 
 def test_heartbeat_keeps_long_execution_owned_and_deadline_stops_writes(database, monkeypatch):
-    import app.services.model_jobs as jobs
+    import app.core.model_jobs as jobs
 
     _pending_job(database)
     claimed = _claim_job(database, 'lease-job', context_loader=lambda connection, job_id: {
@@ -65,7 +65,7 @@ def test_heartbeat_keeps_long_execution_owned_and_deadline_stops_writes(database
 
 
 def test_late_format_repair_cannot_overwrite_reclaimed_execution(database, monkeypatch):
-    import app.services.interview_setup as setup
+    import app.plugins.knowledge_interview.interview_setup as setup
 
     context = {'mode': 'suggest', 'direction': '', 'job_focus': 'Agent', 'avoid': [],
                'source_id': 'lease-target', 'learning_context': []}

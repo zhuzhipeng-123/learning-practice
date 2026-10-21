@@ -1,0 +1,7 @@
+{
+  "id": "today", "version": "0.1.0", "contract_version": 1,
+  "entrypoint": "app.plugins.today.plugin:build_plugin",
+  "provides": ["today.public"], "requires": ["learning.public", "core.templates"], "optional": ["reflection.public"],
+  "owns_tables": [], "asset_prefixes": [], "model_purposes": [],
+  "navigation": [{"path": "/", "label": "今天", "order": 10}]
+}

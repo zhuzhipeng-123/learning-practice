@@ -34,7 +34,7 @@ def test_install_verifier_runs_directly_outside_project_directory(tmp_path):
     result = json.loads(completed.stdout)
     assert result['all_routes_ok'] is True
     assert result['all_resources_present'] is True
-    assert result['resources']['static:candidate.js'] is True
+    assert result['resources']['static:plugins/sources/candidate.js'] is True
 
 
 def test_install_verifier_discovers_new_template_assets(tmp_path):
@@ -47,6 +47,45 @@ def test_install_verifier_discovers_new_template_assets(tmp_path):
     static.mkdir()
     (static / 'future.js').write_text('/* fixture */', encoding='utf-8')
     assert resource_status(tmp_path)['static:future.js'] is True
+
+
+@pytest.mark.parametrize('arguments,code', [(['--help'],0),(['--output-dir','blocked-online'],2)])
+def test_semantic_benchmark_cli_never_runs_without_explicit_online_flag(tmp_path,arguments,code):
+    completed=subprocess.run([sys.executable,'-m','scripts.evaluation_benchmark',*arguments],cwd=tmp_path,
+        env={**os.environ,'PYTHONPATH':str(PROJECT_ROOT),'AGNES_API_KEY':''},capture_output=True,text=True,timeout=30,check=False)
+    assert completed.returncode==code,completed.stderr
+    assert not (tmp_path/'blocked-online').exists()
+    if code:assert '--run-online is required' in completed.stderr
+
+
+def test_retained_semantic_benchmark_binds_runtime_and_keeps_fixture_out_of_tests(tmp_path,monkeypatch):
+    from contextlib import closing
+    from types import SimpleNamespace
+
+    from app.core.plugin_runtime import runtime_for
+    from app.storage.database import connect_database
+    from scripts.evaluation_benchmark import run_benchmark
+    cases=json.loads((PROJECT_ROOT/'scripts/fixtures/evaluation_cases.json').read_text(encoding='utf-8'))
+    expected={case['answer']:case['expected'] for case in cases};calls=[]
+    def complete(messages,**kwargs):
+        context=json.loads(messages[1]['content']);calls.append(context)
+        payload={'verdict':expected[context['user_answer']],'covered_points':[],'missing_points':[],
+                 'errors':[],'brief_feedback':'Synthetic boundary response only.','evidence_refs':[]}
+        return SimpleNamespace(content=json.dumps(payload),model='local-synthetic-benchmark')
+    monkeypatch.setattr('app.plugins.assessment.evaluation_jobs.client_for_config',lambda _:SimpleNamespace(complete=complete))
+    protected=tmp_path/'protected-data';protected.mkdir();(protected/'sentinel.txt').write_text('preserve',encoding='utf-8')
+    monkeypatch.setenv('LEARNING_DATA_DIR',str(protected))
+    directory=tmp_path/'benchmark';report=run_benchmark(directory)
+    assert len(calls)==len(cases)==len(report['cases']) and all(row['passed'] for row in report['cases'])
+    assert list(protected.iterdir())==[protected/'sentinel.txt']
+    assert json.loads((directory/'results.json').read_text(encoding='utf-8'))==report
+    with closing(connect_database(directory/'learning.db')) as db:
+        assert runtime_for(db) is None
+        assert db.execute('SELECT count(*) FROM attempt WHERE submitted_at IS NOT NULL').fetchone()[0]==len(cases)
+        assert db.execute("SELECT count(*) FROM model_job WHERE owner_plugin_id='assessment' AND status='complete'").fetchone()[0]==len(cases)
+        before=list(db.iterdump())
+    with pytest.raises(ValueError,match='fresh benchmark directory'):run_benchmark(directory)
+    with closing(connect_database(directory/'learning.db')) as db:assert list(db.iterdump())==before
 
 
 @pytest.mark.parametrize('path,status', [('/missing-page', 404), ('/practice/missing', 404), ('/days/not-a-date', 422)])
@@ -64,7 +103,7 @@ def test_page_errors_offer_html_recovery(path, status):
 def test_unexpected_page_error_preserves_navigation_without_leaking_internals(monkeypatch, error):
     def fail(*args, **kwargs):
         raise error
-    monkeypatch.setattr('app.routes.pages.latest_reflections', fail)
+    monkeypatch.setattr('app.plugins.reflection.plugin.latest_reflections', fail)
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.get('/')
     assert response.status_code == (503 if isinstance(error, sqlite3.OperationalError) else 500)
@@ -124,7 +163,7 @@ def test_runtime_changes_block_operations_before_mutation(tmp_path, change):
 def test_source_registration_rejects_misleading_links_before_external_read(database, url):
     from types import SimpleNamespace
 
-    from app.services.sources import SourceRegistrationError, inspect_and_register_source
+    from app.plugins.sources.sources import SourceRegistrationError, inspect_and_register_source
     calls = []
     def inspect(args):
         calls.append(args)
@@ -135,7 +174,7 @@ def test_source_registration_rejects_misleading_links_before_external_read(datab
 
 
 def test_registered_source_cannot_silently_keep_a_different_question_type(database):
-    from app.services.sources import SourceRegistrationError, register_source
+    from app.plugins.sources.sources import SourceRegistrationError, register_source
     url = 'https://team.feishu.cn/docx/document?from=copy#reference'
     first = register_source(database, url, 'document', 'code')
     assert register_source(database, url, 'document', 'code') == first
@@ -156,13 +195,13 @@ def test_today_opens_with_footprint_and_ends_with_reflection():
 
 
 def test_practice_keeps_frozen_correction_entry_without_daily_history_or_classic_actions(monkeypatch):
-    from app.services.current_practice import draw_daily_batch
-    from app.services.interview_setup import prepare_pool_interview
-    from app.services.learning_clock import local_today
+    from app.learning.learning_clock import local_today
+    from app.plugins.knowledge_interview.interview_setup import prepare_pool_interview
+    from app.plugins.today.current_practice import draw_daily_batch
     from app.storage.database import connect_database
     from tests.test_student_workflow import pool
 
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         pool(database, 2, 'theory')
@@ -210,7 +249,7 @@ def test_classic_request_replay_keeps_newer_tab_choice(monkeypatch):
     from app.storage.database import connect_database
     from tests.test_student_workflow import pool
 
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         pool(database, 1, 'theory')
@@ -246,7 +285,7 @@ def test_narrow_layout_and_rich_content_have_local_overflow_guards():
 
 
 def test_today_plan_refresh_does_not_replace_reflection_region():
-    script = Path('app/static/today.js').read_text(encoding='utf-8')
+    script = Path('app/plugins/today/static/today.js').read_text(encoding='utf-8')
     assert "['daily-practice','plan-progress']" in script
     assert "window.addEventListener('pageshow'" in script
     assert "document.addEventListener('visibilitychange'" in script

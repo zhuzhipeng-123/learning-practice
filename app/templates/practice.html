@@ -5,6 +5,7 @@
   <p class="muted">{{ '面试练习' if latest and latest.entry_mode == 'interview' else {'daily':'今日练习','free_practice':'自由练习','review':'复习','interview':'面试练习'}.get(task.origin,'练习') }} · {{ {'pending':'待练习','in_progress':'进行中','completed':'已完成','cancelled':'已从计划移出'}.get(task.status,task.status) }}</p>
   {% if has_correction %}<p class="notice">本版本有已核对的内容校正，原题或参考不能直接作为完整依据。请点击“查看参考材料”，先核对校正说明，再练习。</p>{% endif %}
   <p class="muted">{{ task.category_path }}</p><h2>{{ ('代码' if task.question_type == 'code' else '八股') + ('变种练习' if derivation else '练习') }}</h2><div id="question-content" class="prose question-content" style="white-space:pre-wrap">{{ task.prompt }}</div>
+{% include 'source_context.html' %}
   {% if task.question_version_id != task.current_version_id %}<p class="notice">题库已有新版本；本次仍按安排时的内容练习，历史答案与复习依据保持原样。<a href="/questions/{{ task.question_id }}/history">查看版本记录</a></p>{% endif %}
   {% if interview_derivation %}<p class="notice">来自<a href="/interview/{{ interview_derivation.session_id }}">面试追问</a></p>{% endif %}
   {% if reference_verification.kind == 'source' %}<p class="notice">参考来自来源笔记，不表示已逐项人工核验；重要结论请结合原始资料判断。<a href="/questions/{{ task.question_id }}/history">查看或校正本次冻结版本</a></p>{% else %}<p class="notice">{{ '本次练习版本的参考已由你核对。' if reference_verification.human_verified else '本次练习版本的参考待核对，不能用于自动评分；你仍可采用自己的评价。' }} <a href="/questions/{{ task.question_id }}/history">修改题干、答案或核验状态</a></p>{% endif %}
@@ -19,11 +20,12 @@
       <select id="mastery-level"><option value="">请选择</option><option value="unknown">完全不清楚</option><option value="vague">模糊</option><option value="partial">一般</option></select>
     </label>
     {% if task.question_type == "code" %}
-      <label>备注（可选）<textarea id="note" maxlength="20000"></textarea></label>
+      <label>备注、不会原因或补充说明（可选）<textarea id="note" maxlength="20000"></textarea></label>
       <button data-code-result="can_solve">会做</button>
       <button data-code-result="cannot_solve">不会做</button>
     {% else %}
       <label>回答<textarea id="answer" rows="10" maxlength="30000"></textarea></label>
+      <label>备注、不会原因或补充说明（可选）<textarea id="note" maxlength="20000"></textarea></label>
       <button id="submit-theory">保存回答</button>
       <button id="submit-unable" class="secondary-action">暂时不会，加入复习</button>
     {% endif %}
@@ -35,11 +37,11 @@
     {% if latest and latest.review_round_id %}<p id="review-credit" class="muted">{{ '本次已计入有效通过。' if counted else '本次未增加有效通过：需采用通过评价、独立作答，同一天只记一次；查看答案后需间隔24小时。' }}</p>{% endif %}
     <button id="show-saved">查看已提交作答与评价</button>
     {% if job and job.status != 'complete' %}<p id="evaluation-job-state">评价状态：{{ {'pending':'等待评价','running':'正在评价','failed':'评价未完成，可重试'}.get(job.status,job.status) }}{% if job.error %} · {{ job.error }}{% endif %}</p>
-      <button id="run-evaluation" data-job-id="{{ job.id }}">开始评价 / 按原设置重试</button>
+      {% if 'assessment' in enabled_plugins %}<button id="run-evaluation" data-job-id="{{ job.id }}">开始评价 / 按原设置重试</button>{% else %}<p class="notice">自动评价未启用，回答已保留；你仍可采用自己的评价。</p>{% endif %}
     {% endif %}
     {% if task.question_type == 'theory' and latest and latest.answer_text %}
       <p class="muted">修改模型或提示词后，可用当前设置重新评价已保存的回答。人工采用的评价会保留。</p>
-      <button id="reevaluate" data-attempt-id="{{ latest.id }}">按当前设置重新评价</button>
+      {% if 'assessment' in enabled_plugins %}<button id="reevaluate" data-attempt-id="{{ latest.id }}">按当前设置重新评价</button>{% endif %}
       <label>修正评价<select id="manual-verdict"><option value="aligned">通过</option><option value="needs_review">需复习</option><option value="unable_to_assess">依据不足</option></select></label>
       <button id="correct-evaluation" data-adoption-id="{{ adopted.id if adopted else '' }}" data-attempt-id="{{ latest.id }}">采用我的评价</button>
     {% endif %}
@@ -51,7 +53,8 @@
   {% if task.status != 'cancelled' %}<button id="show-reference">查看参考材料（会记录答案暴露）</button>{% endif %}
   <section id="reference" class="answer-region" hidden><div class="section-heading"><h3>参考材料</h3><a class="secondary-action" href="/questions/{{ task.question_id }}/history?version={{ task.question_version_id }}#knowledge-editor">修正本次冻结版本的参考 →</a></div><p class="muted">校正只关联本次练习使用的版本，不会改写旧作答。</p><div id="reference-text" class="prose" style="white-space:pre-wrap"></div><div id="reference-media"></div></section>
   <pre id="result" hidden aria-live="polite" style="white-space:pre-wrap"></pre>
-  <p><a href="{{ '/free-practice' if task.origin == 'free_practice' else '/' }}">{{ '返回自由练习' if task.origin == 'free_practice' else '返回任务' }}</a> · <a href="/review">进入复习库</a></p>
+  <p>{% if task.origin == 'free_practice' and 'free_practice' in enabled_plugins %}<a href="/free-practice">返回自由练习</a>{% else %}<a href="/">返回入口</a>{% endif %}{% if 'review' in enabled_plugins %} · <a href="/review">进入复习库</a>{% else %} · 复习页面未启用，已有进度保留{% endif %}</p>
 </article>
 <script src="{{ asset_url('practice.js') }}"></script>
+{% if 'assessment' in enabled_plugins %}<script src="{{ asset_url('plugins/assessment/assessment.js') }}"></script>{% endif %}
 {% endblock %}

@@ -11,17 +11,24 @@ const loadQuestionMaterials = () => requestJSON(`/api/questions/${card.dataset.q
   .catch(() => learningMaterials.showLoadFailure(questionText, loadQuestionMaterials));
 loadQuestionMaterials();
 const draft = bindDraft(document.querySelector('#answer,#note'), `learning-draft-${taskId}`);
+const noteKey = `learning-note-draft-${taskId}`;
+const noteDraft = bindDraft(card.dataset.questionType === 'theory' ? document.querySelector('#note') : null, noteKey);
 // A recovered older submission must not erase edits made after its response was lost.
 const remainingDraft = learningStore.get(`learning-draft-${taskId}`);
-if (card.dataset.taskStatus === 'completed' && typeof remainingDraft === 'string' && remainingDraft.trim()) {
-  const section = document.createElement('section'), label = document.createElement('label');
-  const text = document.createElement('textarea'), clear = document.createElement('button');
-  section.className = 'panel'; section.id = 'remaining-draft';
-  label.textContent = '提交后修改的草稿（尚未保存到作答，可复制另存）';
-  text.value = remainingDraft; text.readOnly = true; text.rows = 5;
-  clear.textContent = '我已另存，清除这份草稿';
-  clear.onclick = () => { learningStore.remove(`learning-draft-${taskId}`); section.remove(); };
-  label.append(text); section.append(label, clear); result.before(section);
+for (const [key, value, heading] of [
+  [`learning-draft-${taskId}`, remainingDraft, '提交后修改的草稿（尚未保存到作答，可复制另存）'],
+  [noteKey, learningStore.get(noteKey), '提交后修改的备注（尚未保存，可复制另存）']
+]) {
+  if (card.dataset.taskStatus === 'completed' && typeof value === 'string' && value.trim()) {
+    const section = document.createElement('section'), label = document.createElement('label');
+    const text = document.createElement('textarea'), clear = document.createElement('button');
+    section.className = 'panel'; section.id = key === noteKey ? 'remaining-note-draft' : 'remaining-draft';
+    label.textContent = heading;
+    text.value = value; text.readOnly = true; text.rows = 5;
+    clear.textContent = '我已另存，清除这份草稿';
+    clear.onclick = () => { learningStore.remove(key); section.remove(); };
+    label.append(text); section.append(label, clear); result.before(section);
+  }
 }
 let starting;
 try {
@@ -34,7 +41,13 @@ try {
   const pending = learningStore.get(storageKey);
   if (pending && card.dataset.taskStatus !== "completed" && typeof remainingDraft !== 'string') {
     const input = document.querySelector("#answer,#note");
-    if (input) input.value = pending.values.answer_text ?? pending.values.note ?? "";
+    if (input) input.value = card.dataset.questionType === 'theory'
+      ? pending.values.answer_text ?? '' : pending.values.note ?? '';
+  }
+  if (pending && card.dataset.taskStatus !== 'completed' && card.dataset.questionType === 'theory'
+      && typeof learningStore.get(noteKey) !== 'string') {
+    const note = document.querySelector('#note');
+    if (note) note.value = pending.values.note ?? '';
   }
 } catch { show("无法恢复上次未确认的提交，请检查浏览器存储设置。"); }
 
@@ -75,13 +88,14 @@ async function submit(path, values, preserveDraft=false) {
     }
   }
   const buttons = document.querySelectorAll("[data-code-result],#submit-theory");
-  const unlock = lockControls([...buttons, document.querySelector('#answer,#note')]);
+  const unlock = lockControls([...buttons, document.querySelector('#answer,#note'), document.querySelector('#note')]);
   try {
     await ensureStarted();
     const old = learningStore.get(storageKey);
     await savedRequest(storageKey, path, {...values, entry_mode:'web',
       submitted_at:old?.values.submitted_at || new Date().toISOString()});
     if (!preserveDraft) draft.clear(values.answer_text ?? values.note);
+    if ('note' in values) noteDraft.clear(values.note);
     location.reload();
   } catch (error) {
     show(error.definitelyRejected ? `没有保存：${error.message}` : `提交未确认：${error.message}`);
@@ -92,6 +106,7 @@ async function submit(path, values, preserveDraft=false) {
         try {
           await savedRequest(storageKey, error.pending.path, error.pending.values);
           if (!preserveDraft) draft.clear(error.pending.values.answer_text ?? error.pending.values.note);
+          if ('note' in error.pending.values) noteDraft.clear(error.pending.values.note);
           location.reload();
         }
         catch (failure) { show(failure.message); }
@@ -115,12 +130,13 @@ for (const button of document.querySelectorAll("[data-code-result]")) {
   });
 }
 document.querySelector("#submit-theory")?.addEventListener("click", () => submit(
-  `/api/tasks/${taskId}/theory-submit`, {answer_text: document.querySelector("#answer").value}
+  `/api/tasks/${taskId}/theory-submit`, {answer_text: document.querySelector("#answer").value,
+    note:document.querySelector('#note')?.value || ''}
 ));
 document.querySelector('#submit-unable')?.addEventListener('click', () => {
   const level = document.querySelector('#mastery-level')?.value;
   if (!level) { show('请先选择当前掌握程度。'); return; }
-  submit(`/api/tasks/${taskId}/unable-submit`, {mastery_level:level}, true);
+  submit(`/api/tasks/${taskId}/unable-submit`, {mastery_level:level, note:document.querySelector('#note')?.value || ''}, true);
 });
 
 actionMastery();
@@ -228,36 +244,6 @@ action("#enter-review", async () => {
   await savedRequest(reviewRequestKey, `/api/questions/${card.dataset.questionId}/review`, values);
   show(values.review_choice === 'keep_existing' ? '已保留原复习版本。' : '已加入本次题目版本的复习。');
 });
-action("#run-evaluation", async button => {
-  show("正在评价，回答已保存在本地……");
-  await showEvaluation(await request(`/api/model-jobs/${button.dataset.jobId}/run`, {}));
-});
-action("#reevaluate", async button => {
-  const keyName = `learning-reevaluate-${button.dataset.attemptId}`;
-  let key = learningStore.get(keyName);
-  if (!key) {
-    key = crypto.randomUUID();
-    learningStore.set(keyName, key);
-  }
-  const job = await request(`/api/attempts/${button.dataset.attemptId}/reevaluate`, {}, key);
-  learningStore.remove(keyName);
-  // Keep the new job reachable even when the network call fails.
-  let retry = document.querySelector("#run-evaluation");
-  if (!retry) {
-    retry = document.createElement("button");
-    retry.id = "run-evaluation";
-    retry.textContent = "按本次设置重试";
-    button.after(retry);
-    action("#run-evaluation", async current => {
-      await showEvaluation(await request(`/api/model-jobs/${current.dataset.jobId}/run`, {}));
-    });
-  }
-  retry.dataset.jobId = job.job_id; retry.hidden = false;
-  retry.disabled = true;
-  show("正在用当前设置重新评价，原回答与历史评价已保留……");
-  try { await showEvaluation(await request(`/api/model-jobs/${job.job_id}/run`, {})); }
-  finally { retry.disabled = false; }
-});
 function evaluationText(value) {
   const labels = {aligned:'通过',needs_review:'需要复习',unable_to_assess:'依据不足'};
   let feedback = '';
@@ -285,10 +271,6 @@ action("#correct-evaluation", async button => {
   await refreshEvaluationState();
 });
 
-async function showEvaluation(data) {
-  show(evaluationText(data));
-  await refreshEvaluationState();
-}
 async function refreshEvaluationState() {
   try {
     const html = new DOMParser().parseFromString(await requestText(location.pathname), 'text/html');

@@ -22,6 +22,8 @@ from app.adapters.agnes import (
     AgnesSettings,
 )
 from app.config import agnes_base_url, agnes_default_model
+from app.core.llm_config import AGNES_API_KEY, secret_value
+from app.core.model_json import parse_model_json
 from app.services.alignment_experiment import (
     VALIDATOR_VERSION,
     AlignmentExperimentError,
@@ -30,8 +32,6 @@ from app.services.alignment_experiment import (
     score,
     validate_model_result,
 )
-from app.services.llm_config import AGNES_API_KEY, secret_value
-from app.services.model_json import parse_model_json
 from scripts.alignment_experiment_cases import build_cases, repeat_case_ids
 
 MAX_CALLS = 40

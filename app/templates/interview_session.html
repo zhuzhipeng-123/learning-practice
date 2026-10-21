@@ -3,16 +3,17 @@
 {% block content %}
 <section class="interview-room" data-session-id="{{ session.id }}" data-question-id="{{ session.question_id }}" data-question-version="{{ session.question_version_id }}" data-session-status="{{ session.status }}">
 <div class="section-heading"><p class="eyebrow">秋招 · 连续面试</p><span id="interview-state" class="tag">会话状态：{{ '进行中' if session.status == 'active' else '已结束' }}</span></div>
-<p class="muted">从这一问开始，沿着你的回答继续聊。</p>
+{% if 'knowledge_interview' not in enabled_plugins %}<p class="notice">知识面试未启用；已保存对话与参考仍可查看。<a href="/settings">查看模块设置</a></p>{% endif %}<p class="muted">从这一问开始，沿着你的回答继续聊。</p>
 <h2>主问题</h2><div data-main-question class="prose question-content" style="white-space:pre-wrap">{{ session.prompt }}</div>
-<p class="muted">已保存 <span id="interview-turn-count">{{ turns|length }}</span> 条对话。可以直接回答、补充想法，也可以说哪里没懂、希望换个相关考点。</p>
+{% include 'source_context.html' %}
+<p class="muted">已保存 <span id="interview-turn-count">{{ turns|length }}</span> 条对话。{% if 'knowledge_interview' in enabled_plugins %}可以直接回答、补充想法，也可以说哪里没懂、希望换个相关考点。{% else %}主动查看后会记录答案暴露。{% endif %}</p>
 <div class="interview-transcript" aria-label="面试对话">
 <div id="saved-dialogue"></div>
-<p id="interview-dialogue-status" role="status">{{ '正在恢复对话…' if session.status == 'active' else '点击下方按钮，回看这场面试。' }}</p>
-{% if session.status == 'active' %}<button id="refresh-conversation" type="button">刷新对话并核对草稿</button>
+<p id="interview-dialogue-status" role="status">{{ '正在恢复对话…' if 'knowledge_interview' in enabled_plugins and session.status == 'active' else '点击下方按钮，回看这场面试。' }}</p>
+{% if 'knowledge_interview' in enabled_plugins and session.status == 'active' %}<button id="refresh-conversation" type="button">刷新对话并核对草稿</button>
 {% else %}<button data-interview-action="dialogue">查看已保存对话（会记录答案暴露）</button>{% endif %}
 </div>
-{% if session.status == 'active' %}
+{% if 'knowledge_interview' in enabled_plugins and session.status == 'active' %}
 <section id="active-interview" class="interview-composer panel">
 <label for="interview-answer">我的回答 / 想继续聊的内容</label>
 <textarea id="interview-answer" rows="5" maxlength="30000" placeholder="写下你的思路；也可以说「这问的条件我没理解」「这个不会，换个相关考点吧」。"></textarea>
@@ -25,13 +26,13 @@
 <p class="muted">对话中的问题可以单独查看参考或整理成复习题。参考和总结默认收起，主动查看才记录答案暴露。</p>
 <button data-reference-turn="">查看主问题参考答案</button>
 <section id="interview-reference-panel" class="panel" hidden><h3>参考答案</h3><p id="interview-reference-status" role="status"></p><div id="interview-reference-content" class="prose"></div><button id="hide-interview-reference">收起答案</button></section>
-{% if session.question_type == 'theory' %}<button id="review-main-question">主问题不会，加入复习</button><p id="main-review-output" role="status"></p>{% endif %}
+{% if 'knowledge_interview' in enabled_plugins %}{% if session.question_type == 'theory' %}<button id="review-main-question">主问题不会，加入复习</button><p id="main-review-output" role="status"></p>{% endif %}
 {% if session.question_type == 'code' %}<section class="panel"><h3>这道代码题，我会做吗？</h3><p class="muted">保存回答后由你自评。不会做会加入复习；这次面试自评不增加独立复习次数。</p><button data-interview-code="can_solve" {{ 'disabled' if code_assessment }}>会做</button><button data-interview-code="cannot_solve" {{ 'disabled' if code_assessment }}>不会做</button><p id="interview-code-output" role="status">{% if code_assessment %}{{ '已记录会做；这次面试不增加独立复习次数。' if code_assessment.code_self_result == 'can_solve' else '已记录不会做，并加入复习库。' }}{% endif %}</p></section>{% endif %}
 
 <button data-interview-action="feedback">生成面试总结</button><div id="interview-feedback-output" class="prose" role="status"></div>
-<p class="muted">一个主问题只算一项任务；追问不增加题量。聊天和模型总结不自动增加有效复习次数。</p>
+{% endif %}<p class="muted">一个主问题只算一项任务；追问不增加题量。聊天和模型总结不自动增加有效复习次数。</p>
 </details>
-<section id="derived-editor" class="panel" hidden>
+{% if 'knowledge_interview' in enabled_plugins %}<section id="derived-editor" class="panel" hidden>
 <h3>确认这道复习题</h3><p class="muted">题干应能独立看懂。参考要点是整理草稿，核对后再用于自动评价。点击确认前不会入库。</p>
 <label>题干<textarea id="derived-prompt" rows="4" maxlength="4000"></textarea></label>
 <label>参考要点<textarea id="derived-reference" rows="6" maxlength="20000"></textarea></label>
@@ -41,8 +42,10 @@
 <p id="derived-status" role="status"></p>
 </section>
 
-<p class="muted">发送并继续时，向所选模型发送本场对话、岗位方向，以及部分已记录的薄弱点与未练题目；参考答案不自动显示。</p>
-<p><a href="/interview">开始新的面试</a> · <a href="/questions/{{ session.question_id }}/history">这道题的全部记录</a> · <a href="/settings">修改面试提示词和模型</a></p>
+{% endif %}<p class="muted">发送并继续时，向所选模型发送本场对话、岗位方向，以及部分已记录的薄弱点与未练题目；参考答案不自动显示。</p>
+<p>{% if 'knowledge_interview' in enabled_plugins %}<a href="/interview">开始新的面试</a> ·{% endif %} <a href="/questions/{{ session.question_id }}/history">这道题的全部记录</a> · <a href="/settings">修改面试提示词和模型</a></p>
 </section>
-<script src="{{ asset_url('interview.js') }}"></script>
+<script src="{{ asset_url('interview_evidence.js') }}"></script>
+{% if 'knowledge_interview' in enabled_plugins %}<script src="{{ asset_url('plugins/knowledge_interview/interview.js') }}"></script>
+{% else %}<script src="{{ asset_url('interview_saved.js') }}"></script>{% endif %}
 {% endblock %}

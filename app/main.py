@@ -1,6 +1,6 @@
-import logging
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
+from types import SimpleNamespace
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -8,31 +8,45 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.config import DOTENV_PATH, PROJECT_ROOT, learning_data_directory
+from app.core.idempotency import IdempotencyConflictError
+from app.core.job_recovery import recover_startup_jobs
+from app.core.llm_config import normalize_model_settings
+from app.core.model_budget import ModelInputError
+from app.core.model_execution import run_module_job
+from app.core.plugin_assembly import install_plugins, start_plugins
+from app.core.plugin_runtime import (
+    PluginUnavailable,
+    application_registry,
+    bind_runtime,
+    release_runtime,
+)
+from app.learning.api import LearningAPI
+from app.learning.interview import InterviewError
+from app.learning.practice import PracticeError
+from app.learning.reflections import ReflectionError
+from app.learning.review import ReviewError
 from app.routes.api import router as api_router
 from app.routes.error_pages import configure_error_pages, error_response
 from app.routes.extended_api import router as extended_api_router
-from app.routes.free_api import router as free_api_router
 from app.routes.model_api import router as model_router
+from app.routes.modules import router as module_router
 from app.routes.pages import configure_pages
 from app.security import LocalRequestGuard
-from app.services.bootstrap import register_initial_sources
-from app.services.free_batches import interrupt_batches
-from app.services.interview import InterviewError
-from app.services.llm_config import normalize_model_settings
-from app.services.model_budget import ModelInputError
-from app.services.practice import PracticeError
-from app.services.reflections import ReflectionError
-from app.services.review import ReviewError
 from app.services.runtime_state import RuntimeVersionGuard
-from app.services.source_refresh import recover_interrupted_alignment_runs
-from app.services.tasks import IdempotencyConflictError
 from app.storage.database import connect_database, initialize_database
+
+PLUGIN_ROOT = PROJECT_ROOT / "app" / "plugins"
 
 TEMPLATES = Jinja2Templates(directory=PROJECT_ROOT / "app" / "templates")
 
 
 def asset_url(name):
-    version = (PROJECT_ROOT / 'app' / 'static' / name).stat().st_mtime_ns
+    if name.startswith('plugins/'):
+        _, plugin_id, relative = name.split('/', 2)
+        path = PLUGIN_ROOT / plugin_id / 'static' / relative
+    else:
+        path = PROJECT_ROOT / 'app' / 'static' / name
+    version = path.stat().st_mtime_ns
     return f'/static/{name}?v={version}'
 
 
@@ -41,30 +55,54 @@ TEMPLATES.env.globals['asset_url'] = asset_url
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialize the local database before serving requests."""
+    """A serving lifetime fixes its effective module set until normal shutdown."""
     load_dotenv(DOTENV_PATH, override=False)
     data_directory = learning_data_directory()
     data_directory.mkdir(parents=True, exist_ok=True)
-    database_path = data_directory / "learning.db"
+    database_path = data_directory / 'learning.db'
+    original_routes = list(app.router.routes)
+    original_lifespan = app.router.lifespan_context
+    original_loader = TEMPLATES.env.loader
+    original_handlers = dict(app.exception_handlers)
     connection = connect_database(database_path)
-    initialize_database(connection)
-    normalize_model_settings(connection)
-    app.state.source_bootstrap_warning = None
+    bound = False
     try:
-        register_initial_sources(connection)
-    except (OSError, UnicodeError, ValueError, KeyError, TypeError) as error:
-        logging.getLogger(__name__).warning('Initial source configuration could not be loaded: %s', error)
-        app.state.source_bootstrap_warning = ('本地题源配置未能读取。请修正配置文件后在题库页重新读取；'
-                                              '已有题目和学习记录仍可使用，也可以在本页登记来源。')
-    interrupt_batches(connection)
-    # Local single-process deployment: a prior process cannot still own these runs.
-    recover_interrupted_alignment_runs(connection)
-    connection.execute("UPDATE sync_run SET status='interrupted',finished_at=datetime('now'),"
-                       "error='服务重启中断了读取' WHERE status='running'")
-    connection.commit()
-    connection.close()
-    app.state.database_path = database_path
-    yield
+        initialize_database(connection)
+        normalize_model_settings(connection)
+        app.state.database_path = database_path
+        app.state.source_bootstrap_warning = None
+        registry = application_registry(connection, PLUGIN_ROOT, {
+            'learning.public': LearningAPI(), 'core.templates': TEMPLATES, 'core.model': run_module_job,
+        })
+        bind_runtime(connection, registry)
+        bound = True
+        install_plugins(app, registry, TEMPLATES)
+        if 'today' not in registry.effective:
+            from app.core.pages import configure_module_home
+            app.include_router(configure_module_home(TEMPLATES))
+        recover_startup_jobs(connection)
+        start_plugins(registry, SimpleNamespace(connection=connection, app=app))
+        connection.close()
+        # The lifespan scope built middleware before plugin handlers were installed.
+        # HTTP requests must compile the complete, fixed serving-lifetime mapping.
+        app.middleware_stack = None
+        yield
+    finally:
+        if bound:
+            # A whole serving lifetime has ended; this is not a live module switch.
+            with closing(connect_database(database_path)) as cleanup:
+                release_runtime(cleanup)
+        connection.close()
+        app.router.routes[:] = original_routes
+        app.router.lifespan_context = original_lifespan
+        app.exception_handlers.clear()
+        app.exception_handlers.update(original_handlers)
+        app.middleware_stack = None
+        app.state.plugins = None
+        app.state.plugin_navigation = ()
+        TEMPLATES.env.loader = original_loader
+        TEMPLATES.env.cache.clear()
+        app.openapi_schema = None
 
 
 app = FastAPI(title="Learning Practice", lifespan=lifespan)
@@ -91,7 +129,7 @@ async def domain_error(request, error):
     return error_response(request, 409, str(error))
 
 
-for error_type in (PracticeError, ReviewError, IdempotencyConflictError, InterviewError, ReflectionError):
+for error_type in (PracticeError, ReviewError, IdempotencyConflictError, InterviewError, ReflectionError, PluginUnavailable):
     app.add_exception_handler(error_type, domain_error)
 app.add_middleware(LocalRequestGuard)
 app.add_middleware(RuntimeVersionGuard, source_root=PROJECT_ROOT / 'app')
@@ -100,7 +138,7 @@ app.mount("/static", StaticFiles(directory=PROJECT_ROOT / "app" / "static"), nam
 app.include_router(api_router)
 app.include_router(model_router)
 app.include_router(extended_api_router)
-app.include_router(free_api_router)
+app.include_router(module_router)
 app.include_router(configure_pages(TEMPLATES))
 
 

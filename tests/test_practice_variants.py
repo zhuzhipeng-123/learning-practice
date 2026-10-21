@@ -4,14 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core.model_jobs import ModelJobError
 from app.domain import Submission
-from app.services.dashboard import day_details, heatmap
-from app.services.free_practice import add_free_practice, find_new_originals
-from app.services.learning_clock import local_today
-from app.services.model_jobs import ModelJobError
-from app.services.practice import expose_answer, start_attempt, submit_code, submit_theory
-from app.services.practice_generation import generate_variants
-from app.services.tasks import create_daily_plan
+from app.learning.dashboard import day_details, heatmap
+from app.learning.learning_clock import local_today
+from app.learning.practice import expose_answer, start_attempt, submit_code, submit_theory
+from app.plugins.free_practice.free_practice import add_free_practice, find_new_originals
+from app.plugins.free_practice.practice_generation import generate_variants
+from app.plugins.today.tasks import create_daily_plan
 from tests.test_student_workflow import pool
 
 

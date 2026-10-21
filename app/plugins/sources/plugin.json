@@ -1,0 +1,13 @@
+{
+  "id": "sources",
+  "version": "0.1.0",
+  "contract_version": 1,
+  "entrypoint": "app.plugins.sources.plugin:build_plugin",
+  "provides": ["sources.public"],
+  "requires": ["learning.public", "core.templates", "core.model"],
+  "optional": [],
+  "owns_tables": ["source", "source_binding", "source_dependency", "source_provenance", "source_snapshot", "source_sync_state", "source_tree_member", "alignment_request", "alignment_request_run", "alignment_run", "parser_candidate", "candidate_resolution", "sync_run", "source_display"],
+  "asset_prefixes": [],
+  "model_purposes": ["source_parsing"],
+  "navigation": [{"path": "/sources", "label": "题库与来源", "order": 50}]
+}

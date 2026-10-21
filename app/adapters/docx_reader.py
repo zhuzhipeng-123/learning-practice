@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.adapters.lark_cli import LarkCliClient
-from app.services.sync import SyncIntegrityError
+from app.learning.sync import SyncIntegrityError
 
 
 @dataclass(frozen=True)

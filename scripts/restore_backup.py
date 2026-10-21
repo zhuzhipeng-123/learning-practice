@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from app.config import learning_data_directory
-from app.services.exports import ExportError, verify_export
+from app.core.exports import ExportError, verify_export
 
 
 def restore_backup(archive_path: Path, destination: Path) -> dict[str, int]:

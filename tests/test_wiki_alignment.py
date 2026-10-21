@@ -5,10 +5,11 @@ from types import SimpleNamespace
 import pytest
 
 from app.adapters.wiki_reader import read_wiki_tree
-from app.services.source_state import observe_missing_questions
-from app.services.sync import SyncIntegrityError, publish_snapshot
-from app.services.wiki_alignment import _aggregate, align_source_tree
-from app.services.wiki_sources import reconcile_tree, source_prefix
+from app.learning.source_catalog import source_prefix
+from app.learning.sync import SyncIntegrityError, publish_snapshot
+from app.plugins.sources.source_state import observe_missing_questions
+from app.plugins.sources.wiki_alignment import _aggregate, align_source_tree
+from app.plugins.sources.wiki_sources import reconcile_tree
 from tests.helpers import add_source
 from tests.test_docx_parser import heading, text_block
 from tests.test_docx_reader import FakeClient
@@ -157,7 +158,7 @@ def test_aggregate_failure_preserves_saved_document_and_reports_stage(database, 
         {'items': raw, 'has_more': False},
         {'document': {'revision_id': 1}},
     ])
-    monkeypatch.setattr('app.services.source_sync.inventory_changes', lambda before, after: {'excluded': 1})
+    monkeypatch.setattr('app.plugins.sources.source_sync.inventory_changes', lambda before, after: {'excluded': 1})
 
     summary = align_source_tree(database, 'source-code', _no_analysis, client)
 
@@ -171,7 +172,7 @@ def test_aggregate_failure_preserves_saved_document_and_reports_stage(database, 
 
 
 def test_busy_progress_save_does_not_fail_completed_documents(database, monkeypatch):
-    from app.services import wiki_alignment
+    from app.plugins.sources import wiki_alignment
 
     add_source(database)
     database.execute("UPDATE source SET question_type='theory' WHERE id='source-code'")
@@ -186,12 +187,12 @@ def test_busy_progress_save_does_not_fail_completed_documents(database, monkeypa
     original_save = wiki_alignment._save
     interrupted = False
 
-    def busy_once(connection, run_id, summary, status='running'):
+    def busy_once(connection, run_id, summary, status='running', *, owner_token):
         nonlocal interrupted
         if summary['phase'] == 'documents' and not interrupted:
             interrupted = True
             raise sqlite3.OperationalError('database is locked')
-        return original_save(connection, run_id, summary, status)
+        return original_save(connection, run_id, summary, status, owner_token=owner_token)
 
     monkeypatch.setattr(wiki_alignment, '_save', busy_once)
     summary = align_source_tree(database, 'source-code', _no_analysis, client)
@@ -203,7 +204,7 @@ def test_busy_progress_save_does_not_fail_completed_documents(database, monkeypa
 
 
 def test_document_connection_failure_stays_in_document_result(monkeypatch):
-    from app.services import wiki_alignment
+    from app.plugins.sources import wiki_alignment
 
     def locked(_location):
         raise sqlite3.OperationalError('database is locked')
@@ -223,13 +224,13 @@ def test_mixed_documents_and_partial_tree_keep_safe_results_separate(database, m
     database.commit()
     root_node = {**node('root'), 'obj_token': 'document-source-code', 'path': 'root'}
     tree = {'complete': False, 'nodes': [root_node], 'errors': [{'path': 'root > denied', 'error': 'denied'}]}
-    monkeypatch.setattr('app.services.wiki_alignment.read_wiki_tree', lambda *args: tree)
-    monkeypatch.setattr('app.services.wiki_alignment.reconcile_tree', lambda *args: (
+    monkeypatch.setattr('app.plugins.sources.wiki_alignment.read_wiki_tree', lambda *args: tree)
+    monkeypatch.setattr('app.plugins.sources.wiki_alignment.reconcile_tree', lambda *args: (
         {'source-code': 'root', 'source-child': 'root > child'},
         {'added': [], 'moved': [], 'missing': [], 'restored': [], 'unsupported': []},
     ))
 
-    def align_document(location, item, analyze, remote, model_unavailable):
+    def align_document(location, item, analyze, remote, model_unavailable, *, owner_token=None):
         if item['source_id'] == 'source-child':
             item.update(status='failed', error='synthetic document failure')
             return
@@ -240,7 +241,7 @@ def test_mixed_documents_and_partial_tree_keep_safe_results_separate(database, m
                          'suggestions': [], 'errors': ['synthetic model failure']},
         })
 
-    monkeypatch.setattr('app.services.wiki_alignment._align_document', align_document)
+    monkeypatch.setattr('app.plugins.sources.wiki_alignment._align_document', align_document)
     summary = align_source_tree(database, 'source-code', _no_analysis, SimpleNamespace())
 
     assert summary['tree_errors'] == tree['errors']

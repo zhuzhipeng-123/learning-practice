@@ -25,11 +25,16 @@ def resource_status(root: Path) -> dict[str, bool]:
         "schema": (root / "app/storage/schema.sql").is_file(),
         "base_template": (root / "app/templates/base.html").is_file(),
     }
-    for template in (root / "app/templates").rglob("*.html"):
+    templates = [*(root / 'app/templates').rglob('*.html'),
+                 *(root / 'app/plugins').glob('*/templates/**/*.html')]
+    for template in templates:
         for name in ASSET_REFERENCE.findall(template.read_text(encoding="utf-8")):
             relative = Path(name)
+            parts = relative.parts
+            asset = (root / 'app/plugins' / parts[1] / 'static' / Path(*parts[2:])
+                     if len(parts) >= 3 and parts[0] == 'plugins' else root / 'app/static' / relative)
             resources[f"static:{name}"] = (not relative.is_absolute() and ".." not in relative.parts
-                                            and (root / "app/static" / relative).is_file())
+                                            and asset.is_file())
     return resources
 
 
@@ -50,7 +55,13 @@ def verify() -> dict[str, object]:
                 "/free-practice",
                 "/review",
                 "/interview",
+                "/reflections",
                 "/history",
+                "/wiki",
+                "/career",
+                "/career/materials",
+                "/career/interviews",
+                "/career/knowledge-links",
                 "/settings",
                 "/docs",
             )

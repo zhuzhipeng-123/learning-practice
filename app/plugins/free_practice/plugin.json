@@ -1,0 +1,9 @@
+{
+  "id": "free_practice", "version": "0.1.0", "contract_version": 1,
+  "entrypoint": "app.plugins.free_practice.plugin:build_plugin",
+  "provides": ["free_practice.public"],
+  "requires": ["learning.public", "core.templates", "core.model"], "optional": ["assessment.public"],
+  "owns_tables": ["free_practice_batch"], "asset_prefixes": [],
+  "model_purposes": ["practice_generation", "practice_selection"],
+  "navigation": [{"path": "/free-practice", "label": "自由练习", "order": 20}]
+}

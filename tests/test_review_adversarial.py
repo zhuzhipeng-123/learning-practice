@@ -7,23 +7,24 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.model_jobs import ModelJobError
 from app.domain import Submission
-from app.main import app
-from app.services.evaluations import EvaluationValidationError, validate_evaluation
-from app.services.interview import (
+from app.learning.evaluations import EvaluationValidationError, validate_evaluation
+from app.learning.interview import (
     InterviewError,
     add_turn,
     create_derived_theory_question,
     start_session,
 )
-from app.services.interview_assessment import assess_code
-from app.services.interview_review import preview_review, review_main_question
-from app.services.model_jobs import ModelJobError, run_evaluation_job
-from app.services.practice import add_theory_to_review, start_attempt, submit_theory
-from app.services.reference_corrections import save_correction
-from app.services.review_tasks import start_review_task
-from app.services.task_management import cancel_unstarted_task
-from app.services.tasks import create_daily_plan
+from app.learning.interview_assessment import assess_code
+from app.learning.practice import add_theory_to_review, start_attempt, submit_theory
+from app.learning.reference_corrections import save_correction
+from app.learning.review_tasks import start_review_task
+from app.learning.task_management import cancel_unstarted_task
+from app.main import app
+from app.plugins.assessment.evaluation_jobs import run_evaluation_job
+from app.plugins.knowledge_interview.interview_review import preview_review, review_main_question
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database, initialize_database
 from tests.helpers import remove_migrations_after
 from tests.test_practice_review import make_plan, seed_question
@@ -130,8 +131,9 @@ def test_interview_code_chat_requires_explicit_self_assessment(database):
 
 
 def test_empty_answer_repair_duplicate_key_and_cross_tab_submit(monkeypatch):
-    monkeypatch.setattr('app.services.current_practice.local_today', lambda: date(2026, 9, 11))
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         connection = connect_database(app.state.database_path)
         seed_question(connection, 'theory')
@@ -158,7 +160,7 @@ def test_empty_answer_repair_duplicate_key_and_cross_tab_submit(monkeypatch):
 def test_old_plan_and_forged_plan_stop_before_model_request(monkeypatch):
     def forbidden(*a, **k):
         raise AssertionError('invalid plan must be rejected before using the model')
-    monkeypatch.setattr('app.routes.api.select_by_description', forbidden)
+    monkeypatch.setattr('app.plugins.free_practice.api.select_by_description', forbidden)
     with TestClient(app) as client:
         connection = connect_database(app.state.database_path)
         plan = create_daily_plan(connection, date(2000, 1, 1), 0, 0, {}, 'old')
@@ -244,7 +246,7 @@ def test_incomplete_update_cannot_reuse_old_complete_binding(database, monkeypat
 
 
 def test_history_can_reach_record_101_without_exposing_answers(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         connection = connect_database(app.state.database_path)
         question = seed_question(connection, 'theory')

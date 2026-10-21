@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.adapters.lark_cli import LarkCliError
-from app.services.source_sync import sync_registered_source
+from app.plugins.sources.source_sync import sync_registered_source
 
 
 class SheetSource:

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.bootstrap import load_initial_sources as real_load_initial_sources
+from app.plugins.sources.bootstrap import load_initial_sources as real_load_initial_sources
 from app.storage.database import connect_database, initialize_database
 
 
@@ -25,7 +25,7 @@ def test_malformed_optional_source_config_keeps_existing_database_available(tmp_
     config = tmp_path / 'bad-sources.json'
     config.write_text(configuration, encoding='utf-8')
     monkeypatch.setenv('LEARNING_SOURCE_CONFIG', str(config))
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', real_load_initial_sources)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', real_load_initial_sources)
 
     with TestClient(app) as client:
         today = client.get('/')
@@ -69,7 +69,7 @@ def test_invalid_source_config_is_rejected_before_any_source_is_inserted(tmp_pat
     rows = [['valid', 'ValidDoc', 'https://team.feishu.cn/docx/ValidDoc', 'code'], invalid_row]
     config.write_text(json.dumps({'sources': rows}), encoding='utf-8')
     monkeypatch.setenv('LEARNING_SOURCE_CONFIG', str(config))
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', real_load_initial_sources)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', real_load_initial_sources)
 
     with TestClient(app) as client:
         assert client.get('/sources').status_code == 200
@@ -99,7 +99,7 @@ def test_initial_source_id_cannot_silently_refer_to_a_different_saved_document(t
         ['known', 'ChangedDoc', 'https://team.feishu.cn/docx/ChangedDoc', 'code'],
     ]}), encoding='utf-8')
     monkeypatch.setenv('LEARNING_SOURCE_CONFIG', str(config))
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', real_load_initial_sources)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', real_load_initial_sources)
 
     with TestClient(app) as client:
         assert '本地题源配置未能读取' in client.get('/sources').text
@@ -128,7 +128,7 @@ def test_initial_source_document_cannot_silently_use_a_different_saved_id(tmp_pa
         ['changed', 'OriginalDoc', 'https://team.feishu.cn/docx/OriginalDoc', 'code'],
     ]}), encoding='utf-8')
     monkeypatch.setenv('LEARNING_SOURCE_CONFIG', str(config))
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', real_load_initial_sources)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', real_load_initial_sources)
 
     with TestClient(app) as client:
         assert '本地题源配置未能读取' in client.get('/sources').text
@@ -162,7 +162,7 @@ def test_initial_source_cannot_silently_change_saved_type_or_identity(
         ['known', 'OriginalDoc', 'https://team.feishu.cn/docx/OriginalDoc', 'theory'],
     ]}), encoding='utf-8')
     monkeypatch.setenv('LEARNING_SOURCE_CONFIG', str(config))
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', real_load_initial_sources)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', real_load_initial_sources)
 
     with TestClient(app) as client:
         assert '本地题源配置未能读取' in client.get('/sources').text

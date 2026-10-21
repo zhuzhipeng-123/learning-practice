@@ -3,17 +3,17 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.learning.learning_clock import local_today
+from app.learning.materials import apply_materials, collect_materials
+from app.learning.practice import start_attempt
+from app.learning.sync import publish_snapshot
 from app.parsers.docx import parse_docx_blocks
-from app.services.learning_clock import local_today
-from app.services.local_reparse import (
+from app.plugins.sources.local_reparse import (
     _archived_materials,
     preview_theory_reparse,
     reparse_theory_snapshots,
 )
-from app.services.materials import apply_materials, collect_materials
-from app.services.practice import start_attempt
-from app.services.sync import publish_snapshot
-from app.services.tasks import create_daily_plan
+from app.plugins.today.tasks import create_daily_plan
 from tests.helpers import add_source
 from tests.test_docx_parser import heading
 from tests.test_structured_materials import TableMedia, native_table_blocks

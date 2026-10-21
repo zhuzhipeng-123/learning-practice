@@ -5,10 +5,10 @@ import httpx
 import pytest
 
 from app.adapters.agnes import AgnesClient, AgnesSettings
-from app.services.interview_setup import prepare_direction
-from app.services.model_jobs import ModelJobError
-from app.services.model_json import ModelJSONError, parse_model_json
-from app.services.question_quality import validate_quality
+from app.core.model_jobs import ModelJobError
+from app.core.model_json import ModelJSONError, parse_model_json
+from app.plugins.assessment.question_quality import validate_quality
+from app.plugins.knowledge_interview.interview_setup import prepare_direction
 from tests.helpers import remove_migrations_after
 from tests.quality_fixtures import quality_result
 
@@ -62,7 +62,7 @@ def test_optimistic_flags_with_written_objections_never_publish(database, monkey
         value = quality_result(json.loads(messages[1]['content'])['items'])
         value['items'][0]['issues'] = ['核心概念错误']
         return reply(value)
-    monkeypatch.setattr('app.services.question_quality.client_for_config', lambda _:SimpleNamespace(complete=review))
+    monkeypatch.setattr('app.plugins.assessment.question_quality.client_for_config', lambda _:SimpleNamespace(complete=review))
     fake = SimpleNamespace(complete=lambda *a, **k:reply({'question':'工具调用为什么需要幂等？','reference_text':'内容仍有严重错误，不能发布。'}))
     with pytest.raises(ModelJobError, match='核对未通过'):
         prepare_direction(database, 'opening', '工具调用恢复', '', [], 'contradiction', fake)
@@ -71,9 +71,9 @@ def test_optimistic_flags_with_written_objections_never_publish(database, monkey
 
 @pytest.mark.parametrize('recover', [False, True])
 def test_semantic_failure_has_one_revision_and_no_partial_publication(database, monkeypatch, recover):
-    from app.services.learning_clock import local_today
-    from app.services.practice_generation import generate_variants
-    from app.services.tasks import create_daily_plan
+    from app.learning.learning_clock import local_today
+    from app.plugins.free_practice.practice_generation import generate_variants
+    from app.plugins.today.tasks import create_daily_plan
     from tests.test_student_workflow import pool
     pool(database, 2, 'theory')
     plan = create_daily_plan(database, local_today(), 0, 0, {}, 'qa-plan')
@@ -88,7 +88,7 @@ def test_semantic_failure_has_one_revision_and_no_partial_publication(database, 
         context = json.loads(messages[1]['content'])
         reviews.append(context)
         return reply(quality_result(context['items'], all('正确答案' in i['reference_text'] for i in context['items'])))
-    monkeypatch.setattr('app.services.question_quality.client_for_config', lambda _:SimpleNamespace(complete=review))
+    monkeypatch.setattr('app.plugins.assessment.question_quality.client_for_config', lambda _:SimpleNamespace(complete=review))
     action = lambda: generate_variants(database, plan['plan_id'], '检索训练', 2, 'theory', False, 'semantic', client=SimpleNamespace(complete=generate))
     if recover:
         result = action()
@@ -111,7 +111,7 @@ def test_semantic_failure_has_one_revision_and_no_partial_publication(database, 
 def test_checker_outage_prevents_question_publication(database, monkeypatch):
     def unavailable(*args, **kwargs):
         raise RuntimeError('fixture model-service outage')
-    monkeypatch.setattr('app.services.question_quality.client_for_config', lambda _:SimpleNamespace(complete=unavailable))
+    monkeypatch.setattr('app.plugins.assessment.question_quality.client_for_config', lambda _:SimpleNamespace(complete=unavailable))
     fake = SimpleNamespace(complete=lambda *a, **k:reply({'question':'工具调用为什么需要幂等？','reference_text':'相同操作重试时应只产生一次业务效果。'}))
     with pytest.raises(ModelJobError):
         prepare_direction(database, 'opening', '工具调用恢复', '', [], 'checker-outage', fake)
@@ -122,9 +122,9 @@ def test_checker_outage_prevents_question_publication(database, monkeypatch):
 def test_opening_and_followup_answers_are_stored_hidden_and_explicitly_read(database):
     from datetime import UTC, datetime
 
-    from app.services.interview import add_turn
-    from app.services.interview_answers import view_reference
-    from app.services.module_jobs import run_module_job
+    from app.core.model_execution import run_module_job
+    from app.learning.interview import add_turn
+    from app.learning.interview_references import view_reference
     opening = {'question':'工具调用为什么需要幂等？','reference_text':'主问题答案：相同操作重试时应只产生一次业务效果。'}
     session = prepare_direction(database, 'opening', '工具调用恢复', '', [], 'paired', SimpleNamespace(complete=lambda *a, **k:reply(opening)))['session_id']
     add_turn(database, session, 'user', '可使用稳定请求标识。', datetime.now(UTC))
@@ -140,8 +140,8 @@ def test_opening_and_followup_answers_are_stored_hidden_and_explicitly_read(data
 
 
 def test_legacy_completion_preserves_question_and_is_idempotent(database):
-    from app.services.interview_answers import generate_reference, view_reference
-    from app.services.interview_setup import prepare_interview
+    from app.plugins.knowledge_interview.interview_answers import generate_reference, view_reference
+    from app.plugins.knowledge_interview.interview_setup import prepare_interview
     session = prepare_interview(database, None, '工具调用为什么需要幂等？', '', 'legacy')['session_id']
     before = [tuple(r) for r in database.execute('SELECT * FROM question_version')]
     assert view_reference(database, session)['available'] is False
@@ -162,9 +162,9 @@ def test_reference_endpoint_does_not_leak_on_page_or_accept_foreign_turn(monkeyp
 
     from fastapi.testclient import TestClient
 
+    from app.learning.interview import add_turn
     from app.main import app
-    from app.services.interview import add_turn
-    from app.services.interview_setup import prepare_interview
+    from app.plugins.knowledge_interview.interview_setup import prepare_interview
     from app.storage.database import connect_database
     headers = {'X-Requested-With':'learning-practice'}
     with TestClient(app) as client:
@@ -183,18 +183,18 @@ def test_reference_endpoint_does_not_leak_on_page_or_accept_foreign_turn(monkeyp
 
 
 def test_restart_releases_orphan_quality_job(database):
-    from app.services.free_batches import interrupt_batches
-    database.execute("INSERT INTO model_job VALUES ('orphan','quality:orphan','question_quality','running',0,NULL,NULL,NULL,'2026-09-12','2026-09-12')")
+    from app.core.job_recovery import interrupt_model_jobs
+    database.execute("INSERT INTO model_job(id,business_key,purpose,status,retry_count,error,next_retry_at,result_id,created_at,updated_at) VALUES ('orphan','quality:orphan','question_quality','running',0,NULL,NULL,NULL,'2026-09-12','2026-09-12')")
     database.commit()
-    interrupt_batches(database)
+    interrupt_model_jobs(database)
     assert database.execute("SELECT status FROM model_job WHERE id='orphan'").fetchone()[0] == 'failed'
 
 
 def test_corrections_are_version_bound_and_preserved_in_backup(database, tmp_path):
     import sqlite3
 
-    from app.services.exports import export_learning_data, verify_export
-    from app.services.reference_corrections import get_correction, save_correction
+    from app.core.exports import export_learning_data, verify_export
+    from app.learning.reference_corrections import get_correction, save_correction
     from app.storage.database import backup_database
     from tests.test_student_workflow import pool
     pool(database, 2, 'theory')
@@ -213,10 +213,10 @@ def test_corrections_are_version_bound_and_preserved_in_backup(database, tmp_pat
 
 
 def test_correction_supplied_to_generation_and_checker(database, monkeypatch):
-    from app.services.learning_clock import local_today
-    from app.services.practice_generation import generate_variants
-    from app.services.reference_corrections import save_correction
-    from app.services.tasks import create_daily_plan
+    from app.learning.learning_clock import local_today
+    from app.learning.reference_corrections import save_correction
+    from app.plugins.free_practice.practice_generation import generate_variants
+    from app.plugins.today.tasks import create_daily_plan
     from tests.test_student_workflow import pool
     pool(database, 1, 'theory')
     version = database.execute('SELECT id FROM question_version').fetchone()[0]
@@ -230,7 +230,7 @@ def test_correction_supplied_to_generation_and_checker(database, monkeypatch):
         items = json.loads(messages[1]['content'])['items']
         assert items[0]['reference_correction']['sources'] == ['https://example.test/paper']
         return reply(quality_result(items))
-    monkeypatch.setattr('app.services.question_quality.client_for_config', lambda _:SimpleNamespace(complete=review))
+    monkeypatch.setattr('app.plugins.assessment.question_quality.client_for_config', lambda _:SimpleNamespace(complete=review))
     assert generate_variants(database, plan['plan_id'], '', 1, 'theory', False, 'correction', client=SimpleNamespace(complete=generate))['added'] == 1
 
 

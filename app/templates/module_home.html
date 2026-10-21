@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block title %}可用模块 · 学习练习{% endblock %}{% block content %}
+<div class="page-heading"><div><h2>可用模块</h2><p class="muted">今日题单未启用。已有作答、复习进度和保存的题目仍然保留。</p></div></div>
+<section class="panel"><h3>继续学习</h3>{% for path,label in navigation if path != '/' %}<p><a class="secondary-action" href="{{ path }}">{{ label }} →</a></p>{% endfor %}<p class="muted">打开已有练习或单题记录链接，仍可继续查看与保存。模块配置变更在下次正常重启后生效。</p></section>
+{% endblock %}

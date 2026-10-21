@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from app.services.tasks import _load_idempotent, _save_idempotent
+from app.core.idempotency import _load_idempotent, _save_idempotent
 from app.storage.transactions import atomic
 
 

@@ -1,0 +1,7 @@
+{
+  "id": "review", "version": "0.1.0", "contract_version": 1,
+  "entrypoint": "app.plugins.review.plugin:build_plugin",
+  "provides": ["review.start"], "requires": ["learning.public", "core.templates"], "optional": [],
+  "owns_tables": [], "asset_prefixes": [], "model_purposes": [],
+  "navigation": [{"path": "/review", "label": "复习库", "order": 30}]
+}

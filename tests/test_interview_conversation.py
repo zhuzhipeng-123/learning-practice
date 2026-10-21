@@ -1,16 +1,22 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
+from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.model_execution import run_module_job
+from app.core.model_jobs import ModelJobError
 from app.domain import Submission
+from app.learning.interview import InterviewError, add_turn, end_session, start_session
+from app.learning.practice import PracticeError, start_attempt
 from app.main import app
-from app.services.interview import InterviewError, add_turn, end_session, start_session
-from app.services.model_jobs import ModelJobError
-from app.services.module_jobs import interview_context, run_module_job
+from app.plugins.knowledge_interview.context import interview_context
 from app.storage.database import connect_database
+from app.storage.transactions import transaction
 from tests.interview_fixtures import feedback_json
 from tests.test_practice_review import make_plan, seed_question
 
@@ -56,6 +62,41 @@ def test_stale_tab_answer_is_rejected_but_same_request_replays(database):
     assert database.execute('SELECT id FROM interview_turn ORDER BY rowid DESC LIMIT 1').fetchone()[0] == question
 
 
+@pytest.mark.parametrize('draft_first', [True, False])
+def test_concurrent_practice_draft_and_interview_answer_are_serialized(database, draft_first):
+    seed_question(database, 'theory')
+    task = make_plan(database, 'theory')
+    session = start_session(database, task['id'], NOW)
+    location = Path(database.execute('PRAGMA database_list').fetchone()[2])
+    competing = Event()
+
+    def save_draft(connection):
+        return start_attempt(connection, task['id'], 'daily', NOW)
+
+    def save_answer(connection):
+        return add_turn(connection, session, 'user', 'Concurrent answer', NOW, 'concurrent-answer')
+
+    first, second = (save_draft, save_answer) if draft_first else (save_answer, save_draft)
+
+    def compete():
+        with connect_database(location) as other:
+            competing.set()
+            return second(other)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with transaction(database):
+            pending = executor.submit(compete)
+            assert competing.wait(timeout=5)
+            first(database)
+        error, message = (InterviewError, '未提交') if draft_first else (PracticeError, '已经完成')
+        with pytest.raises(error, match=message):
+            pending.result(timeout=5)
+    assert database.execute('SELECT COUNT(*) FROM attempt').fetchone()[0] == int(draft_first)
+    assert database.execute('SELECT COUNT(*) FROM interview_turn').fetchone()[0] == int(not draft_first)
+    assert database.execute('SELECT status FROM task WHERE id=?', (task['id'],)).fetchone()[0] == (
+        'in_progress' if draft_first else 'completed')
+
+
 def test_followup_rejects_stale_revision_before_calling_model(database):
     session, answer = session_with_answer(database)
     add_turn(database, session, 'user', 'Newer supplement', NOW)
@@ -82,7 +123,7 @@ def test_long_conversation_has_bounded_context_and_preserves_latest_answer(datab
 
 
 def test_interview_learning_context_distinguishes_unseen_from_unsubmitted(database):
-    from app.services.interview_conversation import learning_context
+    from app.learning.interview_conversation import learning_context
     session, _ = session_with_answer(database)
     seed_question(database, 'code')
     question = database.execute("SELECT id FROM question WHERE question_type='code'").fetchone()[0]
@@ -94,7 +135,7 @@ def test_interview_learning_context_distinguishes_unseen_from_unsubmitted(databa
 
 
 def test_failed_continuation_keeps_config_across_new_browser_request_keys(database):
-    from app.services.llm_config import save_module_config
+    from app.core.llm_config import save_module_config
     session, answer = session_with_answer(database)
     save_module_config(database, 'interview_followup', 'old-model', 'My interview style', 2048)
     def failure(*a, **k):
@@ -142,8 +183,8 @@ def test_api_rejects_stale_draft_without_inserting_it():
 
 
 def test_weak_point_is_removed_after_adopted_assessment_is_corrected(database):
-    from app.services.interview_conversation import learning_context
-    from app.services.practice import adopt_theory_evaluation
+    from app.learning.interview_conversation import learning_context
+    from app.learning.practice import adopt_theory_evaluation
     from tests.test_repair_business import submitted_theory
     result = submitted_theory(database)
     assert learning_context(database)['weak_points'] == []
@@ -155,11 +196,11 @@ def test_weak_point_is_removed_after_adopted_assessment_is_corrected(database):
 
 @pytest.mark.parametrize('level', ['unknown', 'vague', 'partial'])
 def test_explicit_theory_unable_is_interview_evidence(database, monkeypatch, level):
-    from app.services.interview_conversation import learning_context
-    from app.services.practice import set_mastery_level, start_attempt, submit_unable
+    from app.learning.interview_conversation import learning_context
+    from app.learning.practice import set_mastery_level, start_attempt, submit_unable
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question_id = seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', submitted_at)
@@ -186,17 +227,17 @@ def test_explicit_theory_unable_is_interview_evidence(database, monkeypatch, lev
 
 
 def test_later_submitted_answer_supersedes_old_explicit_unable(database, monkeypatch):
-    from app.services.interview_conversation import learning_context
-    from app.services.practice import (
+    from app.learning.interview_conversation import learning_context
+    from app.learning.practice import (
         adopt_theory_evaluation,
         start_attempt,
         submit_theory,
         submit_unable,
     )
-    from app.services.tasks import add_tasks
+    from app.learning.task_allocation import add_tasks
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question_id = seed_question(database, 'theory')
     first = make_plan(database, 'theory')
     start_attempt(database, first['id'], 'daily', submitted_at)
@@ -212,12 +253,12 @@ def test_later_submitted_answer_supersedes_old_explicit_unable(database, monkeyp
 
 
 def test_latest_submitted_unable_is_the_only_weak_evidence(database, monkeypatch):
-    from app.services.interview_conversation import learning_context
-    from app.services.practice import start_attempt, submit_unable
-    from app.services.tasks import add_tasks
+    from app.learning.interview_conversation import learning_context
+    from app.learning.practice import start_attempt, submit_unable
+    from app.learning.task_allocation import add_tasks
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question_id = seed_question(database, 'theory')
     first = make_plan(database, 'theory')
     start_attempt(database, first['id'], 'daily', submitted_at)
@@ -233,11 +274,11 @@ def test_latest_submitted_unable_is_the_only_weak_evidence(database, monkeypatch
 
 
 def test_code_self_assessed_error_remains_interview_evidence(database, monkeypatch):
-    from app.services.interview_conversation import learning_context
-    from app.services.practice import start_attempt, submit_code
+    from app.learning.interview_conversation import learning_context
+    from app.learning.practice import start_attempt, submit_code
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question_id = seed_question(database, 'code')
     task = make_plan(database, 'code')
     start_attempt(database, task['id'], 'daily', submitted_at)
@@ -250,11 +291,11 @@ def test_code_self_assessed_error_remains_interview_evidence(database, monkeypat
 
 
 def test_direction_and_followup_snapshots_include_explicit_unable_evidence(database, monkeypatch):
-    from app.services.interview_setup import prepare_direction, prepare_interview
-    from app.services.practice import start_attempt, submit_unable
+    from app.learning.practice import start_attempt, submit_unable
+    from app.plugins.knowledge_interview.interview_setup import prepare_direction, prepare_interview
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', submitted_at)
@@ -282,7 +323,7 @@ def test_direction_and_followup_snapshots_include_explicit_unable_evidence(datab
 
 
 def test_feedback_rejects_interviewer_quotes_and_fabricated_user_quotes(database):
-    from app.services.interview_feedback import validate_feedback
+    from app.plugins.knowledge_interview.interview_feedback import validate_feedback
     session, user = session_with_answer(database)
     assistant = add_turn(database, session, 'assistant', 'Retries may duplicate side effects.', NOW)
     context = interview_context(database, session, 'interview_feedback')
@@ -320,7 +361,10 @@ def test_feedback_invalid_evidence_has_one_repair_and_no_published_summary(datab
 
 
 def test_feedback_correction_requires_earlier_user_evidence(database):
-    from app.services.interview_feedback import render_feedback, validate_feedback
+    from app.plugins.knowledge_interview.interview_feedback import (
+        render_feedback,
+        validate_feedback,
+    )
     session, first = session_with_answer(database)
     second = add_turn(database,session,'user','I can now state the required assumptions.',NOW)
     context = interview_context(database,session,'interview_feedback')

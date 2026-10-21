@@ -8,8 +8,8 @@ from app.config import (
     initial_sources_path,
     local_timezone_name,
 )
-from app.services.learning_clock import utc_bounds_for_local_days
-from app.services.tasks import create_daily_plan
+from app.learning.learning_clock import utc_bounds_for_local_days
+from app.plugins.today.tasks import create_daily_plan
 
 
 def test_runtime_settings_use_environment_overrides(monkeypatch, tmp_path):

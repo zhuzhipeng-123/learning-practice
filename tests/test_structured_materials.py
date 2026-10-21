@@ -10,20 +10,20 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.parsers.docx import parse_docx_blocks
-from app.services.exports import ExportError, export_learning_data, verify_export
-from app.services.interview import start_session
-from app.services.learning_clock import local_today
-from app.services.local_reparse import _archived_materials
-from app.services.materials import (
+from app.core.exports import ExportError, export_learning_data, verify_export
+from app.learning.interview import start_session
+from app.learning.learning_clock import local_today
+from app.learning.materials import (
     apply_materials,
     collect_materials,
     material_closure,
     normalize_material,
 )
-from app.services.sync import publish_snapshot
-from app.services.tasks import _select_questions
+from app.learning.sync import publish_snapshot
+from app.main import app
+from app.parsers.docx import parse_docx_blocks
+from app.plugins.sources.local_reparse import _archived_materials
+from app.plugins.today.tasks import _select_questions
 from app.storage.database import connect_database
 from tests.helpers import add_source
 from tests.test_docx_parser import heading, text_block
@@ -216,7 +216,7 @@ def test_local_reparse_recovers_native_table_and_checks_nested_files(database):
 
 
 def test_nested_table_attachment_inherits_reference_authorization(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         question = seed_question(database, 'theory')
@@ -254,7 +254,7 @@ def test_nested_table_attachment_inherits_reference_authorization(monkeypatch):
 
 
 def test_frozen_version_materials_work_across_prompt_and_editor_routes(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         question = seed_question(database, 'theory')
@@ -321,7 +321,7 @@ def test_frozen_version_materials_work_across_prompt_and_editor_routes(monkeypat
 
 
 def test_material_routes_reject_corrupt_frozen_bytes(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         question = seed_question(database, 'theory')

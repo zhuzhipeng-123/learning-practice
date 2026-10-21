@@ -1,0 +1,8 @@
+{
+  "id":"career_interview", "version":"0.1.0", "contract_version":1,
+  "entrypoint":"app.plugins.career_interview.plugin:build_plugin",
+  "provides":["career_interview.public"], "requires":["career.public","core.model","core.templates"], "optional":[],
+  "owns_tables":["career_interview_session","career_interview_turn","career_interview_feedback"], "asset_prefixes":[],
+  "model_purposes":["career_opening","career_followup","career_feedback"],
+  "navigation":[{"path":"/career/interviews","label":"项目面试","order":55}]
+}

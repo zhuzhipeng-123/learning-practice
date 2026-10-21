@@ -6,13 +6,13 @@ from types import SimpleNamespace
 import pytest
 
 from app.adapters.docx_reader import DocxReader
-from app.services.practice import add_theory_to_review
-from app.services.review import record_valid_pass
-from app.services.source_sync import sync_registered_source
-from app.services.tasks import create_daily_plan
+from app.learning.practice import add_theory_to_review
+from app.learning.review import record_valid_pass
+from app.plugins.sources.source_sync import sync_registered_source
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from app.storage.migrations import MIGRATION_17, migrate
-from tests.helpers import add_source
+from tests.helpers import add_source, remove_migrations_after
 from tests.test_docx_parser import heading, text_block
 from tests.test_practice_review import seed_question
 from tests.test_structured_materials import (
@@ -28,7 +28,7 @@ class TableResources(TableMedia, TableSheet):
 
 
 def make_v16_dependency_table(database):
-    database.execute('DROP TABLE source_provenance')
+    remove_migrations_after(database, 16)
     database.execute('DROP TABLE source_dependency')
     database.execute("CREATE TABLE source_dependency (id TEXT PRIMARY KEY, "
                      "source_id TEXT NOT NULL REFERENCES source(id), "
@@ -127,7 +127,8 @@ def test_v16_migration_preserves_dependencies_and_question_history(database, tmp
 
     migrate(database)
 
-    assert database.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 18
+    from app.storage.migrations import CURRENT_VERSION
+    assert database.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == CURRENT_VERSION
     assert [tuple(row) for row in database.execute(
         'SELECT id,kind,revision,content_hash,status FROM source_dependency ORDER BY kind'
     )] == [('old-media', 'media', 'old-revision', 'hash-media', 'complete'),

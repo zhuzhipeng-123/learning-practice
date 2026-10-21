@@ -10,10 +10,10 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core import exports
+from app.core.exports import ExportError, export_learning_data, verify_export
 from app.main import app
 from app.routes import extended_api
-from app.services import exports
-from app.services.exports import ExportError, export_learning_data, verify_export
 
 
 def test_export_verification_rejects_missing_database_digest(database, tmp_path):
@@ -54,13 +54,12 @@ def test_export_verification_rejects_missing_fact_counts(database, tmp_path, cou
         verify_export(forged, tmp_path / 'check')
 
 
-def test_legacy_export_counts_remain_compatible():
+@pytest.mark.parametrize('schema_version', [7, 12, 18])
+def test_legacy_export_formats_require_matching_historical_code(schema_version):
     counts = {table: 0 for table in exports.FACT_TABLES[:7]}
-    manifest = {'schema_version': 7,
+    manifest = {'schema_version': schema_version,
                 'database_sha256': 'a' * 64, 'media': {}, 'counts': counts}
-    exports._validate_manifest(manifest, {'learning.db', 'manifest.json'})
-    manifest['schema_version'] = 12
-    with pytest.raises(ExportError, match='counts'):
+    with pytest.raises(ExportError, match='unsupported backup version'):
         exports._validate_manifest(manifest, {'learning.db', 'manifest.json'})
 
 
@@ -86,11 +85,12 @@ def test_export_verification_rejects_noncanonical_media_paths(database, tmp_path
             data = original.read(name)
             if name == 'manifest.json':
                 manifest = json.loads(data)
-                manifest['media'][relative_path] = hashlib.sha256(content).hexdigest()
+                manifest['files']['media/' + relative_path] = {
+                    'sha256': hashlib.sha256(content).hexdigest(), 'byte_size': len(content), 'kind': 'media'}
                 data = json.dumps(manifest).encode('utf-8')
             archive.writestr(name, data)
         archive.writestr(f'media/{relative_path}', content)
-    with pytest.raises(ExportError, match='unsafe|invalid media manifest entry'):
+    with pytest.raises(ExportError, match='unsafe|invalid file manifest entry'):
         verify_export(forged, tmp_path / 'check')
 
 
@@ -116,26 +116,26 @@ def test_export_capacity_counts_database_manifest_and_uncompressed_media(databas
     (media / 'one.bin').write_bytes(b'A' * 100)
     (media / 'two.bin').write_bytes(b'B' * 100)
     destination = tmp_path / 'learning-export.zip'
-    monkeypatch.setattr('app.services.exports.MAX_ARCHIVE_ENTRIES', 4)
+    monkeypatch.setattr('app.core.exports.MAX_ARCHIVE_ENTRIES', 4)
     export_learning_data(database, destination, media)
     with zipfile.ZipFile(destination) as archive:
         total = sum(item.file_size for item in archive.infolist())
     assert destination.stat().st_size < total
     assert verify_export(destination, tmp_path / 'restore')['media_count'] == 2
 
-    monkeypatch.setattr('app.services.exports.MAX_EXTRACTED_BYTES', total)
+    monkeypatch.setattr('app.core.exports.MAX_EXTRACTED_BYTES', total)
     assert verify_export(destination, tmp_path / 'restore')['media_count'] == 2
     export_learning_data(database, destination, media)
     prior_bytes = destination.read_bytes()
-    monkeypatch.setattr('app.services.exports.MAX_EXTRACTED_BYTES', total - 1)
+    monkeypatch.setattr('app.core.exports.MAX_EXTRACTED_BYTES', total - 1)
     with pytest.raises(ExportError, match='解压后容量'):
         export_learning_data(database, destination, media)
     assert destination.read_bytes() == prior_bytes
     with pytest.raises(ExportError, match='解压后容量'):
         verify_export(destination, tmp_path / 'restore')
 
-    monkeypatch.setattr('app.services.exports.MAX_EXTRACTED_BYTES', total)
-    monkeypatch.setattr('app.services.exports.MAX_ARCHIVE_ENTRIES', 3)
+    monkeypatch.setattr('app.core.exports.MAX_EXTRACTED_BYTES', total)
+    monkeypatch.setattr('app.core.exports.MAX_ARCHIVE_ENTRIES', 3)
     with pytest.raises(ExportError, match='文件数量'):
         export_learning_data(database, destination, media)
     with pytest.raises(ExportError, match='文件数量'):
@@ -174,13 +174,13 @@ def test_export_api_reports_capacity_and_keeps_latest_good_backup(monkeypatch):
         headers = {'X-Requested-With': 'learning-practice'}
         good = client.post('/api/exports', headers=headers)
         assert good.status_code == 200
-        monkeypatch.setattr('app.services.exports.MAX_ARCHIVE_ENTRIES', 1)
+        monkeypatch.setattr('app.core.exports.MAX_ARCHIVE_ENTRIES', 1)
         rejected = client.post('/api/exports', headers=headers)
         assert rejected.status_code == 409
         assert '文件数量' in rejected.json()['detail']
         backups = Path(app.state.database_path).parent / 'backups'
         assert len(list(backups.glob('learning-export-*.zip'))) == 1
-        monkeypatch.setattr('app.services.exports.MAX_ARCHIVE_ENTRIES', 10000)
+        monkeypatch.setattr('app.core.exports.MAX_ARCHIVE_ENTRIES', 10000)
         assert client.post('/api/exports/verify', headers=headers).status_code == 200
 
 

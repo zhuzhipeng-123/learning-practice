@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const script = fs.readFileSync(path.join(__dirname, '../app/static/interview_setup.js'), 'utf8');
+const script = fs.readFileSync(path.join(__dirname, '../app/plugins/knowledge_interview/static/interview_setup.js'), 'utf8');
 
 function node() {
   return {

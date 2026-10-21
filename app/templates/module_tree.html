@@ -6,7 +6,7 @@
 </details>{% endfor %}
 {% endmacro %}
 
-{% macro document_picker(documents, empty_documents) %}
+{% macro document_picker(documents, empty_documents, names_enabled=false) %}
 <details class="document-picker">
   <summary><span>选择八股文档</span><small><span id="document-scope-count"></span> · 默认全选，只取消暂时不练的文档</small></summary>
   <div class="document-picker-actions"><button type="button" id="select-all-documents">全选文档</button></div>
@@ -22,5 +22,6 @@
       <span><strong>{{ node.label }}</strong><small>暂时没有可抽取的完整题目</small></span>
     </label>{% endfor %}</div>
   </details>{% endif %}
+  {% if names_enabled and (documents|selectattr('unnamed')|list or empty_documents|selectattr('unnamed')|list) %}<p class="muted">未命名文档可到<a href="/sources#source-names">题库设置名称</a>，不会改变已选范围或题单。</p>{% endif %}
 </details>
 {% endmacro %}

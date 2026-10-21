@@ -8,13 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.lark_cli import LarkCliError, LarkCliResponseError
+from app.learning.sync import publish_snapshot
 from app.main import app
-from app.services.sources import (
+from app.plugins.sources.sources import (
     SourceRegistrationError,
     inspect_and_register_source,
     register_source,
 )
-from app.services.sync import publish_snapshot
 from app.storage.database import connect_database
 from tests.test_docx_parser import heading
 from tests.test_source_scope_upgrade import DOCX, WIKI, SourceClient
@@ -28,10 +28,10 @@ from tests.test_sync import draft
     (RuntimeError('internal secret-shaped detail'), 500, '服务暂时出错'),
 ])
 def test_source_registration_reports_failure_stage(monkeypatch, failure, status, message):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     def fail(*_args, **_kwargs):
         raise failure
-    monkeypatch.setattr('app.routes.api.inspect_and_register_source', fail)
+    monkeypatch.setattr('app.plugins.sources.api.inspect_and_register_source', fail)
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.post('/api/sources', json={'url': DOCX, 'question_type': 'theory'},
                                headers={'X-Requested-With': 'learning-practice'})
@@ -57,8 +57,8 @@ def test_docx_inspection_cannot_register_a_different_document(database):
 
 
 def test_docx_inspection_mismatch_reports_read_failure(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.services.sources.LarkCliClient', lambda: SimpleNamespace(
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.sources.LarkCliClient', lambda: SimpleNamespace(
         run_read=lambda _args: SimpleNamespace(data={'type': 'docx', 'token': 'OtherDoc'})))
     with TestClient(app) as client:
         response = client.post('/api/sources', json={'url': DOCX, 'question_type': 'theory'},
@@ -69,7 +69,7 @@ def test_docx_inspection_mismatch_reports_read_failure(monkeypatch):
 
 
 def test_sources_page_does_not_link_unsafe_saved_urls(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:
@@ -111,8 +111,8 @@ def test_register_source_rejects_control_characters_in_query(database):
 
 @pytest.mark.parametrize('identity', ['bot', 'user'])
 def test_existing_invalid_source_can_be_repaired_by_confirmed_registration(monkeypatch, identity):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.services.sources.LarkCliClient', SourceClient)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.sources.LarkCliClient', SourceClient)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:

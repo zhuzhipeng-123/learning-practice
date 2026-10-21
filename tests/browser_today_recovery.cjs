@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const {randomUUID} = require('node:crypto');
 
 const http = fs.readFileSync(path.join(__dirname, '../app/static/http.js'), 'utf8');
-const today = fs.readFileSync(path.join(__dirname, '../app/static/today.js'), 'utf8');
+const today = fs.readFileSync(path.join(__dirname, '../app/plugins/today/static/today.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 function node(id, value='') {

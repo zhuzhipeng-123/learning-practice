@@ -7,21 +7,23 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.idempotency import IdempotencyConflictError
 from app.domain import Submission
+from app.learning.dashboard import day_details
+from app.learning.interview import add_turn, start_session
+from app.learning.interview_assessment import assess_code
+from app.learning.knowledge_editing import edit_knowledge
+from app.learning.learning_clock import local_today
+from app.learning.lifecycle import retire_expired
+from app.learning.practice import PracticeError, start_attempt, submit_code, submit_theory
+from app.learning.review import enter_review, get_active_round
+from app.learning.review_tasks import start_review_task
 from app.main import app
-from app.services.current_practice import draw_daily_batch, restore_daily, retire_expired
-from app.services.dashboard import day_details
-from app.services.free_batches import batch_state, queue_batch, restore_free, run_batch
-from app.services.interview import add_turn, start_session
-from app.services.interview_assessment import assess_code
-from app.services.interview_review import preview_review
-from app.services.interview_setup import prepare_pool_interview
-from app.services.knowledge_editing import edit_knowledge
-from app.services.learning_clock import local_today
-from app.services.practice import PracticeError, start_attempt, submit_code, submit_theory
-from app.services.review import enter_review, get_active_round
-from app.services.review_tasks import start_review_task
-from app.services.tasks import IdempotencyConflictError, create_daily_plan
+from app.plugins.free_practice.free_batches import batch_state, queue_batch, restore_free, run_batch
+from app.plugins.knowledge_interview.interview_review import preview_review
+from app.plugins.knowledge_interview.interview_setup import prepare_pool_interview
+from app.plugins.today.current_practice import draw_daily_batch, restore_daily
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from tests.test_free_batches import spec
 from tests.test_practice_review import seed_question
@@ -62,7 +64,7 @@ def test_old_code_cannot_solve_preserves_newer_review_basis(database, interview)
 
 
 def test_manual_assessment_http_replay_preserves_later_adoption(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client, connect_database(app.state.database_path) as db:
         seed_question(db, 'theory')
         task = create_daily_plan(db, local_today(), 0, 1, {}, 'plan')['tasks'][0]['id']
@@ -85,7 +87,7 @@ def test_manual_assessment_http_replay_preserves_later_adoption(monkeypatch):
 
 
 def test_deduplicated_free_key_recovers_original_after_later_batches(database, monkeypatch):
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     pool(database, 10, 'code')
     database.commit()
     body = {**spec(), 'question_source': 'original'}
@@ -104,10 +106,11 @@ def test_deduplicated_free_key_recovers_original_after_later_batches(database, m
 
 
 def test_confirmed_daily_and_free_batches_restore_once_per_day(database, monkeypatch):
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     day = local_today()
-    for module in ('current_practice', 'free_batches'):
-        monkeypatch.setattr(f'app.services.{module}.local_today', lambda: day)
+    for module in ('app.plugins.today.current_practice', 'app.plugins.free_practice.free_batches'):
+        monkeypatch.setattr(f'{module}.local_today', lambda: day)
+    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: day)
     pool(database, 30, 'code')
     pool(database, 30, 'theory')
     database.commit()
@@ -140,7 +143,8 @@ def test_confirmed_daily_and_free_batches_restore_once_per_day(database, monkeyp
 
 def test_concurrent_first_daily_open_does_not_draw(database, monkeypatch):
     day = local_today()
-    monkeypatch.setattr('app.services.current_practice.local_today', lambda: day)
+    monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: day)
+    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: day)
     pool(database, 10, 'code')
     database.commit()
     draw_daily_batch(database, day, 2, 0, {}, 'first')

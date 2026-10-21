@@ -4,21 +4,21 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.idempotency import IdempotencyConflictError
+from app.core.job_recovery import recover_interrupted_alignment_runs
 from app.main import app
-from app.services.source_refresh import (
+from app.plugins.sources.source_refresh import (
     alignment_request_status,
     queue_source_refresh,
-    recover_interrupted_alignment_runs,
     source_status,
 )
-from app.services.tasks import IdempotencyConflictError
 from tests.helpers import add_source
 
 
 def test_acceptance_is_persisted_before_dispatch_and_restart_can_resume(database, monkeypatch):
     add_source(database)
     scheduled = []
-    monkeypatch.setattr('app.services.source_refresh._schedule_run', lambda *args: scheduled.append(args))
+    monkeypatch.setattr('app.plugins.sources.source_refresh._schedule_run', lambda *args: scheduled.append(args))
 
     accepted = queue_source_refresh(database, 'source-code', force=True, change_note='frozen note',
                                     request_key='accepted-before-worker')
@@ -44,7 +44,7 @@ def test_acceptance_is_persisted_before_dispatch_and_restart_can_resume(database
 
 def test_alignment_request_keys_recover_alias_and_reject_changed_payload(database, monkeypatch):
     add_source(database)
-    monkeypatch.setattr('app.services.source_refresh._schedule_run', lambda *args: None)
+    monkeypatch.setattr('app.plugins.sources.source_refresh._schedule_run', lambda *args: None)
     first = queue_source_refresh(database, 'source-code', force=True, change_note='original', request_key='first')
 
     same = queue_source_refresh(database, 'source-code', force=True, change_note='original', request_key='first')
@@ -62,7 +62,7 @@ def test_alignment_request_keys_recover_alias_and_reject_changed_payload(databas
 
 def test_completed_aliases_return_their_original_run(database, monkeypatch):
     add_source(database)
-    monkeypatch.setattr('app.services.source_refresh._schedule_run', lambda *args: None)
+    monkeypatch.setattr('app.plugins.sources.source_refresh._schedule_run', lambda *args: None)
     first = queue_source_refresh(database, 'source-code', force=True, request_key='owner')
     alias = queue_source_refresh(database, 'source-code', force=True, request_key='alias')
     run_id = first['runs'][0]['run_id']
@@ -76,10 +76,10 @@ def test_completed_aliases_return_their_original_run(database, monkeypatch):
 
 
 def test_alignment_api_returns_durable_run_and_conflicts_on_changed_payload(monkeypatch):
-    from app.services.source_refresh import queue_source_refresh as real_queue
+    from app.plugins.sources.source_refresh import queue_source_refresh as real_queue
 
-    monkeypatch.setattr('app.routes.api.queue_source_refresh', real_queue)
-    monkeypatch.setattr('app.services.source_refresh._schedule_run', lambda *args: None)
+    monkeypatch.setattr('app.plugins.sources.api.queue_source_refresh', real_queue)
+    monkeypatch.setattr('app.plugins.sources.source_refresh._schedule_run', lambda *args: None)
     headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'browser-alignment'}
     with TestClient(app) as client:
         first = client.post('/api/sources/source-code/sync', headers=headers,
@@ -98,8 +98,8 @@ def test_alignment_api_returns_durable_run_and_conflicts_on_changed_payload(monk
 
 
 def test_http_alignment_uses_real_scheduler_and_status_reads_are_read_only(monkeypatch):
-    from app.services.source_refresh import _jobs, _lock
-    from app.services.source_refresh import queue_source_refresh as real_queue
+    from app.plugins.sources.source_refresh import _jobs, _lock
+    from app.plugins.sources.source_refresh import queue_source_refresh as real_queue
     from tests.test_docx_parser import heading, text_block
     from tests.test_docx_reader import FakeClient
 
@@ -121,8 +121,8 @@ def test_http_alignment_uses_real_scheduler_and_status_reads_are_read_only(monke
                 }})
             return document_client.run_read(arguments)
 
-    monkeypatch.setattr('app.routes.api.queue_source_refresh', real_queue)
-    monkeypatch.setattr('app.services.wiki_alignment.LarkCliClient', ExternalClient)
+    monkeypatch.setattr('app.plugins.sources.api.queue_source_refresh', real_queue)
+    monkeypatch.setattr('app.plugins.sources.wiki_alignment.LarkCliClient', ExternalClient)
     headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'real-dispatch'}
     with TestClient(app) as client:
         from app.storage.database import connect_database
@@ -148,7 +148,7 @@ def test_http_alignment_uses_real_scheduler_and_status_reads_are_read_only(monke
 
 
 def test_duplicate_dispatch_cannot_restart_a_terminal_alignment(database, monkeypatch):
-    from app.services.source_refresh import _refresh
+    from app.plugins.sources.source_refresh import _refresh
     from app.storage.transactions import transaction
 
     add_source(database)
@@ -157,12 +157,12 @@ def test_duplicate_dispatch_cannot_restart_a_terminal_alignment(database, monkey
     database.commit()
     calls = []
 
-    def finish(connection, source_id, analyze, client=None, change_note='', run_id=None):
+    def finish(connection, source_id, analyze, client=None, change_note='', run_id=None, *, owner_token=None):
         calls.append(run_id)
         with transaction(connection):
             connection.execute("UPDATE alignment_run SET status='complete' WHERE id=?", (run_id,))
 
-    monkeypatch.setattr('app.services.wiki_alignment.align_source_tree', finish)
+    monkeypatch.setattr('app.plugins.sources.wiki_alignment.align_source_tree', finish)
     location = database.execute('PRAGMA database_list').fetchone()[2]
     _refresh(location, 'source-code', 'one-run')
     _refresh(location, 'source-code', 'one-run')

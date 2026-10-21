@@ -4,7 +4,7 @@ import pytest
 
 from app.adapters.docx_reader import DocxReader
 from app.adapters.lark_cli import LarkCliResult
-from app.services.sync import SyncIntegrityError
+from app.learning.sync import SyncIntegrityError
 
 
 class FakeClient:

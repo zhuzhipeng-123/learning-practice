@@ -2,8 +2,8 @@ import sqlite3
 from datetime import UTC, datetime
 
 from app.domain import QuestionDraft
-from app.services.source_state import observe_missing_questions, record_source_failure
-from app.services.sync import publish_snapshot
+from app.learning.sync import publish_snapshot
+from app.plugins.sources.source_state import observe_missing_questions, record_source_failure
 from tests.helpers import add_source
 
 

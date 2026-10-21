@@ -32,6 +32,10 @@ def initial_sources_path() -> Path:
     )
 
 
+def career_config_path() -> Path:
+    return project_path_from_env('LEARNING_CAREER_CONFIG', PROJECT_ROOT / 'local-config.career.json')
+
+
 def local_timezone() -> ZoneInfo:
     name = os.environ.get("LEARNING_TIMEZONE", DEFAULT_TIMEZONE).strip()
     try:

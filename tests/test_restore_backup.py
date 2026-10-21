@@ -3,7 +3,7 @@ import zipfile
 
 import pytest
 
-from app.services.exports import ExportError, export_learning_data
+from app.core.exports import ExportError, export_learning_data
 from scripts.restore_backup import restore_backup
 
 
@@ -21,7 +21,7 @@ def test_recovery_preserves_database_and_all_archived_bytes(database, tmp_path):
     with zipfile.ZipFile(archive) as saved:
         assert (destination / 'learning.db').read_bytes() == saved.read('learning.db')
     assert (destination / 'media/fixture.bin').read_bytes() == b'archived bytes'
-    assert result == {'question_count': 0, 'media_count': 1}
+    assert result == {'question_count': 0, 'media_count': 1, 'asset_count': 0}
     with sqlite3.connect(destination / 'learning.db') as recovered:
         assert recovered.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
         recovered.execute("INSERT INTO reflection(id,activity_date,author,content,version,created_at) "

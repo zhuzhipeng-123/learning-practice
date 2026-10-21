@@ -1,0 +1,8 @@
+{
+  "id": "career", "version": "0.1.0", "contract_version": 1,
+  "entrypoint": "app.plugins.career.plugin:build_plugin",
+  "provides": ["career.public"], "requires": ["core.templates"], "optional": [],
+  "owns_tables": ["career_profile", "career_experience", "resume_version", "career_claim", "career_claim_evidence", "career_jd_version"],
+  "asset_prefixes": ["career/assets"], "model_purposes": [],
+  "navigation": [{"path": "/career", "label": "求职档案", "order": 50}]
+}

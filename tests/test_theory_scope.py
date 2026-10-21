@@ -4,23 +4,23 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.parsers.docx import parse_docx_blocks
-from app.services.current_practice import draw_daily_batch
-from app.services.learning_clock import local_today
-from app.services.plan_editing import update_daily_plan
-from app.services.sync import publish_snapshot
-from app.services.tasks import create_daily_plan, fill_daily_plan
-from app.services.theory_scope import (
+from app.learning.learning_clock import local_today
+from app.learning.sync import publish_snapshot
+from app.learning.theory_scope import (
     ROOT_ANCHOR,
     document_scope_ids,
     module_id,
     resolve_scope,
     theory_catalog,
 )
+from app.main import app
+from app.parsers.docx import parse_docx_blocks
+from app.plugins.today.current_practice import draw_daily_batch
+from app.plugins.today.plan_editing import update_daily_plan
+from app.plugins.today.tasks import create_daily_plan, fill_daily_plan
 from app.storage.database import connect_database, initialize_database
 from app.storage.migrations import CURRENT_VERSION
-from tests.helpers import add_source
+from tests.helpers import add_source, remove_migrations_after
 from tests.test_docx_parser import heading, text_block
 from tests.test_student_workflow import pool
 
@@ -60,7 +60,7 @@ def test_legacy_heading_scope_collapses_to_its_document(database):
 
 
 def test_today_scope_renders_documents_without_internal_headings(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         publish_tree(database, 'theory-one')
@@ -80,7 +80,8 @@ def test_scope_filters_before_sampling_and_distinguishes_same_named_sources(data
     first = publish_tree(database, 'theory-one')
     catalog = publish_tree(database, 'theory-two')
     selected = [module_id('theory-one', ROOT_ANCHOR)]
-    monkeypatch.setattr('app.services.current_practice.local_today', lambda: DAY)
+    monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: DAY)
+    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: DAY)
 
     batch = draw_daily_batch(database, DAY, 0, 2, {}, 'scoped', '', selected, catalog['version'])
 
@@ -157,7 +158,8 @@ def test_old_update_and_fill_paths_preserve_daily_scope(database):
 def test_daily_theory_scope_does_not_filter_code_pool(database, monkeypatch):
     catalog = publish_tree(database, 'theory')
     pool(database, 2, 'code')
-    monkeypatch.setattr('app.services.current_practice.local_today', lambda: DAY)
+    monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: DAY)
+    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: DAY)
     batch = draw_daily_batch(database, DAY, 2, 0, {}, 'code-only', '', [], catalog['version'])
     kinds = database.execute(
         "SELECT DISTINCT q.question_type FROM task t JOIN question q ON q.id=t.question_id"
@@ -169,9 +171,7 @@ def test_v14_migration_adds_scope_and_model_execution_with_backup(tmp_path):
     path = tmp_path / 'v14.db'
     database = connect_database(path)
     initialize_database(database)
-    database.execute('DROP TABLE model_job_execution')
-    database.execute('DROP TABLE source_provenance')
-    database.execute('ALTER TABLE daily_plan DROP COLUMN theory_scope_json')
+    remove_migrations_after(database, 14)
     database.execute('DELETE FROM schema_version WHERE version>=15')
     database.commit()
 
@@ -187,7 +187,7 @@ def test_v14_migration_adds_scope_and_model_execution_with_backup(tmp_path):
 
 
 def test_daily_api_freezes_scope_and_fill_cannot_expand_it(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         catalog = publish_tree(database, 'api-theory')

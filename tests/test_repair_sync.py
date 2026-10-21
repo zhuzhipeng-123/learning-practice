@@ -8,10 +8,10 @@ import pytest
 
 from app.adapters.docx_reader import DocxReader
 from app.adapters.lark_cli import LarkCliError
-from app.services.candidates import CandidateError, approve_candidate
-from app.services.source_state import observe_missing_questions
-from app.services.source_sync import sync_registered_source
-from app.services.sync import publish_snapshot
+from app.learning.sync import publish_snapshot
+from app.plugins.sources.candidates import CandidateError, approve_candidate
+from app.plugins.sources.source_state import observe_missing_questions
+from app.plugins.sources.source_sync import sync_registered_source
 from app.storage.database import connect_database, initialize_database
 from tests.helpers import add_source
 from tests.test_docx_parser import heading, text_block
@@ -31,11 +31,12 @@ def run_live(database, monkeypatch, revision, content, client=None):
     return sync_registered_source(database, "live", client)
 
 
-def test_transient_writer_lock_before_sync_run_recovers(tmp_path, monkeypatch):
+def test_transient_writer_lock_before_sync_run_recovers(tmp_path, monkeypatch, plugin_host):
     path = tmp_path / 'busy-sync.db'
     setup = connect_database(path)
     initialize_database(setup)
     add_source(setup, 'live')
+    plugin_host(setup)
     setup.close()
     worker = connect_database(path)
     worker.execute('PRAGMA busy_timeout=50')
@@ -57,14 +58,15 @@ def test_transient_writer_lock_before_sync_run_recovers(tmp_path, monkeypatch):
         worker.close()
 
 
-def test_parallel_source_publications_wait_without_losing_a_document(tmp_path, monkeypatch):
-    from app.services import source_sync
+def test_parallel_source_publications_wait_without_losing_a_document(tmp_path, monkeypatch, plugin_host):
+    from app.plugins.sources import source_sync
 
     path = tmp_path / 'parallel-sync.db'
     setup = connect_database(path)
     initialize_database(setup)
     add_source(setup, 'first')
     add_source(setup, 'second')
+    plugin_host(setup)
     setup.close()
     ready = Barrier(2)
     publishing = Event()
@@ -210,7 +212,7 @@ def test_publish_failure_rolls_back_snapshot_and_question(database, monkeypatch)
     live_theory(database)
     def failure(*args):
         raise RuntimeError("injected candidate failure")
-    monkeypatch.setattr("app.services.source_sync._store_candidates", failure)
+    monkeypatch.setattr("app.plugins.sources.source_sync._store_candidates", failure)
     with pytest.raises(RuntimeError):
         run_live(database, monkeypatch, 1, [heading("q", 3, "Why?"), text_block("r", "A")])
     assert database.execute("SELECT count(*) FROM source_snapshot").fetchone()[0] == 0
@@ -237,7 +239,7 @@ def test_image_change_updates_basis_and_keeps_old_archive(database, monkeypatch)
 def test_failed_image_is_not_assignable(database, monkeypatch):
     from datetime import date
 
-    from app.services.tasks import create_daily_plan
+    from app.plugins.today.tasks import create_daily_plan
     add_source(database, "live")
     raw = [heading("q", 3, "Move zero-图片"), {"block_id": "image", "block_type": 27,
            "image": {"token": "token"}}, text_block("r", "Use pointers")]

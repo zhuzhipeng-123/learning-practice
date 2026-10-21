@@ -4,23 +4,24 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core.idempotency import IdempotencyConflictError
+from app.core.model_jobs import ModelJobError
 from app.domain import Submission
-from app.services.interview import (
+from app.learning.interview import (
     InterviewError,
     add_turn,
     create_derived_theory_question,
     start_session,
 )
-from app.services.interview_review import preview_review
-from app.services.interview_setup import prepare_direction
-from app.services.knowledge_editing import edit_knowledge, read_knowledge
-from app.services.model_jobs import ModelJobError, create_reevaluation_job, run_evaluation_job
-from app.services.practice import adopt_theory_evaluation, start_attempt, submit_theory
-from app.services.practice_generation import generate_variants
-from app.services.reference_corrections import save_correction
-from app.services.reference_state import verification
-from app.services.review_tasks import start_review_task
-from app.services.tasks import IdempotencyConflictError
+from app.learning.knowledge_editing import edit_knowledge, read_knowledge
+from app.learning.practice import adopt_theory_evaluation, start_attempt, submit_theory
+from app.learning.reference_corrections import save_correction
+from app.learning.reference_state import verification
+from app.learning.review_tasks import start_review_task
+from app.plugins.assessment.evaluation_jobs import create_reevaluation_job, run_evaluation_job
+from app.plugins.free_practice.practice_generation import generate_variants
+from app.plugins.knowledge_interview.interview_review import preview_review
+from app.plugins.knowledge_interview.interview_setup import prepare_direction
 from tests.helpers import remove_migrations_after
 from tests.test_practice_review import make_plan, seed_question
 
@@ -74,7 +75,7 @@ def interview_derived(database, verified=False):
 def test_all_generated_origins_are_unverified_even_when_quality_check_passes(database, origin):
     if origin == 'variant':
         question = seed_question(database, 'theory')
-        from app.services.tasks import create_daily_plan
+        from app.plugins.today.tasks import create_daily_plan
         plan = create_daily_plan(database, NOW.date(), 0, 0, {}, 'empty-plan')
         result = generate_variants(database, plan['plan_id'], '', 1, 'theory', False, 'generate', client=client({
             'questions': [{'base_question_id': question, 'prompt': '如何识别异步队列的背压？', 'reference_text': '观察消费者处理能力及排队情况，并限制生产速率。'}]}))
@@ -138,14 +139,14 @@ def test_changed_derivation_payload_is_never_silently_discarded(database):
 
 @pytest.mark.parametrize('status', ['insufficient', 'contradictory'])
 def test_model_declared_reference_gap_cannot_become_a_score(status):
-    from app.services.evaluations import EvaluationValidationError, validate_evaluation
+    from app.learning.evaluations import EvaluationValidationError, validate_evaluation
     with pytest.raises(EvaluationValidationError, match='未采用'):
         validate_evaluation({**verdict('needs_review'), 'reference_status': status}, set())
 
 
 @pytest.mark.parametrize('repair_succeeds', [True, False])
 def test_repeated_followup_gets_one_revision_without_publishing_duplicates(database, repair_succeeds):
-    from app.services.module_jobs import run_module_job
+    from app.core.model_execution import run_module_job
     seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     session = start_session(database, task['id'], NOW)

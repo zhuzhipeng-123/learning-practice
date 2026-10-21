@@ -6,16 +6,17 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.model_jobs import ModelJobError
+from app.learning.learning_clock import local_today
+from app.learning.practice import start_attempt
+from app.learning.sync import publish_snapshot
+from app.learning.task_allocation import add_tasks
 from app.main import app
 from app.parsers.docx import parse_docx_blocks
-from app.services.interview_setup import prepare_direction
-from app.services.learning_clock import local_today
-from app.services.local_reparse import preview_theory_reparse, reparse_theory_snapshots
-from app.services.model_jobs import ModelJobError
-from app.services.plan_editing import update_daily_plan
-from app.services.practice import start_attempt
-from app.services.sync import publish_snapshot
-from app.services.tasks import add_tasks, create_daily_plan
+from app.plugins.knowledge_interview.interview_setup import prepare_direction
+from app.plugins.sources.local_reparse import preview_theory_reparse, reparse_theory_snapshots
+from app.plugins.today.plan_editing import update_daily_plan
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from tests.test_docx_parser import heading, text_block
 from tests.test_repair_sync import live_theory, run_live
@@ -99,7 +100,7 @@ def test_edit_replaces_excluded_untouched_task(database):
 
 
 def test_home_does_not_restore_saved_base_extra_or_older_tasks(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         try:
@@ -166,9 +167,9 @@ def test_bad_direction_response_does_not_create_empty_session(database, response
 
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 def test_free_api_draws_only_requested_type_and_hides_references(monkeypatch, kind):
-    from app.services.free_batches import run_batch
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
+    from app.plugins.free_practice.free_batches import run_batch
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         pool(db, 4, 'code')
@@ -195,7 +196,7 @@ def test_free_api_draws_only_requested_type_and_hides_references(monkeypatch, ki
 
 
 def test_topic_model_only_sees_requested_question_type(database):
-    from app.services.practice_selection import select_by_description
+    from app.plugins.free_practice.practice_selection import select_by_description
     pool(database, 3, 'code')
     pool(database, 3, 'theory')
     allowed = {row[0] for row in database.execute("SELECT id FROM question WHERE question_type='code'")}

@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.model_jobs import ModelJobError, _claim_job
+from app.learning.interview import add_turn
+from app.learning.interview_assessment import assess_code
 from app.main import app
-from app.services.interview import add_turn
-from app.services.interview_assessment import assess_code
-from app.services.interview_setup import prepare_direction, prepare_interview
-from app.services.model_jobs import ModelJobError, _claim_job
+from app.plugins.knowledge_interview.interview_setup import prepare_direction, prepare_interview
 from app.storage.dependencies import get_database
 from tests.test_practice_review import seed_question
 
@@ -22,7 +22,7 @@ HEADERS = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'flow-rec
 def test_model_error_exposes_definite_failure_vs_recoverable_request(monkeypatch, busy, cooldown, state, status):
     def fail(*args, **kwargs):
         raise ModelJobError('fixture failure', datetime.now(UTC)+timedelta(minutes=1) if cooldown else None, in_progress=busy)
-    monkeypatch.setattr('app.routes.model_api.run_module_job', fail)
+    monkeypatch.setattr('app.plugins.knowledge_interview.model_api.run_module_job', fail)
     with TestClient(app) as client:
         response = client.post('/api/interviews/example/generate/followup', headers=HEADERS)
     assert response.status_code == status
@@ -32,7 +32,7 @@ def test_model_error_exposes_definite_failure_vs_recoverable_request(monkeypatch
 def test_failed_opening_is_explicit_even_with_http_502(monkeypatch):
     def fail(*args, **kwargs):
         raise ModelJobError('未生成完整问题与答案')
-    monkeypatch.setattr('app.services.interview_setup.prepare_direction', fail)
+    monkeypatch.setattr('app.plugins.knowledge_interview.interview_setup.prepare_direction', fail)
     with TestClient(app) as client:
         response = client.post('/api/interviews/direction', headers=HEADERS,
                                json={'mode':'opening', 'direction':'工具调用恢复', 'job_focus':'', 'avoid':[]})
@@ -42,7 +42,7 @@ def test_failed_opening_is_explicit_even_with_http_502(monkeypatch):
 
 def test_busy_lease_does_not_run_or_clear_existing_request(database):
     now = datetime.now(UTC).isoformat()
-    database.execute("INSERT INTO model_job VALUES ('busy','busy','theory_evaluation','running',0,NULL,NULL,NULL,?,?)", (now, now))
+    database.execute("INSERT INTO model_job(id,business_key,purpose,status,retry_count,error,next_retry_at,result_id,created_at,updated_at,owner_plugin_id) VALUES ('busy','busy','theory_evaluation','running',0,NULL,NULL,NULL,?,?,'assessment')", (now, now))
     database.commit()
     with pytest.raises(ModelJobError) as error:
         _claim_job(database, 'busy')
@@ -94,8 +94,9 @@ def test_suggestion_repair_is_bounded_and_never_creates_questions(database):
 
 
 def test_reflection_uses_primary_dialogue_and_explicit_code_assessment(database):
-    from app.services.learning_clock import local_today
-    from app.services.module_jobs import reflection_context, run_module_job
+    from app.core.model_execution import run_module_job
+    from app.learning.learning_clock import local_today
+    from app.plugins.reflection.context import reflection_context
     from tests.interview_fixtures import feedback_json
     question_id = seed_question(database, 'code')
     session = prepare_interview(database, question_id, '', '', 'reflection-setup')['session_id']
@@ -110,8 +111,8 @@ def test_reflection_uses_primary_dialogue_and_explicit_code_assessment(database)
 
 
 def test_reflection_repairs_internal_ids_and_literal_newlines_before_saving(database):
-    from app.services.learning_clock import local_today
-    from app.services.module_jobs import run_module_job
+    from app.core.model_execution import run_module_job
+    from app.learning.learning_clock import local_today
     question_id = seed_question(database, 'theory')
     session = prepare_interview(database, question_id, '', '', 'reflection-format')['session_id']
     turn = add_turn(database, session, 'user', '我的实际回答', datetime.now(UTC), 'reflection-turn')
@@ -124,7 +125,7 @@ def test_reflection_repairs_internal_ids_and_literal_newlines_before_saving(data
 
 
 def test_generated_reference_is_not_used_as_an_authoritative_feedback_rubric(database):
-    from app.services.module_jobs import interview_context
+    from app.plugins.knowledge_interview.context import interview_context
     session = prepare_interview(database, None, '怎样设计工具超时？', '', 'generated-opening', '尚未人工核实的模型参考')['session_id']
     add_turn(database, session, 'user', '应区分超时和确定失败', datetime.now(UTC), 'generated-answer')
     context = interview_context(database, session, 'interview_feedback')
@@ -133,7 +134,7 @@ def test_generated_reference_is_not_used_as_an_authoritative_feedback_rubric(dat
 
 
 def test_unanswered_followups_are_matched_within_the_same_session():
-    from app.services.module_jobs import unanswered_questions
+    from app.learning.dialogue_evidence import unanswered_questions
     turns = [{'id':'question-a', 'session_id':'a', 'role':'assistant'},
              {'id':'question-b', 'session_id':'b', 'role':'assistant'},
              {'id':'answer-a', 'session_id':'a', 'role':'user'},

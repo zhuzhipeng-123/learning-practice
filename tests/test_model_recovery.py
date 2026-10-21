@@ -16,17 +16,18 @@ from app.adapters.agnes import (
     AgnesSettings,
     retry_after_deadline,
 )
+from app.core.llm_config import save_module_config
+from app.core.model_execution import run_module_job
+from app.core.model_jobs import ModelJobError
 from app.domain import Submission
-from app.main import app
-from app.services.llm_config import save_module_config
-from app.services.model_jobs import ModelJobError, create_reevaluation_job, run_evaluation_job
-from app.services.module_jobs import run_module_job
-from app.services.practice import (
+from app.learning.practice import (
     add_theory_to_review,
     adopt_theory_evaluation,
     start_attempt,
     submit_theory,
 )
+from app.main import app
+from app.plugins.assessment.evaluation_jobs import create_reevaluation_job, run_evaluation_job
 from app.storage.database import connect_database, initialize_database
 from tests.helpers import remove_migrations_after
 from tests.test_model_modules import HEADERS
@@ -217,7 +218,7 @@ def test_independent_jobs_overlap_and_next_request_needs_no_fixed_wait(database,
         barrier.wait(timeout=5)
         return evaluator().complete()
 
-    monkeypatch.setattr("app.services.model_jobs.client_for_config", lambda config: SimpleNamespace(complete=complete))
+    monkeypatch.setattr("app.plugins.assessment.evaluation_jobs.client_for_config", lambda config: SimpleNamespace(complete=complete))
 
     def run(job):
         connection = connect_database(path)
@@ -230,6 +231,6 @@ def test_independent_jobs_overlap_and_next_request_needs_no_fixed_wait(database,
         outcomes = list(pool.map(run, [result["job_id"], second]))
     assert len(set(outcomes)) == 2
     assert database.execute("SELECT COUNT(*) FROM evaluation WHERE adopted=1").fetchone()[0] == 1
-    monkeypatch.setattr("app.services.model_jobs.client_for_config", lambda config: evaluator())
+    monkeypatch.setattr("app.plugins.assessment.evaluation_jobs.client_for_config", lambda config: evaluator())
     third = create_reevaluation_job(database, result["attempt_id"], "immediate-next")
     assert run_evaluation_job(database, third)

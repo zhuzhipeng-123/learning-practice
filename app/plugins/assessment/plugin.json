@@ -1,0 +1,7 @@
+{
+  "id": "assessment", "version": "0.1.0", "contract_version": 1,
+  "entrypoint": "app.plugins.assessment.plugin:build_plugin",
+  "provides": ["assessment.public"], "requires": ["learning.public", "core.model"], "optional": [],
+  "owns_tables": [], "asset_prefixes": [],
+  "model_purposes": ["theory_evaluation", "question_quality"], "navigation": []
+}

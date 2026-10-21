@@ -8,19 +8,19 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.idempotency import IdempotencyConflictError
+from app.core.job_recovery import interrupt_free_batches, interrupt_model_jobs
+from app.core.model_budget import ModelInputError
+from app.core.model_jobs import ModelJobError
+from app.learning.learning_clock import local_today
 from app.main import app
-from app.services.free_batches import (
+from app.plugins.free_practice.free_batches import (
     batch_state,
-    interrupt_batches,
     practice_state,
     queue_batch,
     retry_batch,
     run_batch,
 )
-from app.services.learning_clock import local_today
-from app.services.model_budget import ModelInputError
-from app.services.model_jobs import ModelJobError
-from app.services.tasks import IdempotencyConflictError
 from app.storage.database import connect_database, initialize_database
 from tests.helpers import remove_migrations_after
 from tests.test_student_workflow import pool
@@ -33,7 +33,7 @@ def spec(kind='code', **values):
 
 @pytest.fixture
 def manual_batches(monkeypatch):
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *args: None)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *args, **kwargs: None)
 
 
 def fake_client(messages, **kwargs):
@@ -55,7 +55,7 @@ def test_code_and_theory_generate_concurrently_without_holding_database(database
             entered.set()
             assert release.wait(8)
         return fake_client(messages, **kwargs)
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=complete))
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=complete))
     location = Path(database.execute('PRAGMA database_list').fetchone()[2])
     with ThreadPoolExecutor(max_workers=2) as workers:
         first = workers.submit(run_batch, location, code['id'])
@@ -84,12 +84,12 @@ def test_batch_survives_same_day_response_loss_but_expires_after_midnight(databa
     with pytest.raises(IdempotencyConflictError):
         queue_batch(database, changed, 'lost-response')
     location = Path(database.execute('PRAGMA database_list').fetchone()[2])
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=lambda *a, **k: (_ for _ in ()).throw(RuntimeError('synthetic timeout'))))
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=lambda *a, **k: (_ for _ in ()).throw(RuntimeError('synthetic timeout'))))
     run_batch(location, batch['id'])
     assert batch_state(database, batch['id'])['status'] == 'failed'
     old_plan = database.execute('SELECT plan_id FROM free_practice_batch').fetchone()[0]
     next_day = local_today() + timedelta(days=1)
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
     retry_batch(database, batch['id'])
     run_batch(location, batch['id'])
     assert queue_batch(database, spec(), 'lost-response')['id'] == batch['id']
@@ -101,7 +101,7 @@ def test_batch_survives_same_day_response_loss_but_expires_after_midnight(databa
     retry_batch(database, batch['id'])
     run_batch(location, batch['id'])
     assert database.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
-    monkeypatch.setattr('app.services.free_batches.local_today', lambda: next_day)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.local_today', lambda: next_day)
     with pytest.raises(ValueError, match='过期'):
         retry_batch(database, batch['id'])
     assert practice_state(database)['code']['result_batch'] is None
@@ -118,7 +118,7 @@ def test_unexpected_free_batch_error_does_not_expose_internal_details(database, 
     def fail(*args, **kwargs):
         raise error_type('internal-secret-and-path')
 
-    monkeypatch.setattr('app.services.free_batches.execute_free_request', fail)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.execute_free_request', fail)
     run_batch(location, batch['id'])
     state = batch_state(database, batch['id'])
     assert state['status'] == 'failed'
@@ -134,13 +134,13 @@ def test_free_batch_keeps_actionable_validation_error(database, monkeypatch, man
     def fail(*args, **kwargs):
         raise error_type('题库在选题期间发生变化，请重新确认出题')
 
-    monkeypatch.setattr('app.services.free_batches.execute_free_request', fail)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.execute_free_request', fail)
     run_batch(location, batch['id'])
     assert batch_state(database, batch['id'])['error'] == '题库在选题期间发生变化，请重新确认出题'
 
 
 def test_failed_variant_quality_can_retry_frozen_batch(database, monkeypatch, manual_batches):
-    from app.services.llm_config import get_module_config, save_module_config
+    from app.core.llm_config import get_module_config, save_module_config
     from tests.quality_fixtures import quality_result
 
     pool(database, 2, 'code')
@@ -152,8 +152,8 @@ def test_failed_variant_quality_can_retry_frozen_batch(database, monkeypatch, ma
         context = json.loads(messages[1]['content'])
         return SimpleNamespace(content=json.dumps(quality_result(context['items'], state['passes'])), model='fake')
 
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
-    monkeypatch.setattr('app.services.question_quality.client_for_config', lambda _: SimpleNamespace(complete=review))
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
+    monkeypatch.setattr('app.plugins.assessment.question_quality.client_for_config', lambda _: SimpleNamespace(complete=review))
     location = Path(database.execute('PRAGMA database_list').fetchone()[2])
     run_batch(location, batch['id'])
     assert batch_state(database, batch['id'])['status'] == 'failed'
@@ -179,8 +179,8 @@ def test_failed_variant_quality_can_retry_frozen_batch(database, monkeypatch, ma
 
 
 def test_latest_batch_is_restored_by_fresh_entry_without_model_calls(monkeypatch, manual_batches):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
     with TestClient(app) as client:
         connection = connect_database(app.state.database_path)
         pool(connection, 3, 'code')
@@ -204,7 +204,7 @@ def test_latest_batch_is_restored_by_fresh_entry_without_model_calls(monkeypatch
 
 
 def test_empty_confirmed_draw_uses_empty_state_copy(monkeypatch, manual_batches):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         connection = connect_database(app.state.database_path)
         pool(connection, 1, 'code')
@@ -229,15 +229,16 @@ def test_restart_releases_only_interrupted_batch_model_lease(database, monkeypat
     database.commit()
     batch = queue_batch(database, spec(), 'crash')
     location = Path(database.execute('PRAGMA database_list').fetchone()[2])
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=lambda *a, **k: (_ for _ in ()).throw(RuntimeError('synthetic outage'))))
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=lambda *a, **k: (_ for _ in ()).throw(RuntimeError('synthetic outage'))))
     run_batch(location, batch['id'])
     database.execute("UPDATE free_practice_batch SET status='running'")
     database.execute("UPDATE model_job SET status='running'")
     database.commit()
-    interrupt_batches(database)
+    interrupt_model_jobs(database)
+    interrupt_free_batches(database)
     assert batch_state(database, batch['id'])['status'] == 'interrupted'
     assert database.execute('SELECT status FROM model_job').fetchone()[0] == 'failed'
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
     retry_batch(database, batch['id'])
     run_batch(location, batch['id'])
     assert batch_state(database, batch['id'])['status'] == 'complete'
@@ -261,8 +262,8 @@ def test_empty_new_draw_replaces_and_retires_previous_batch(database, manual_bat
 
 
 def test_v9_migration_preserves_legacy_free_tasks_and_backup(database):
-    from app.services.free_practice import add_free_practice
-    from app.services.tasks import create_daily_plan
+    from app.plugins.free_practice.free_practice import add_free_practice
+    from app.plugins.today.tasks import create_daily_plan
     pool(database, 1, 'code')
     plan = create_daily_plan(database, local_today(), 0, 0, {}, 'legacy')
     result = add_free_practice(database, plan['plan_id'], '', 1, 'legacy-free', False, True, question_type='code')
@@ -296,7 +297,7 @@ def test_bad_batch_does_not_create_jobs_or_block_other_panel(monkeypatch, manual
 
 @pytest.mark.parametrize('source', ['original', 'variant'])
 def test_committed_tasks_recover_after_batch_receipt_crash(database, monkeypatch, manual_batches, source):
-    from app.services.free_requests import execute_free_request
+    from app.plugins.free_practice.free_requests import execute_free_request
     pool(database, 3, 'code')
     database.commit()
     body = {**spec(), 'question_source': source}
@@ -304,11 +305,11 @@ def test_committed_tasks_recover_after_batch_receipt_crash(database, monkeypatch
     def complete(*args, **kwargs):
         calls.append(1)
         return fake_client(*args, **kwargs)
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=complete))
-    def fail_after_commit(*args):
-        execute_free_request(*args)
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=complete))
+    def fail_after_commit(*args, **kwargs):
+        execute_free_request(*args, **kwargs)
         raise RuntimeError('process stopped before batch receipt was saved')
-    monkeypatch.setattr('app.services.free_batches.execute_free_request', fail_after_commit)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.execute_free_request', fail_after_commit)
     batch = queue_batch(database, body, 'commit-then-crash')
     location = Path(database.execute('PRAGMA database_list').fetchone()[2])
     run_batch(location, batch['id'])
@@ -316,8 +317,9 @@ def test_committed_tasks_recover_after_batch_receipt_crash(database, monkeypatch
     calls_before = len(calls)
     database.execute("UPDATE free_practice_batch SET status='running',result_json=NULL")
     database.commit()
-    interrupt_batches(database)
-    monkeypatch.setattr('app.services.free_batches.execute_free_request', execute_free_request)
+    interrupt_model_jobs(database)
+    interrupt_free_batches(database)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.execute_free_request', execute_free_request)
     retry_batch(database, batch['id'])
     run_batch(location, batch['id'])
     result = batch_state(database, batch['id'])
@@ -327,14 +329,14 @@ def test_committed_tasks_recover_after_batch_receipt_crash(database, monkeypatch
     assert len(calls) == calls_before
 
 
-def test_exported_batches_restore_results_and_interrupted_requests(database, monkeypatch, manual_batches, tmp_path):
+def test_exported_batches_restore_results_and_interrupted_requests(database, monkeypatch, manual_batches, tmp_path, plugin_host):
     import zipfile
 
-    from app.services.exports import export_learning_data, verify_export
+    from app.core.exports import export_learning_data, verify_export
     pool(database, 3, 'code')
     pool(database, 3, 'theory')
     database.commit()
-    monkeypatch.setattr('app.services.module_jobs.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
+    monkeypatch.setattr('app.core.model_execution.client_for_config', lambda _: SimpleNamespace(complete=fake_client))
     batch = queue_batch(database, spec(), 'saved-batch')
     run_batch(Path(database.execute('PRAGMA database_list').fetchone()[2]), batch['id'])
     pending = queue_batch(database, spec('theory'), 'queued-batch')
@@ -346,7 +348,8 @@ def test_exported_batches_restore_results_and_interrupted_requests(database, mon
         saved.extractall(restored)
     connection = connect_database(restored / 'learning.db')
     try:
-        interrupt_batches(connection)
+        plugin_host(connection)
+        interrupt_free_batches(connection)
         state = practice_state(connection)
         assert state['code']['result_batch']['id'] == batch['id']
         assert len(state['code']['result_batch']['result']['tasks']) == 1

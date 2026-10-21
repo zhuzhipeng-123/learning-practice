@@ -2,9 +2,9 @@ import sqlite3
 from datetime import UTC, date, datetime
 
 from app.domain import QuestionDraft, Submission
-from app.services.practice import start_attempt, submit_code
-from app.services.sync import publish_snapshot
-from app.services.tasks import create_daily_plan
+from app.learning.practice import start_attempt, submit_code
+from app.learning.sync import publish_snapshot
+from app.plugins.today.tasks import create_daily_plan
 from tests.helpers import add_source
 
 
@@ -89,5 +89,6 @@ def test_two_syncs_keep_task_history_and_old_basis(database: sqlite3.Connection)
     )
     assert stored_task["question_version_id"] == first_version["id"]
     assert stored_attempt["question_version_id"] == first_version["id"]
+    assert stored_attempt['id'] == result['attempt_id']
     assert stored_round["review_basis_id"] == first_version["review_basis_id"]
     assert stored_task["status"] == "completed"

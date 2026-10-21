@@ -11,7 +11,7 @@ from app.routes.error_pages import error_response
 def source_signature(root):
     files = []
     for path in root.rglob('*'):
-        if path.suffix not in {'.py', '.html', '.js', '.css'} or not path.is_file():
+        if path.suffix not in {'.py', '.html', '.js', '.css', '.json'} or not path.is_file():
             continue
         stat = path.stat()
         with path.open('rb') as source:

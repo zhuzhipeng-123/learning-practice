@@ -2,9 +2,277 @@
 
 ## Summary
 
+October 22 production restart was explicitly authorized by the user, with a local
+commit after verification and no push. The production database was already schema
+v29 before this operation; do not claim a new v18-to-v29 production migration.
+The official launcher reloaded current code after verified frozen backups and an
+isolated copy rehearsal. Thirteen HTTP entrypoints and 32 static resources passed;
+647 questions, 926 versions and all saved answers/notes/interviews/review facts stayed
+unchanged. Only ten expired pending daily/free tasks retired normally after midnight.
+Real Feishu synchronization, model calls and online benchmarks were not exercised.
+
+D16 passed isolated synthetic acceptance, including per-attempt personal notes,
+inability reasons and supplementary comments for code and theory questions,
+including review-origin tasks. Theory answer and explicit-unable submissions retain
+notes independently of answer text; old-response cleanup compares shared draft storage.
+Keep notes separate from answer text, preserve frozen retry payloads and newer drafts,
+and retain historical attempts rather than overwriting them.
+
+D14 passed isolated synthetic acceptance: follow-up and feedback use frozen materials and saved user
+turns through the existing model executor. Answer saving commits before model
+dispatch. Retry retains the original request/configuration; stale follow-ups
+cannot append after a newer turn or session end. Feedback is immutable, cites
+actual included user quotes, distinguishes material gaps from knowledge errors,
+and never writes mastery or review passes. Default reads expose metadata only.
+Feedback history is bounded and paginated. Successful writes invalidate older
+status reads; exact repeated questions are rejected across the entire session,
+including turns omitted from the frozen model window. Schema v28 retains all
+three career purposes and immutable feedback independently of plugin code.
+D15 passed isolated synthetic acceptance. Schema v29 retains the link table and
+its ownership independently of bridge code. career_wiki owns only explicitly adopted source-to-target
+links, with source and target observations frozen before adoption. Public
+capabilities validate original records; the bridge cannot write their tables.
+Retained metadata backlinks and feedback exposure remain resident without bridge
+code. Feedback reading freezes only its active adopted targets: direct questions,
+or a topic's direct questions plus current revision citations, never its subtree.
+Adoption itself never exposes material, creates practice, or changes learning facts.
+
+P08 passed isolated synthetic acceptance. Exact-file cleanup removed verified
+redundant scripts after a sanitized current-source rehearsal and hash-checked
+private recovery copies. Keep live entrypoints, B4 tools, private files, data,
+backups and unique evidence; any further cleanup requires its own per-file audit.
+The retained semantic benchmark must bind its declared plugin runtime and ship
+its synthetic cases under scripts/fixtures; offline acceptance replaces only the
+external model boundary. No real online benchmark is authorized by cleanup.
+
 Build a local personal learning, practice, and review web app. Feishu owns original questions, source references, and source categories. This app owns learning facts and derived interview questions.
 
-The authoritative design is `docs/original-learning-app-plan.md`. Do not treat that design as already implemented or tested.
+The original design is `docs/original-learning-app-plan.md`. The current execution
+handoff is `docs/project-review-and-implementation-plan.md`, sections 10.3 and 12.
+Do not treat a design or prototype as already implemented or tested.
+
+## October 20 active handoff
+
+October 20 user revision supersedes PDF-import requirements: career is manually
+maintained experience cards. Project and internship are the two default sections;
+each experience has its own box, more cards and custom section types are supported.
+No PDF extraction feature, parser dependency, parser process or import queue. An
+optional one-time PDF original may be stored as a private immutable attachment only.
+Explicitly confirm an immutable snapshot of the filled cards for later interviews;
+card edits never rewrite an older snapshot. Manual input is labelled as such, not
+verified by the attached PDF. Preserve CAS, frozen receipts, drafts and full backup.
+Plugin exception handlers must be effective on the first HTTP request of every
+normal serving lifetime. Rebuild the host middleware cache after startup assembly
+and invalidate it after shutdown restoration; never change modules during requests.
+D13 passed isolated synthetic acceptance: career_interview owns independent frozen
+sessions and append-only turns, never a knowledge question/task. Choose one to three
+confirmed experiences or optional claims; evidence and JD are optional. Preview only
+selected text, then freeze it and the opening job atomically. GETs never dispatch or
+expose answers/checkpoints. Answers save independently before later follow-up; old
+receipts recover before mutable-state checks. A changed question needs explicit draft
+rebasing. Shared runtime/lease ownership prevents late adoption. Explicit reads freeze
+their response; no mastery/pass writes. Reject NUL and invalid UTF-8 input before storage;
+question JSON uses the same explicit 120000-character serialized budget in validation
+and schema. Startup/backup retain private interview tables and model ownership when code is absent.
+
+D12 passed isolated synthetic acceptance: claims bind exact spans of confirmed manual text, or explicitly
+label a manual addendum without a span. Evidence is user-supplied material, never a
+truth verdict. Replacements retain old evidence; JD edits create immutable versions.
+Project/internship boxes remain the primary flow; evidence and JD are optional.
+Unavailable career pages/APIs retain their module identity even when code is absent,
+so a temporary 404 cannot discard a frozen uncertain request. Selected-context
+previews include every substantive chosen field, with per-fragment removal.
+
+October 20 user clarification: code and theory question views must show the
+original first- and second-level headings above a third-level question, with
+usable source traceback where available. Derive levels from the saved source
+snapshot for the displayed frozen version; do not guess levels by splitting
+Wiki display paths or use the current source tree for an old task. Missing old
+provenance is explicit. Include this shared display in D08 page acceptance.
+
+D09 passed isolated synthetic acceptance: a resident-data-only Wiki relation projection and server-rendered SVG/list.
+One graph page contains the selected topic plus at most 29 unique one-hop neighbors;
+every direct relation to those neighbors remains represented, with total/remaining
+counts and neighbor pagination. Navigation containment, directed prerequisites and
+symmetric related edges stay distinct; shared questions never imply prerequisites.
+Backlinks list other current notes citing this topic's directly associated questions,
+with titles/counts only, never body/answers or extra exposure. Tree traversal is
+hierarchical and stable; mobile tree/graph start collapsed with usable plain links.
+
+D10 passed isolated synthetic acceptance. Suggestions must be read-only, use active frozen rounds and the shared complete
+independent-pass eligibility check. Compute exact UTC order from submitted attempts,
+not the earliest daily pass; preserve stored activity dates and all three exposure
+channels. Suggestions never create tasks, learning facts or scheduling tables.
+
+D08 passed isolated synthetic acceptance: the Wiki page and explicit note reveal/edit workflow are available in current code. Default GET
+must never serialize body text or saved answers. Reveal freezes topic/revision and
+only direct links plus revision citations, with one immutable receipt/exposure time.
+The original-heading context is a resident read-only projection of each frozen
+question version's source snapshot, for both code and theory and proven derived
+ancestors. Never infer H1/H2 from category strings or a newer source tree.
+
+D07 passed isolated synthetic acceptance. Wiki evidence is a read-only projection, never a new mastery
+score or learning write. Use the current version's basis and the latest submitted
+attempt by exact UTC time then rowid; late evaluations cannot supersede newer
+answers. Keep self-assessment, adopted evaluation, review rounds and material
+availability distinct. Default evidence excludes answers/reference excerpts.
+Batch reads and deduplicate shared questions, including unavailable material.
+
+D06 passed isolated synthetic acceptance. Wiki classification is a local explicit preview/adopt command,
+not a source-sync hook. Freeze the complete eligible Feishu theory pool, semantic
+paths, source identities, rules and Wiki versions/links; reject stale previews in
+one transaction. Keep existing links and question identities. Default taxonomy
+identities are stable and never inferred by matching user-edited topic titles.
+The pool includes every published current Feishu theory question, including
+missing/deleted sources and incomplete material; those are separate status axes,
+not grounds to drop historical questions. Prefer active non-migrated bindings,
+otherwise retain an unambiguous non-migrated historical binding. Missing or
+ambiguous provenance fails clearly. No candidates, code or derived questions are
+automatically classified. Seven default roots and material-backed children are
+created only on explicit adoption; existing notes/links/archives remain intact.
+
+D05 passed isolated synthetic acceptance: Wiki private tables use stable topic identities, immutable
+manual revisions and citations, versioned mutations and frozen request receipts.
+Navigation and prerequisite cycles are rejected independently. Archive is soft;
+no Wiki command may rewrite original question content or learning outcomes.
+New Wiki tables and their ownership enter the same migration and backup contract.
+No Wiki page is advertised before the later page batch is accepted.
+Schema v24 registers all six retained Wiki tables. Revisions are sealed once;
+citations cannot be appended after sealing, and duplicate-ID INSERT guards reject
+SQLite REPLACE on stable topics, revisions and audit events. Event details keep
+bounded exposure counts/fingerprints rather than unbounded question ID lists.
+
+D04 passed isolated synthetic acceptance: source aliases are presentation only. Prefer
+an explicit alias, current active Wiki path, then a real root page title; use
+readable unnamed document labels otherwise. Never use a question title or an
+internal document ID as the displayed source name. Alias writes freeze revision
+and request identity; they cannot change scope values, catalog selection identity,
+source/question IDs, frozen batches, or learning facts. Schema v23 owns source_display
+under sources; alias writes use a connection without implicit retirement, and
+source-name reads remain resident when the source workflow is unavailable.
+
+P07 acceptance runs against sanitized temporary source copies with actual plugin
+directories removed. Architecture checks cover resident and sibling imports;
+new model handlers must declare their own bounded settings through the core
+contribution contract, without editing another business plugin or adding a
+parallel execution path. Test-only plugins never enter the shipped default set.
+
+P06 passed isolated synthetic acceptance: module settings persist desired state with a
+revision and frozen request receipt; the serving lifetime's effective set stays
+fixed. State reads and dependency previews must not import modules or dispatch
+work. Startup recovery stays resident even when source/free/model code is absent.
+
+P05 passed isolated synthetic acceptance: knowledge_interview, assessment and reflection
+own their removable routes and model handlers. Protected saved evidence reads stay
+resident. Every model purpose must resolve an explicit registered handler and
+persist its owner; an unknown purpose must never create or dispatch a job.
+
+The user requested a detailed plan and visual prototype for later implementation.
+D01, D02, P01, D03, P02, P03, P04, P05, P06, P07, D04, D05, D06, D07, D08, D09, D10, D11, D12, D13, D14, D15, P08 and D16 are implemented and verified in isolated synthetic acceptance.
+All 24 ordered batches passed their local gates. The synthetic v18 upgrade preserves
+published old columns; installed backup restoration retains all 65 tables and
+historical assets with missing module code. Final regression: 1162 Python tests,
+17 Node groups and Ruff; actual browser checks include four viewport sizes,
+conflicting tabs, failed follow-up recovery and saved practice/review notes.
+The subsequent October 22 user-authorized port 8000 restart passed production read
+checks; future source alignment, online model benchmarks and unrelated production
+operations still require their own authorization.
+Detailed evidence and historical batch order remain in section 10.3:
+P03 source children, analysis batches and summary writes inherit the frozen parent
+runtime token; an ended runtime cannot borrow a newly bound runtime or overwrite
+its recovery state. Today/free/review now own their entrypoints and resources;
+shared plans, task allocation and existing evidence protections stay in learning.
+Schema v21 transfers only free_practice_batch ownership. Schema v22 persists
+model_job.owner_plugin_id and known-purpose ownership; unknown legacy purposes
+stay diagnostic and cannot dispatch. Core execution has no interview fallback.
+An opening freezes its parent runtime through model completion and session
+publication; reenabling requires explicit recovery. The active conversation GET
+belongs to knowledge_interview, while protected dialogue/reference POSTs remain
+resident and record exposure. Assessment-off retains theory save/manual adoption;
+reflection has its own page and an optional Today slot. Disabled Today shows a
+core module home. Free requests freeze one owner through selection, allocation,
+publication and receipt writes. A whole lifespan restores router lifespan wrappers.
+D01, D02, P01, D03, P02-P07, D04-D15, P08, D16; finish one batch before stopping. This supersedes the
+historical C-only queue below, not unrelated learning and data protections.
+Use `docs/implementation-prompt.md` for the current one-batch execution contract.
+October 19 user authorization supersedes the stop-after-one-batch instruction:
+continue the entire ordered queue, completing each batch's acceptance before the
+next, and notify the user when all work is verified. Keep the original isolation,
+publication and production-operation boundaries.
+
+Interview reference availability must inspect frozen text and the reference-role
+material closure together. Archived image/table/Sheets-only references are viewable
+with explicit exposure, not absent; missing/corrupt material stays incomplete.
+Viewing and explicit reference generation share this existence check, and neither
+material-only nor incomplete references authorize automatic scoring or replacement.
+
+Extend the existing application incrementally. Business modules must be independently
+enabled, disabled and removable within this repository; external plugin packages and
+hot unloading are out of scope. Keep one implementation per entry point, with no
+new legacy aliases or parallel compatibility implementations. Retain learning facts
+and the transactional migration chain. Shared learning protections, asset ownership,
+model execution and backup remain available independently of removable page modules.
+Plugin configuration takes effect on normal restart; disabled code must not dispatch
+work. Deleting plugin code is not permission to delete its saved data or assets.
+P01 registry contract: plugin.json is validated before any plugin import. Contract
+version 1 declares version, entrypoint, provides/requires/optional, model purposes,
+table/asset ownership and navigation. Build returns PluginSpec; its actual public
+capabilities and purposes must exactly match the declaration. Required dependencies
+determine import order; optional capabilities are resolved without importing siblings.
+Present optional providers are ordered before consumers; any declared dependency
+cycle is a configuration error. A disabled optional provider is never imported.
+Core owns assembly and rejects duplicate routes, purposes, capabilities and ownership.
+Sample plugin code stays in sanitized test fixtures, not the default enabled set.
+Persistent ownership is independent of the enabled/code-present set. Register all
+published tables and immutable assets before business records reference them; retain
+historical table, asset-prefix and model-purpose ownership on manifest refresh.
+Backups use only current schema and format_version=2, with full frozen table counts
+and a files map (path, sha256, byte_size, kind). Old archives remain untouched and
+require their matching historical code. No plugin import is needed for verification.
+Plugin assets use content-addressed files below each declared <id>/assets prefix;
+the registry is the sole authority for their paths, sizes and digests. Never replace
+registered asset bytes or infer deletion from a disabled/missing plugin.
+Asset admission and backup use the same portable path restrictions, including
+forbidden secret paths and case-insensitive path collisions, before registration.
+Shared learning commands live in app/learning and may not import removable
+business workflows. Request idempotency and backup belong to core; request-time
+expiry, frozen answer/interview protection, evidence, exposure, review accounting,
+reflection invalidation and historical migrations remain usable without plugins.
+New read-only pages use a query-only SQLite dependency without expiry writes.
+The sources plugin owns source management routes, resources and startup recovery.
+Its absence must not import source work or prevent local published-question use.
+Saved source projections and URL validation remain resident; model infrastructure
+is shared and source parsing is an explicitly registered plugin handler.
+
+The model service is Agnes; retain `AGNES_API_KEY`, the existing HTTP adapter,
+frozen requests, lease ownership and shared cooldown. Section 12.16 specifies model
+uses and deterministic boundaries. Wiki states are projections of existing evidence,
+not new mastery scores; original theory sources and local Wiki notes remain distinct.
+The default private resume is configured in ignored `local-config.career.json`.
+Read that configuration when resume work is requested; never commit the private path,
+resume text, contact details or real resume fixtures. D11 scope is manual experience cards and immutable confirmed snapshots;
+there is no PDF parser. Optional original bytes must be registered immutably and
+retained in full backups, without private source paths in saved rows or responses.
+
+October 17 review passed 649 Python tests, nine Node groups and Ruff, but reproduced
+two defects. D01 now preserves retired practice drafts while allowing already-open
+interviews to continue, with separate code assessment attempts. D02 now inspects frozen text and reference-role material closure, including
+archived bytes, before viewing or generating an answer. The interactive mockup
+is not product acceptance. Use isolated synthetic data for all
+implementation acceptance; production data, Feishu, real Agnes and port 8000 require
+their own authorization. Update this file, README.html and IMPLEMENTATION_STATUS.md
+factually when a batch changes implementation; keep progress only in section 10.3.
+
+The user also requires obsolete-script cleanup. P08 (section 12.17) performs a
+per-file ownership, reference and purpose audit before exact-path deletion, then
+verifies retained tests, CLI entrypoints and the installed wheel. Remove verified
+redundancy, not merely old-looking files. Preserve active seed/install/restore/service
+entrypoints, B4 regression tools, migrations, fixtures and unique evidence. Never
+clear .runtime/work/11 wholesale or delete data, secrets, backups or unknown user
+files. Candidate scripts are not pre-approved deletions; record why each is removed
+or retained. P08 removed only the verified exact-file whitelist; its audit, hashes and private
+recovery locations are retained under ignored .runtime/p08-audit. No broad directory
+cleanup or private-data deletion is authorized.
 
 ## Offline closeout
 
@@ -34,9 +302,10 @@ Read-only candidate audit found 17 unique exact prompt/reference matches, 22 cha
 texts and 20 blank references; these are review cues, not approved identity decisions.
 The user explicitly deferred another formal theory Wiki alignment on October 2.
 Do not run the prepared alignment script without a new authorization.
-The user's separately confirmed dependency restart was rejected by automatic
-approval before execution. The retained 8000 service remains healthy but has not
-reloaded the new dependencies; leave that restart to the user without a workaround.
+Historically, the user's separately confirmed dependency restart was rejected by
+automatic approval before execution; no workaround was attempted. A new explicit
+October 22 authorization later allowed the official launcher restart, which passed
+health, current-resource and preserved-data checks.
 
 ## September 19 review implementation
 
@@ -202,10 +471,14 @@ A new interview may reuse an unfinished daily or free-practice task only on
 that task's Shanghai plan date; older tasks retain their saved state but cannot
 receive a new interview answer. Explicitly opened existing interview sessions
 remain continuous across dates.
-An interview must not complete a task while the task has an unsubmitted
+An interview must not complete an active task while the task has an unsubmitted
 practice attempt, including when that attempt starts after the interview
 session opens. Keep the draft and return a recoverable conflict; random
 interview pools should skip those questions when another choice exists.
+A rollover-retired task's draft must not block its already-open active interview.
+Keep that attempt unchanged, including during later code self-assessment; record
+the interview assessment in its own attempt. Never reactivate the retired task,
+create a new daily task, or reopen an interview ended by explicit batch replacement.
 The current local repair queue is C01-C12 in section
 10.2 of `docs/project-review-and-implementation-plan.md`, with reproduction steps,
 scope and acceptance contracts in section 11. `docs/implementation-prompt.md` is
@@ -305,7 +578,10 @@ after unbounded collection.
 - SQLite with versioned migrations and foreign keys enabled
 - `app/adapters/`: external process and HTTP boundaries
 - `app/parsers/`: Feishu block parsing and confirmed bindings
-- `app/services/`: business transactions
+- `app/core/`: plugin assembly, model execution, idempotency and backup
+- `app/learning/`: resident learning facts and shared protections
+- `app/plugins/<id>/`: optional business routes, workflows and owned resources
+- `app/services/`: remaining business workflows pending their scheduled migration
 - `app/storage/`: schema, migrations, and database access
 - `tests/fixtures/`: small sanitized source and failure fixtures
 

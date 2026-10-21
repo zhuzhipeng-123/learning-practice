@@ -27,6 +27,13 @@ def error_response(request, status, message, title='这一页暂时无法打开'
 def configure_error_pages(app):
     @app.exception_handler(HTTPException)
     async def http_error(request, error):
+        if error.status_code == 404:
+            from app.core.module_settings import unavailable_link
+            missing = unavailable_link(request.url.path, getattr(request.app.state, 'plugins', None))
+            if missing:
+                return error_response(request, 404,
+                    f"{missing['label']}模块当前不可用。请在设置中检查启用状态与依赖，正常重启后再打开；已有学习记录和资产保留。",
+                    '模块当前不可用', module_id=missing['id'])
         if not is_page(request):
             return await http_exception_handler(request, error)
         messages = {404: ('没有找到这一页', '链接可能已失效或地址不正确。返回今天，也可以从历史记录重新找到这道题。'),
@@ -37,5 +44,10 @@ def configure_error_pages(app):
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
         if not is_page(request):
-            return await request_validation_exception_handler(request, error)
+            try:
+                return await request_validation_exception_handler(request, error)
+            except UnicodeEncodeError:
+                # FastAPI echoes invalid input; an unpaired surrogate cannot be UTF-8 encoded.
+                return error_response(request, 422,
+                    '请求含无效Unicode文字，请移除后重试；原记录保留。', request_state='failed')
         return error_response(request, 422, '日期、页码或筛选条件不正确。请从今天或复习库重新进入。', '页面地址有误')

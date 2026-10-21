@@ -5,11 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core.model_jobs import ModelJobError
 from app.domain import Submission
-from app.services.free_practice import add_free_practice
-from app.services.interview import end_session, start_session
-from app.services.model_jobs import ModelJobError, run_evaluation_job
-from app.services.practice import (
+from app.learning.interview import end_session, start_session
+from app.learning.practice import (
     add_theory_to_review,
     adopt_theory_evaluation,
     expose_answer,
@@ -17,8 +16,10 @@ from app.services.practice import (
     submit_code,
     submit_theory,
 )
-from app.services.review import enter_review
-from app.services.tasks import create_daily_plan
+from app.learning.review import enter_review
+from app.plugins.assessment.evaluation_jobs import run_evaluation_job
+from app.plugins.free_practice.free_practice import add_free_practice
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database, initialize_database
 from tests.test_later_phases import seed_questions
 from tests.test_practice_review import make_plan, seed_question

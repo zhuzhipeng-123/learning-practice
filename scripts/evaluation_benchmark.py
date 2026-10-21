@@ -5,13 +5,20 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+from fastapi.templating import Jinja2Templates
+
+from app.core.llm_config import get_module_config
+from app.core.model_execution import run_module_job
+from app.core.model_jobs import ModelJobError
+from app.core.plugin_runtime import application_registry, bind_runtime, release_runtime
 from app.domain import QuestionDraft, Submission
-from app.services.learning_clock import local_today
-from app.services.llm_config import get_module_config
-from app.services.model_jobs import ModelJobError, run_evaluation_job
-from app.services.practice import start_attempt, submit_theory
-from app.services.sync import publish_snapshot
-from app.services.tasks import add_tasks, create_daily_plan
+from app.learning.api import LearningAPI
+from app.learning.learning_clock import local_today
+from app.learning.practice import start_attempt, submit_theory
+from app.learning.sync import publish_snapshot
+from app.learning.task_allocation import add_tasks
+from app.plugins.assessment.evaluation_jobs import run_evaluation_job
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database, initialize_database
 
 
@@ -20,8 +27,25 @@ def run_benchmark(directory):
     if (directory / 'learning.db').exists():
         raise ValueError('Use a fresh benchmark directory; existing data is never overwritten.')
     connection = connect_database(directory / 'learning.db')
-    initialize_database(connection)
-    cases = json.loads((Path(__file__).resolve().parents[1] / 'tests/fixtures/evaluation_cases.json').read_text(encoding='utf-8'))
+    bound = False
+    try:
+        initialize_database(connection)
+        application = Path(__file__).resolve().parents[1] / 'app'
+        registry = application_registry(connection, application / 'plugins', {
+            'core.templates': Jinja2Templates(directory=application / 'templates'),
+            'core.model': run_module_job, 'learning.public': LearningAPI(),
+        })
+        bind_runtime(connection, registry)
+        bound = True
+        cases = json.loads((Path(__file__).with_name('fixtures') / 'evaluation_cases.json').read_text(encoding='utf-8'))
+        return _run_benchmark(connection, directory, cases)
+    finally:
+        if bound:
+            release_runtime(connection)
+        connection.close()
+
+
+def _run_benchmark(connection, directory, cases):
     connection.execute("INSERT INTO source(id,document_id,wiki_url,question_type) VALUES ('benchmark','synthetic','https://example.test','theory')")
     connection.commit()
     drafts = [QuestionDraft('benchmark', 'synthetic', 'theory', 'feishu', case['id'], (case['id'],), (case['id']+'-ref',),
@@ -50,7 +74,6 @@ def run_benchmark(directory):
                 continue
             report['cases'].append(outcome)
     finally:
-        connection.close()
         (directory / 'results.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     return report
 

@@ -4,7 +4,7 @@ from collections import deque
 from urllib.parse import urlsplit
 
 from app.adapters.lark_cli import LarkCliError
-from app.services.sync import SyncIntegrityError
+from app.learning.sync import SyncIntegrityError
 
 
 def read_wiki_tree(client, url, identity):

@@ -6,14 +6,16 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from app.learning.source_catalog import source_prefix
+from app.learning.sync import publish_snapshot
 from app.main import app
 from app.parsers.docx import parse_docx_blocks
-from app.services.bootstrap import register_initial_sources
-from app.services.sources import inspect_and_register_source, register_source
-from app.services.sync import publish_snapshot
-from app.services.wiki_sources import reconcile_tree, source_prefix
+from app.plugins.sources.bootstrap import register_initial_sources
+from app.plugins.sources.sources import inspect_and_register_source, register_source
+from app.plugins.sources.wiki_sources import reconcile_tree
 from app.storage.database import connect_database
-from app.storage.migrations import MIGRATION_18, migrate
+from app.storage.migrations import CURRENT_VERSION, MIGRATION_18, migrate
+from tests.helpers import remove_migrations_after
 from tests.test_docx_parser import heading, text_block
 from tests.test_source_scope_upgrade import SourceClient
 
@@ -35,8 +37,8 @@ def test_v17_migration_keeps_ambiguous_wiki_child_unclassified(database, tmp_pat
     reconcile_tree(database, parent, _tree('WikiDoc'))
     database.execute('INSERT INTO source_tree_member VALUES (?,?,?,?,?,?,?,0)',
                      (parent_id, 'DocxNode', docx_id, 'docx', 'Docx', 'Parent > Docx', 'active'))
-    database.execute('DROP TABLE IF EXISTS source_provenance')
-    database.execute('DELETE FROM schema_version WHERE version=18')
+    remove_migrations_after(database, 17)
+    database.execute('DELETE FROM schema_version WHERE version>=18')
     database.commit()
 
     migrate(database)
@@ -44,14 +46,14 @@ def test_v17_migration_keeps_ambiguous_wiki_child_unclassified(database, tmp_pat
     origins = {row['source_id']: row['origin'] for row in database.execute('SELECT * FROM source_provenance')}
     assert origins[parent_id] == origins[docx_id] == 'explicit'
     assert origins[wiki_id] == 'legacy_unknown'
-    assert database.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 18
+    assert database.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == CURRENT_VERSION
     assert len(list(tmp_path.glob('pre-migration-v17-*.db'))) == 1
 
 
 def test_v17_provenance_migration_rolls_back_and_keeps_backup(database, tmp_path, monkeypatch):
     source_id = register_source(database, 'https://team.feishu.cn/wiki/ParentNode', 'ParentDoc', 'theory')
-    database.execute('DROP TABLE source_provenance')
-    database.execute('DELETE FROM schema_version WHERE version=18')
+    remove_migrations_after(database, 17)
+    database.execute('DELETE FROM schema_version WHERE version>=18')
     database.commit()
     monkeypatch.setattr('app.storage.migrations.MIGRATION_18',
                         [*MIGRATION_18, 'INSERT INTO missing_migration_table VALUES (1)'])
@@ -102,7 +104,7 @@ def test_initial_source_config_confirms_existing_ambiguous_source(database, monk
     source_id = register_source(database, 'https://team.feishu.cn/wiki/ChildNode', 'ChildDoc', 'theory')
     database.execute("UPDATE source_provenance SET origin='legacy_unknown' WHERE source_id=?", (source_id,))
     database.commit()
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', lambda: [
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', lambda: [
         (source_id, 'ChildDoc', 'https://team.feishu.cn/wiki/ChildNode', 'theory')])
 
     register_initial_sources(database)
@@ -135,13 +137,13 @@ def test_ambiguous_legacy_wiki_child_pauses_without_claiming_deletion(database):
 
 
 def test_ambiguous_source_page_can_confirm_independent_entry(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
 
     class InspectChild:
         def run_read(self, _args):
             return SimpleNamespace(data={'type': 'docx', 'token': 'ChildDoc'})
 
-    monkeypatch.setattr('app.services.sources.LarkCliClient', InspectChild)
+    monkeypatch.setattr('app.plugins.sources.sources.LarkCliClient', InspectChild)
     child_url = 'https://team.feishu.cn/wiki/ChildNode'
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
@@ -169,7 +171,7 @@ def test_ambiguous_source_page_can_confirm_independent_entry(monkeypatch):
 
 
 def test_legacy_wiki_child_can_be_confirmed_as_independent_docx(database, monkeypatch):
-    from app.services.source_refresh import queue_source_refresh, source_status
+    from app.plugins.sources.source_refresh import queue_source_refresh, source_status
 
     parent_id = register_source(database, 'https://team.feishu.cn/wiki/ParentNode', 'ParentDoc', 'theory')
     child_id = register_source(database, 'https://team.feishu.cn/wiki/ChildNode', 'ChildDoc', 'theory')
@@ -206,8 +208,8 @@ def test_legacy_wiki_child_can_be_confirmed_as_independent_docx(database, monkey
     assert child_id not in statuses[parent_id]['member_source_ids']
 
     scheduled = []
-    monkeypatch.setattr('app.services.source_refresh._schedule_run',
-                        lambda _location, source_id, _run_id, _note: scheduled.append(source_id))
+    monkeypatch.setattr('app.plugins.sources.source_refresh._schedule_run',
+                        lambda _location, source_id, _run_id, _note, _owner: scheduled.append(source_id))
     queue_source_refresh(database, child_id, force=True, request_key='independent-child')
     assert scheduled == [child_id]
     queue_source_refresh(database, force=True, request_key='whole-tree')

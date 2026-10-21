@@ -1,0 +1,79 @@
+import json
+import sqlite3
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
+
+from app.core.pages import page_context
+from app.learning.dashboard import heatmap, theory_document_options
+from app.learning.learning_clock import local_today
+from app.learning.source_status import saved_source_status as source_status
+from app.storage.dependencies import get_database
+
+Database = Annotated[sqlite3.Connection, Depends(get_database)]
+
+
+def configure_pages(templates, reflection_module=None):
+    router = APIRouter()
+    @router.get("/", response_class=HTMLResponse)
+    def today_page(request: Request, database: Database):
+        from app.learning.theory_scope import document_scope_ids, theory_catalog
+        today = local_today()
+        plans = database.execute(
+            "SELECT p.*, COUNT(t.id) AS assigned, "
+            "SUM(CASE WHEN t.status='completed' THEN 1 ELSE 0 END) AS completed "
+            "FROM daily_plan p LEFT JOIN task t ON t.plan_id=p.id AND t.status!='cancelled' "
+            "GROUP BY p.id ORDER BY p.plan_date DESC LIMIT 7"
+        ).fetchall()
+        tasks = database.execute(
+            "SELECT t.*, v.prompt, q.question_type, (SELECT s.id FROM interview_session s WHERE s.task_id=t.id ORDER BY s.rowid DESC LIMIT 1) session_id FROM task t "
+            "JOIN question q ON q.id=t.question_id "
+            "JOIN question_version v ON v.id=t.question_version_id "
+            "WHERE t.plan_id=(SELECT id FROM daily_plan WHERE plan_date=?) "
+            "AND t.status!='cancelled' AND t.target_kind='base' "
+            "ORDER BY t.created_at, t.id",
+            (today.isoformat(),),
+        ).fetchall()
+        current_plan = next((dict(plan) for plan in plans if plan['plan_date'] == today.isoformat()), None)
+        plan_id = current_plan['id'] if current_plan else None
+        from app.plugins.today.current_practice import (
+            confirmed_daily_preference_plan,
+            current_daily_batch,
+            legacy_daily_batch,
+        )
+        current_batch = current_daily_batch(database, plan_id) if plan_id else None
+        legacy_batch = legacy_daily_batch(database, plan_id) if plan_id else None
+        preference_plan = confirmed_daily_preference_plan(database, today)
+        batch_visible = bool(current_batch)
+        legacy_tasks = [task for task in tasks if task['id'] in legacy_batch['task_ids']] if legacy_batch else []
+        tasks = [task for task in tasks if task['id'] in current_batch['task_ids']] if batch_visible else []
+        base_tasks = tasks
+        base_counts = {kind: sum(task['question_type'] == kind for task in base_tasks) for kind in ('code', 'theory')}
+        catalog = theory_catalog(database)
+        saved_scope = json.loads(preference_plan['theory_scope_json'] or '{}') if preference_plan else {}
+        selected_scope = saved_scope.get('selected_ids')
+        if selected_scope is None:
+            selected_scope = [node['id'] for node in catalog['nodes'] if node['parent_id'] is None]
+        selected_scope = document_scope_ids(
+            [*catalog['nodes'], *saved_scope.get('nodes', [])], selected_scope,
+        )
+        documents = theory_document_options(database, preserved_scope=saved_scope)
+        return templates.TemplateResponse(
+            request=request,
+            name="today/today.html",
+            context=page_context(request, plans=plans, tasks=tasks, today=today,
+                                 base_tasks=base_tasks,
+                                 base_counts=base_counts, base_completed=sum(task['status'] == 'completed' for task in base_tasks),
+                                 reflection=reflection_module.read(database, today) if reflection_module else None,
+                                 reflection_template=reflection_module.template if reflection_module else None,
+                                 theory_documents=[node for node in documents if node['total']],
+                                 empty_theory_documents=[node for node in documents if not node['total']],
+                                 heatmap=heatmap(database, today, 'daily'), sources=source_status(database),
+                                 theory_scope=selected_scope, theory_catalog_version=catalog['version'],
+                                 plan_preferences=preference_plan,
+                                 current_plan=current_plan, current_batch=current_batch, batch_visible=batch_visible,
+                                 legacy_batch=legacy_batch, legacy_tasks=legacy_tasks),
+        )
+
+    return router

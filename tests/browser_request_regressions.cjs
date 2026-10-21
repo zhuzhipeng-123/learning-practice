@@ -4,10 +4,11 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../app/static/http.js'), 'utf8');
-const alignmentSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/alignment.js'), 'utf8');
+const alignmentSource = fs.readFileSync(require('node:path').join(__dirname, '../app/plugins/sources/static/alignment.js'), 'utf8');
 const materialsSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/materials.js'), 'utf8');
 const practiceSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/practice.js'), 'utf8');
-const interviewSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/interview.js'), 'utf8');
+const interviewEvidenceSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/interview_evidence.js'), 'utf8');
+const interviewSource = fs.readFileSync(require('node:path').join(__dirname, '../app/plugins/knowledge_interview/static/interview.js'), 'utf8');
 const backupSource = fs.readFileSync(require('node:path').join(__dirname, '../app/static/backup.js'), 'utf8');
 const persisted = new Map();
 const localStorage = {
@@ -258,7 +259,7 @@ async function interviewMaterialRetry() {
   },
   learningMaterials:{render:() => {rendered++;}, showLoadFailure:(target, retry) => {retryPrompt=retry;}}};
   context.window = context;
-  vm.createContext(context); vm.runInContext(interviewSource, context);
+  vm.createContext(context); vm.runInContext(interviewEvidenceSource, context); vm.runInContext(interviewSource, context);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(typeof retryPrompt, 'function', 'Interview must expose a frozen prompt retry');
   retryPrompt();
@@ -266,7 +267,7 @@ async function interviewMaterialRetry() {
   assert.equal(attempts, 2);
   assert.equal(rendered, 1);
 }
-async function interviewHistoricalCitation() {
+async function interviewHistoricalCitation(referenceState='text_only') {
   const node = tag => ({tag, dataset:{}, childNodes:[], textContent:'', hidden:false,
     addEventListener(type, handler) { this[`on${type}`]=handler; },
     append(...items) { this.childNodes.push(...items); },
@@ -278,11 +279,15 @@ async function interviewHistoricalCitation() {
   const elements=new Map([['[data-session-id]',root], ['[data-main-question]',question],
     ['#interview-reference-content',content]]);
   const store={get:()=>null, set(){}, remove(){}};
-  const requestJSON=async path=>path.endsWith('/prompt-materials') ? {materials:[]} : {
+  const calls=[];
+  const requestJSON=async path=>{ calls.push(path); return path.endsWith('/prompt-materials') ? {materials:[]} : {
     available:true, question:'Synthetic question', reference_text:'Synthetic reference', materials:[],
+    reference_state:referenceState, can_generate:false,
+    message:referenceState==='materials_only' ? '仅有参考素材' : referenceState==='incomplete' ? '参考素材存在缺口' : '',
+    gaps:referenceState==='incomplete' ? ['Synthetic archive gap'] : [],
     reference_correction:{content:'Synthetic correction',
       sources:['javascript:alert(1)','https://example.test/evidence']},
-  };
+  }; };
   const context={document:{querySelector:selector=>{
     if (!elements.has(selector)) elements.set(selector,node('div'));
     return elements.get(selector);
@@ -294,13 +299,21 @@ async function interviewHistoricalCitation() {
   context.window=context;
   vm.createContext(context); vm.runInContext(source, context);
   context.learningStore=store; context.tabLearningStore=store; context.bindDraft=()=>({clear(){}}); context.requestJSON=requestJSON;
-  vm.runInContext(interviewSource, context);
+  vm.runInContext(interviewEvidenceSource, context); vm.runInContext(interviewSource, context);
   root.onclick({target:{closest:()=>({dataset:{referenceTurn:''}})}});
   await new Promise(resolve=>setImmediate(resolve));
   const links=content.childNodes.filter(item=>item.tag==='a');
-  assert.equal(links.length,1,'Interview must not link unsafe historical citations');
-  assert.equal(links[0].href,'https://example.test/evidence');
+  assert.equal(links.length,referenceState==='incomplete' ? 2 : 1,'Interview must not link unsafe historical citations');
+  assert.ok(links.some(link=>link.href==='https://example.test/evidence'));
   assert.equal(content.childNodes.filter(item=>item.tag==='span').length,1);
+  assert.ok(!content.childNodes.some(item=>item.textContent==='为这道旧题补充参考答案'));
+  if (referenceState==='materials_only') assert.match(elements.get('#interview-reference-status').textContent,/仅有参考素材/);
+  if (referenceState==='incomplete') {
+    const retry=content.childNodes.find(item=>item.textContent==='重新读取这道题的参考素材');
+    assert.ok(retry,'Material gaps need an explicit same-question read retry');
+    await retry.onclick();
+  }
+  assert.ok(calls.every(path=>!path.endsWith('/generate')),'Viewing existing material cannot generate an answer');
 }
 async function legacyReferenceImageFailure() {
   const calls=[];
@@ -404,6 +417,7 @@ async function practiceChoice(kind) {
   assert.ok(submit, `No ${kind} submit after choosing a review basis`);
   assert.equal(JSON.parse(submit.options.body).review_choice, 'keep_existing');
   assert.equal(JSON.parse(submit.options.body).expected_review_round_id, 'observed-round');
+  assert.equal(JSON.parse(submit.options.body).note, 'A draft worth keeping');
   assert.equal(reloads, 1);
   if (kind === 'theory') {
     reviewButton.onclick(); await new Promise(resolve => setImmediate(resolve));
@@ -416,6 +430,65 @@ async function practiceChoice(kind) {
     assert.equal(reviews[0].options.body, reviews[1].options.body);
     assert.equal(context.learningStore.get(`learning-enter-review-choice-${kind}`), null);
   }
+}
+async function personalNotesRecovery() {
+  const nodes = () => ({value:'', hidden:false, disabled:false, dataset:{}, textContent:'', children:[],
+    addEventListener(type, handler){this[`on${type}`]=handler;}, after(){}, before(){}, setAttribute(){},
+    append(...children){this.children.push(...children);}});
+  const calls=[];
+  const card=nodes(); card.dataset={taskId:'note-recovery',questionId:'q',questionVersion:'v',
+    taskStatus:'in_progress',questionType:'theory'};
+  const answer=nodes(), note=nodes(), result=nodes(), submit=nodes(), question=nodes();
+  const elements={'[data-task-id]':card,'#answer':answer,'#note':note,'#answer,#note':answer,
+    '#result':result,'#submit-theory':submit,'#question-content':question};
+  const document={querySelector:s=>elements[s] || null,querySelectorAll:()=>[],createElement:nodes,addEventListener(){}};
+  let reloads=0;
+  const context={document,localStorage,sessionStorage:localStorage,crypto:{randomUUID},AbortController,
+    setTimeout,clearTimeout,location:{reload(){reloads++;}},
+    learningMaterials:{render(){},showLoadFailure(){}},renderModelText(){}};
+  context.window=context;vm.createContext(context);vm.runInContext(source,context);
+  context.requestJSON=async (path,options={})=>{
+    calls.push({path,options});
+    if(path.endsWith('/theory-submit') && calls.filter(c=>c.path.endsWith('/theory-submit')).length===1)
+      throw new Error('Saved on server, response lost');
+    return {materials:[]};
+  };
+  vm.runInContext(practiceSource,context);
+  answer.value='Independent answer'; answer.oninput();note.value='Original reason';note.oninput();
+  submit.onclick();await new Promise(resolve=>setImmediate(resolve));
+  const pending=context.learningStore.get('learning-submit-note-recovery');
+  assert.equal(pending.values.note,'Original reason');
+  answer.value='New answer draft';answer.oninput();note.value='New note draft';note.oninput();
+  const retry=result.children.find(node=>node.textContent==='重试上次提交');
+  assert.ok(retry);await retry.onclick();
+  const writes=calls.filter(c=>c.path.endsWith('/theory-submit'));
+  assert.equal(writes[0].options.body,writes[1].options.body);
+  assert.equal(writes[0].options.headers['Idempotency-Key'],writes[1].options.headers['Idempotency-Key']);
+  assert.equal(context.learningStore.get('learning-draft-note-recovery'),'New answer draft');
+  assert.equal(context.learningStore.get('learning-note-draft-note-recovery'),'New note draft');
+  assert.equal(reloads,1);
+  const key='learning-note-draft-shared';
+  context.learningStore.set(key,'Old tab note');
+  const firstInput=nodes(), otherInput=nodes();
+  const firstDraft=context.bindDraft(firstInput,key);
+  context.bindDraft(otherInput,key);
+  otherInput.value='Other tab newer note';otherInput.oninput();
+  firstDraft.clear('Old tab note');
+  assert.equal(context.learningStore.get(key),'Other tab newer note',
+    'An old successful submission must not erase another tab’s newer note');
+  context.learningStore.remove('learning-draft-note-recovery');
+  context.learningStore.remove('learning-note-draft-note-recovery');
+  context.learningStore.set('learning-submit-note-recovery', {path:'/api/tasks/note-recovery/unable-submit',
+    values:{mastery_level:'unknown',note:'Reason only, no answer'},key:'frozen-unable-key'});
+  answer.value='';note.value='';
+  const recovered={document,localStorage,sessionStorage:{getItem:()=>null,removeItem(){}},
+    crypto:{randomUUID},AbortController,setTimeout,clearTimeout,location:context.location,
+    learningMaterials:context.learningMaterials,renderModelText(){}};
+  recovered.window=recovered;vm.createContext(recovered);vm.runInContext(source,recovered);
+  recovered.requestJSON=async()=>({materials:[]});
+  vm.runInContext(practiceSource,recovered);
+  assert.equal(answer.value,'','A reason-only unable submission must not become a theory answer');
+  assert.equal(note.value,'Reason only, no answer');
 }
 async function backupCapacityError() {
   localStorage.removeItem('learning-export-request');
@@ -631,9 +704,12 @@ async function main() {
   imageLoadFailure();
   await interviewMaterialRetry();
   await interviewHistoricalCitation();
+  await interviewHistoricalCitation('materials_only');
+  await interviewHistoricalCitation('incomplete');
   await legacyReferenceImageFailure();
   await practiceChoice('code');
   await practiceChoice('theory');
+  await personalNotesRecovery();
   await backupCapacityError();
   await backupResponseLossRecovery();
   await masteryRecovery('after-write');

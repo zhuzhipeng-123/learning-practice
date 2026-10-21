@@ -6,14 +6,15 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi.testclient import TestClient
 
+from app.learning.learning_clock import local_today
+from app.learning.practice import PracticeError, add_theory_to_review, start_attempt
+from app.learning.review import exposed_recently, review_hint_flags
+from app.learning.review_tasks import start_review_task
+from app.learning.task_allocation import add_tasks
 from app.main import app
 from app.parsers.docx import parse_docx_blocks
-from app.services.learning_clock import local_today
-from app.services.practice import PracticeError, add_theory_to_review, start_attempt
-from app.services.practice_selection import validate_selection
-from app.services.review import exposed_recently, review_hint_flags
-from app.services.review_tasks import start_review_task
-from app.services.tasks import add_tasks, create_daily_plan
+from app.plugins.free_practice.practice_selection import validate_selection
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from tests.test_practice_review import seed_question
 
@@ -77,7 +78,7 @@ def test_review_entry_reuses_only_current_day_practice_tasks(
     question = seed_question(database, 'theory')
     add_theory_to_review(database, question, 'test', datetime.now(UTC))
     today = local_today()
-    monkeypatch.setattr('app.services.practice.local_today', lambda: today)
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: today)
     plan_day = today + timedelta(days=day_offset)
     if origin == 'daily':
         old_task = create_daily_plan(database, plan_day, 0, 1, {}, 'old-plan')['tasks'][0]['id']
@@ -101,14 +102,15 @@ def test_review_entry_reuses_only_current_day_practice_tasks(
 def test_review_request_from_prior_day_guides_new_click(monkeypatch):
     first_day = date(2026, 9, 11)
     second_day = first_day + timedelta(days=1)
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client, connect_database(app.state.database_path) as database:
         question = seed_question(database, 'theory')
         add_theory_to_review(database, question, 'test', datetime.now(UTC))
         old_task = create_daily_plan(database, first_day, 0, 1, {}, 'old-day')['tasks'][0]['id']
         database.commit()
-        monkeypatch.setattr('app.routes.api.local_today', lambda: first_day)
-        monkeypatch.setattr('app.services.current_practice.local_today', lambda: first_day)
+        monkeypatch.setattr('app.plugins.review.api.local_today', lambda: first_day)
+        monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: first_day)
+        monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: first_day)
         url = f'/api/questions/{question}/start-review'
         headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'lost-response'}
         first = client.post(url, headers=headers)
@@ -116,9 +118,10 @@ def test_review_request_from_prior_day_guides_new_click(monkeypatch):
         original_result = database.execute('SELECT result_json FROM idempotency_record WHERE request_key=?',
                                            ('lost-response',)).fetchone()[0]
 
-        monkeypatch.setattr('app.routes.api.local_today', lambda: second_day)
-        monkeypatch.setattr('app.services.current_practice.local_today', lambda: second_day)
-        monkeypatch.setattr('app.services.practice.local_today', lambda: second_day)
+        monkeypatch.setattr('app.plugins.review.api.local_today', lambda: second_day)
+        monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: second_day)
+        monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: second_day)
+        monkeypatch.setattr('app.learning.practice.local_today', lambda: second_day)
         replay = client.post(url, headers=headers)
         assert replay.status_code == 409
         assert '再点一次' in replay.json()['detail']
@@ -151,7 +154,7 @@ def test_topic_matching_returns_pool_larger_than_draw():
 
 
 def test_random_sampling_changes_members_and_request_retry_stays_stable(database):
-    from app.services.free_practice import add_free_practice
+    from app.plugins.free_practice.free_practice import add_free_practice
     from tests.test_student_workflow import pool
     pool(database, 20)
     plan = create_daily_plan(database, date(2026, 9, 12), 0, 0, {}, 'plan')

@@ -4,9 +4,9 @@ import pytest
 
 from app.adapters.docx_reader import DocxReader
 from app.parsers.docx import parse_docx_blocks
-from app.services.candidates import approve_candidate
-from app.services.source_sync import sync_registered_source
-from app.services.wiki_sources import reconcile_tree
+from app.plugins.sources.candidates import approve_candidate
+from app.plugins.sources.source_sync import sync_registered_source
+from app.plugins.sources.wiki_sources import reconcile_tree
 from tests.test_docx_parser import heading, text_block
 
 
@@ -113,8 +113,8 @@ def test_table_cell_heading_does_not_create_a_question_or_break_order():
 def test_legacy_multiple_active_bindings_require_explicit_owner(database, monkeypatch):
     import json
 
-    from app.services.candidates import CandidateError
-    from app.services.source_state import observe_missing_questions
+    from app.plugins.sources.candidates import CandidateError
+    from app.plugins.sources.source_state import observe_missing_questions
     _, a, b, question = migrated_question(database, monkeypatch)
     database.execute("UPDATE source_binding SET active=1,confirmation_status='confirmed' WHERE question_id=?", (question,))
     database.commit()

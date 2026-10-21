@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.model_execution import run_module_job
+from app.core.model_jobs import ModelJobError
+from app.learning.interview import add_turn, start_session
+from app.learning.interview_conversation import live_conversation
 from app.main import app
-from app.services.interview import add_turn, start_session
-from app.services.interview_conversation import live_conversation
-from app.services.model_jobs import ModelJobError
-from app.services.module_jobs import run_module_job
-from app.services.question_quality import CHECKS, code_examples, validate_quality
+from app.plugins.assessment.question_quality import CHECKS, code_examples, validate_quality
 from app.storage.database import connect_database
 from tests.test_practice_review import make_plan, seed_question
 
@@ -56,14 +56,14 @@ def test_failed_followup_status_never_retries_or_leaks_rejected_answers(database
 
 
 def test_abandoned_followup_is_recoverable_after_lease_expiry_and_restart(database):
-    from app.services.free_batches import interrupt_batches
+    from app.core.job_recovery import interrupt_model_jobs
     session, answer = interview(database)
-    database.execute("INSERT INTO model_job VALUES ('orphan',?,'interview_followup','running',0,NULL,NULL,NULL,'2026-01-01','2026-01-01')",
+    database.execute("INSERT INTO model_job(id,business_key,purpose,status,retry_count,error,next_retry_at,result_id,created_at,updated_at) VALUES ('orphan',?,'interview_followup','running',0,NULL,NULL,NULL,'2026-01-01','2026-01-01')",
                      (f'interview_followup:{session}:{answer}',))
     database.commit()
     assert live_conversation(database, session, answer)['continuation']['status'] == 'expired'
     assert database.execute("SELECT status FROM model_job WHERE id='orphan'").fetchone()[0] == 'running'
-    interrupt_batches(database)
+    interrupt_model_jobs(database)
     assert live_conversation(database, session, answer)['continuation']['status'] == 'failed'
 
 
@@ -151,7 +151,7 @@ def test_quality_format_repair_is_bounded_and_retains_rejected_output(database, 
 
 
 def test_correction_banner_does_not_reveal_answer_or_record_exposure():
-    from app.services.reference_corrections import save_correction
+    from app.learning.reference_corrections import save_correction
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
         db.execute("DELETE FROM source_provenance WHERE source_id='source-theory'")

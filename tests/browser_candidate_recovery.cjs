@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
-const source = fs.readFileSync(path.join(root, 'app/static/candidate.js'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'app/plugins/sources/static/candidate.js'), 'utf8');
 
 function node(dataset = {}) {
   return {dataset, disabled:false, hidden:true, textContent:'', children:[],

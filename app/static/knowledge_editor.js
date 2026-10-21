@@ -58,6 +58,14 @@ async function load() {
       headers:{'Content-Type':'application/json','X-Requested-With':'learning-practice'},
       body:JSON.stringify({version_id:document.querySelector('#knowledge-version').value})});
     prompt.value = current.prompt; reference.value = current.reference_text; category.value = current.category_path;
+    const sourceContext=document.querySelector('#knowledge-source-context');
+    if(sourceContext && current.source_context){
+      sourceContext.replaceChildren();
+      for(const [label,value] of [['所选版本的一级标题',current.source_context.h1],['所选版本的二级标题',current.source_context.h2]]){
+        const p=document.createElement('p');p.textContent=label+'：'+(value||'旧快照缺少可确认的标题');sourceContext.append(p);
+      }
+      if(current.source_context.url){const a=document.createElement('a');a.href=current.source_context.url;a.textContent='回到原文对应题目';a.target='_blank';a.rel='noopener noreferrer';sourceContext.append(a);}
+    }
     [prompt, reference, category].forEach(field => { field.readOnly = !current.editable; });
     verified.checked = current.reference_verification.verified;
     correction.value = current.reference_correction?.content || '';

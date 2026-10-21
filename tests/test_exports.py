@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-from app.services.exports import export_learning_data, verify_export
+from app.core.exports import export_learning_data, verify_export
 from app.storage.database import connect_database
 
 
@@ -26,7 +26,7 @@ def test_export_and_restore_include_database_and_media(
     export_learning_data(database, archive, media)
     result = verify_export(archive, tmp_path / "restore")
 
-    assert result == {"question_count": 1, "media_count": 1}
+    assert result == {"question_count": 1, "media_count": 1, "asset_count": 0}
 
 
 def test_export_during_uncommitted_write_keeps_a_consistent_snapshot(database, tmp_path):

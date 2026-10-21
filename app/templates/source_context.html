@@ -1,0 +1,4 @@
+<details class="source-context" open><summary>{{ source_context.label }} · 一级 / 二级标题</summary>
+<dl><dt>一级标题</dt><dd>{{ source_context.h1 or '旧快照未保存可确认的一级标题' }}</dd>
+<dt>二级标题</dt><dd>{{ source_context.h2 or '旧快照未保存可确认的二级标题' }}</dd></dl>
+<p class="muted">{{ source_context.reason }}</p>{% if source_context.url %}<a href="{{ source_context.url }}" target="_blank" rel="noopener noreferrer">回到原文对应题目 ↗</a>{% endif %}</details>

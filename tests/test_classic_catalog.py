@@ -5,21 +5,24 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from app.learning.catalog import published_questions
+from app.learning.interview import InterviewError, add_turn, start_session
+from app.learning.knowledge_editing import edit_knowledge
+from app.learning.learning_clock import local_today
+from app.learning.practice import start_attempt
 from app.main import app
-from app.services.catalog import published_questions
+from app.plugins.knowledge_interview.interview_setup import (
+    prepare_interview,
+    prepare_pool_interview,
+)
+from app.plugins.today.tasks import create_daily_plan
 from app.services.classic import set_classic
-from app.services.interview import InterviewError, add_turn, start_session
-from app.services.interview_setup import prepare_interview, prepare_pool_interview
-from app.services.knowledge_editing import edit_knowledge
-from app.services.learning_clock import local_today
-from app.services.practice import start_attempt
-from app.services.tasks import create_daily_plan
 from app.storage.database import connect_database
 from tests.test_student_workflow import pool
 
 
 def test_source_catalog_finds_unpracticed_questions_without_revealing_answers(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         pool(database, 55, 'theory')
@@ -68,7 +71,7 @@ def test_custom_interview_without_reference_stays_out_of_classic_pool(database):
 
 
 def test_custom_interview_history_names_missing_reference(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         session = prepare_interview(database, None, 'Explain my project', '', 'custom-history')
@@ -139,7 +142,7 @@ def test_interview_answer_cannot_complete_later_unsubmitted_practice_attempt(dat
 
 
 def test_interview_routes_report_unsubmitted_practice_conflict(monkeypatch):
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         pool(database, 2, 'theory')
@@ -175,7 +178,7 @@ def test_interview_pool_skips_questions_with_unsubmitted_current_practice(databa
     start_attempt(database, task['id'], 'daily', datetime.now(UTC))
     def choose_blocked_if_present(rows):
         return next((row for row in rows if row['id'] == blocked_id), rows[0])
-    monkeypatch.setattr('app.services.interview_setup.random.choice', choose_blocked_if_present)
+    monkeypatch.setattr('app.plugins.knowledge_interview.interview_setup.random.choice', choose_blocked_if_present)
     offer = prepare_pool_interview(database, 'classic', '', 'blocked-classic')
     assert offer['fallback_available'] and offer['session_id'] is None
     started = prepare_pool_interview(database, 'original', '', 'safe-original')

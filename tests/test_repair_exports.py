@@ -3,7 +3,7 @@ import zipfile
 
 import pytest
 
-from app.services.exports import ExportError, export_learning_data, verify_export
+from app.core.exports import ExportError, export_learning_data, verify_export
 
 
 @pytest.mark.parametrize("missing", ["learning.db", "media/nested/example.png"])
@@ -17,7 +17,7 @@ def test_bad_archive_never_uses_prior_restore_files(database, tmp_path, missing)
     assert verify_export(archive, restore)["media_count"] == 1
     with zipfile.ZipFile(archive) as good, zipfile.ZipFile(tmp_path / "bad.zip", "w") as bad:
         manifest = json.loads(good.read("manifest.json"))
-        assert "nested/example.png" in manifest["media"]
+        assert "media/nested/example.png" in manifest['files']
         for name in good.namelist():
             if name != missing:
                 bad.writestr(name, good.read(name))

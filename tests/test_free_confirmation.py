@@ -5,15 +5,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.learning.learning_clock import local_today
 from app.main import app
-from app.services.free_batches import (
+from app.plugins.free_practice.free_batches import (
     batch_state,
     practice_state,
     queue_batch,
     restore_free,
     run_batch,
 )
-from app.services.learning_clock import local_today
 from app.storage.database import connect_database
 from tests.test_free_batches import spec
 from tests.test_student_workflow import pool
@@ -43,8 +43,8 @@ def facts(db):
 
 
 def test_legacy_success_failure_and_requests_do_not_confirm_on_entry(monkeypatch):
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
-    monkeypatch.setattr('app.services.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client, connect_database(app.state.database_path) as db:
         old = legacy_batches(db)
         before = facts(db)
@@ -62,7 +62,7 @@ def test_legacy_success_failure_and_requests_do_not_confirm_on_entry(monkeypatch
 
 
 def test_new_confirmation_survives_reopen_without_resurfacing_legacy_results(database, monkeypatch):
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     legacy_batches(database)
     batch = queue_batch(database, spec('theory'), 'new-confirmation')
     database.execute("UPDATE free_practice_batch SET status='failed',error='New failure' WHERE id=?", (batch['id'],))
@@ -82,9 +82,9 @@ def test_new_confirmation_survives_reopen_without_resurfacing_legacy_results(dat
 
 @pytest.mark.parametrize('confirmed', [False, True])
 def test_next_day_inherits_only_confirmed_settings(database, monkeypatch, confirmed):
-    monkeypatch.setattr('app.services.free_batches.schedule_batch', lambda *a: None)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     day = local_today()
-    monkeypatch.setattr('app.services.free_batches.local_today', lambda: day)
+    monkeypatch.setattr('app.plugins.free_practice.free_batches.local_today', lambda: day)
     legacy_batches(database)
     if confirmed:
         queue_batch(database, {**spec(), 'question_source': 'original', 'count': 2}, 'confirmed-original')

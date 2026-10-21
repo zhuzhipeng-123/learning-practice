@@ -9,20 +9,20 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
+from app.core.exports import export_learning_data, verify_export
+from app.core.model_execution import run_module_job
 from app.domain import Submission
+from app.learning.dashboard import day_details, heatmap
+from app.learning.interview import add_turn, create_derived_theory_question, start_session
+from app.learning.practice import add_theory_to_review, start_attempt, submit_code, submit_theory
+from app.learning.reflections import save_user_reflection, view_model_reflection
+from app.learning.review_tasks import start_review_task
+from app.learning.sync import SyncIntegrityError
 from app.main import app
-from app.services.dashboard import day_details, heatmap
-from app.services.exports import export_learning_data, verify_export
-from app.services.free_practice import add_free_practice
-from app.services.interview import add_turn, create_derived_theory_question, start_session
-from app.services.model_jobs import run_evaluation_job
-from app.services.module_jobs import run_module_job
-from app.services.practice import add_theory_to_review, start_attempt, submit_code, submit_theory
-from app.services.reflections import save_user_reflection, view_model_reflection
-from app.services.review_tasks import start_review_task
-from app.services.source_sync import sync_registered_source
-from app.services.sync import SyncIntegrityError
-from app.services.tasks import create_daily_plan
+from app.plugins.assessment.evaluation_jobs import run_evaluation_job
+from app.plugins.free_practice.free_practice import add_free_practice
+from app.plugins.sources.source_sync import sync_registered_source
+from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from tests.helpers import add_source
 from tests.test_docx_reader import FakeClient

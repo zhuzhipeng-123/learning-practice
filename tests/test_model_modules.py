@@ -7,10 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.agnes import AgnesConfigurationError
-from app.main import app
-from app.services.default_prompts import DEFAULT_PROMPTS
-from app.services.interview import add_turn, end_session, start_session
-from app.services.llm_config import (
+from app.core.default_prompts import DEFAULT_PROMPTS
+from app.core.llm_config import (
     MODULES,
     client_for_config,
     freeze_request,
@@ -18,11 +16,14 @@ from app.services.llm_config import (
     normalize_model_settings,
     save_module_config,
 )
-from app.services.model_jobs import ModelJobError, run_evaluation_job
-from app.services.model_json import ModelJSONError, parse_model_json
-from app.services.module_jobs import run_module_job
-from app.services.practice import adopt_theory_evaluation
-from app.services.reflections import save_user_reflection
+from app.core.model_execution import run_module_job
+from app.core.model_jobs import ModelJobError
+from app.core.model_json import ModelJSONError, parse_model_json
+from app.learning.interview import add_turn, end_session, start_session
+from app.learning.practice import adopt_theory_evaluation
+from app.learning.reflections import save_user_reflection
+from app.main import app
+from app.plugins.assessment.evaluation_jobs import run_evaluation_job
 from tests.interview_fixtures import feedback_json
 from tests.test_practice_review import make_plan, seed_question
 from tests.test_repair_business import submitted_theory
@@ -82,8 +83,9 @@ def test_legacy_model_settings_are_normalized_to_agnes(database):
 def test_module_settings_page_persists_independent_prompts():
     with TestClient(app) as client:
         before = client.get('/api/model-settings').json()
-        assert len({item['prompt'] for item in before['modules']}) == len(MODULES)
-        assert {item['module'] for item in before['modules']} == set(DEFAULT_PROMPTS)
+        expected=set(DEFAULT_PROMPTS)|set(app.state.plugins.model_tasks)
+        assert len({item['prompt'] for item in before['modules']}) == len(expected)
+        assert {item['module'] for item in before['modules']} == expected
         assert all(item['prompt'] == item['default_prompt'] and item['contract'] for item in before['modules'])
         body = {"model": "agnes-custom", "prompt": "custom <script> prompt", "max_tokens": 3072}
         assert client.post('/api/model-settings/theory_evaluation', headers=HEADERS, json=body).status_code == 200
@@ -93,8 +95,8 @@ def test_module_settings_page_persists_independent_prompts():
         html = client.get('/settings').text
         assert 'custom &lt;script&gt; prompt' in html
         assert 'custom <script> prompt' not in html
-        assert html.count('data-use-default-prompt') == len(MODULES)
-        assert html.count('data-default-prompt') == len(MODULES)
+        assert html.count('data-use-default-prompt') == len(expected)
+        assert html.count('data-default-prompt') == len(expected)
         assert after['modules'][0]['default_prompt'] == DEFAULT_PROMPTS['theory_evaluation']
         assert after['credential_configured'] is False
 
@@ -107,7 +109,7 @@ def test_default_prompts_are_structured_and_freeze_with_their_contracts(database
         assert prompt.count('\n# ') >= 4 and len(prompt) < 16_000
         job_id = 'default-prompt-' + module
         database.execute(
-            "INSERT INTO model_job VALUES (?,?,?,'pending',0,NULL,NULL,NULL,?,?)",
+            "INSERT INTO model_job(id,business_key,purpose,status,retry_count,error,next_retry_at,result_id,created_at,updated_at) VALUES (?,?,?,'pending',0,NULL,NULL,NULL,?,?)",
             (job_id, job_id, module, NOW.isoformat(), NOW.isoformat()),
         )
         frozen = freeze_request(database, job_id, module, {'source_id': 'synthetic'})
@@ -119,7 +121,8 @@ def test_default_prompts_are_structured_and_freeze_with_their_contracts(database
 
 
 def test_interview_dialogue_requires_explicit_view_and_answer_retry_is_idempotent(monkeypatch):
-    monkeypatch.setattr('app.services.current_practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
+    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     from app.storage.database import connect_database
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)

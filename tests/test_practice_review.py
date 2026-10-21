@@ -3,16 +3,17 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from app.core.idempotency import IdempotencyConflictError
 from app.domain import QuestionDraft, Submission
-from app.services.practice import (
+from app.learning.practice import (
     add_theory_to_review,
     start_attempt,
     submit_code,
     submit_theory,
 )
-from app.services.review import record_valid_pass
-from app.services.sync import publish_snapshot
-from app.services.tasks import IdempotencyConflictError, create_daily_plan
+from app.learning.review import record_valid_pass
+from app.learning.sync import publish_snapshot
+from app.plugins.today.tasks import create_daily_plan
 from tests.helpers import add_source
 
 
@@ -81,7 +82,7 @@ def test_code_cannot_solve_completes_and_enters_review(
     seed_question(database, "code")
     task = make_plan(database, "code")
     now = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: now.date())
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: now.date())
     start_attempt(database, task["id"], "daily", now)
     submission = Submission(
         task_id=task["id"],
@@ -108,7 +109,7 @@ def test_theory_submission_is_saved_without_auto_review(
     question_id = seed_question(database, "theory")
     task = make_plan(database, "theory")
     now = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.services.practice.local_today', lambda: now.date())
+    monkeypatch.setattr('app.learning.practice.local_today', lambda: now.date())
     start_attempt(database, task["id"], "daily", now)
 
     result = submit_theory(

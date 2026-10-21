@@ -1,0 +1,13 @@
+{
+  "id": "sample",
+  "version": "0.1.0",
+  "contract_version": 1,
+  "entrypoint": "app.plugins.sample.plugin:build_plugin",
+  "provides": ["sample.public"],
+  "requires": ["core.templates"],
+  "optional": ["wiki.public"],
+  "owns_tables": [],
+  "asset_prefixes": [],
+  "model_purposes": ["sample_question"],
+  "navigation": [{"path": "/sample", "label": "Sample", "order": 99}]
+}

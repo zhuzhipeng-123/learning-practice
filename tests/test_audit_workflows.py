@@ -5,14 +5,14 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from app.services.dashboard import day_details, latest_reflections
-from app.services.exports import ExportError, export_learning_data, verify_export
-from app.services.interview import add_turn, start_session
-from app.services.module_jobs import reflection_context
-from app.services.plan_editing import update_daily_plan
-from app.services.practice import PracticeError, add_theory_to_review
-from app.services.reflections import ReflectionError, save_model_reflection, save_user_reflection
-from app.services.tasks import IdempotencyConflictError
+from app.core.exports import ExportError, export_learning_data, verify_export
+from app.core.idempotency import IdempotencyConflictError
+from app.learning.dashboard import day_details, latest_reflections
+from app.learning.interview import add_turn, start_session
+from app.learning.practice import PracticeError, add_theory_to_review
+from app.learning.reflections import ReflectionError, save_model_reflection, save_user_reflection
+from app.plugins.reflection.context import reflection_context
+from app.plugins.today.plan_editing import update_daily_plan
 from tests.test_practice_review import make_plan, seed_question
 
 NOW = datetime(2026, 9, 11, 15, 59, tzinfo=UTC)
@@ -104,7 +104,7 @@ def test_export_checks_media_referenced_by_historical_version(database, tmp_path
     # A manifest omitting the DB dependency is invalid even if all listed files exist.
     with zipfile.ZipFile(archive) as good, zipfile.ZipFile(tmp_path / 'forged.zip', 'w') as bad:
         manifest = json.loads(good.read('manifest.json'))
-        manifest['media'] = {}
+        manifest['files'] = {}
         bad.writestr('learning.db', good.read('learning.db'))
         bad.writestr('manifest.json', json.dumps(manifest))
     with pytest.raises(ExportError, match='附件'):
