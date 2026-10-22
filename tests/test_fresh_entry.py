@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.learning.interview import add_turn, start_session
 from app.learning.learning_clock import local_today
-from app.learning.practice import add_theory_to_review
+from app.learning.practice import add_question_to_review
 from app.main import app
 from app.plugins.free_practice.free_batches import batch_state, queue_batch, run_batch
 from app.plugins.today.current_practice import draw_daily_batch
@@ -29,7 +29,7 @@ def saved_work(monkeypatch):
         theory = db.execute("SELECT * FROM task t JOIN question q ON q.id=t.question_id WHERE t.id IN (?,?,?) AND q.question_type='theory'", daily['task_ids']).fetchone()
         session = start_session(db, theory['id'], datetime.now(UTC))
         add_turn(db, session, 'user', 'A saved answer must remain available in this conversation.', datetime.now(UTC))
-        add_theory_to_review(db, theory['question_id'], 'user', datetime.now(UTC), theory['question_version_id'])
+        add_question_to_review(db, theory['question_id'], 'user', datetime.now(UTC), theory['question_version_id'])
         db.commit()
         yield client, db, daily, free, session, theory['question_id']
         db.close()

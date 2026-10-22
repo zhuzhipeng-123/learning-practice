@@ -17,7 +17,7 @@ from app.learning.interview import (
     start_session,
 )
 from app.learning.interview_assessment import assess_code
-from app.learning.practice import add_theory_to_review, start_attempt, submit_theory
+from app.learning.practice import add_question_to_review, start_attempt, submit_theory
 from app.learning.reference_corrections import save_correction
 from app.learning.review_tasks import start_review_task
 from app.learning.task_management import cancel_unstarted_task
@@ -205,7 +205,7 @@ def test_interview_derivation_preview_confirmation_and_reference_guard(database)
 
 def test_review_concurrent_entry_creates_only_one_task(database):
     question = seed_question(database, 'theory')
-    add_theory_to_review(database, question, 'test', NOW)
+    add_question_to_review(database, question, 'test', NOW)
     location = Path(database.execute('PRAGMA database_list').fetchone()[2])
     def enter(index):
         connection = connect_database(location)

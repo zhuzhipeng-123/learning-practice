@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.learning.learning_clock import local_today
-from app.learning.practice import PracticeError, add_theory_to_review, start_attempt
+from app.learning.practice import PracticeError, add_question_to_review, start_attempt
 from app.learning.review import exposed_recently, review_hint_flags
 from app.learning.review_tasks import start_review_task
 from app.learning.task_allocation import add_tasks
@@ -51,7 +51,7 @@ def test_review_hint_matches_absolute_exposure_window_at_dst(database, at, elaps
 
 def test_review_version_conflict_returns_existing_without_duplicate(database):
     question = seed_question(database, 'theory')
-    add_theory_to_review(database, question, 'test', datetime.now(UTC))
+    add_question_to_review(database, question, 'test', datetime.now(UTC))
     version = dict(database.execute('SELECT * FROM question_version').fetchone())
     database.execute('INSERT INTO review_basis VALUES (?,?,?,?)',
                      ('new-basis', question, 'changed-reference', datetime.now(UTC).isoformat()))
@@ -76,7 +76,7 @@ def test_review_entry_reuses_only_current_day_practice_tasks(
     database, monkeypatch, origin, day_offset, should_create,
 ):
     question = seed_question(database, 'theory')
-    add_theory_to_review(database, question, 'test', datetime.now(UTC))
+    add_question_to_review(database, question, 'test', datetime.now(UTC))
     today = local_today()
     monkeypatch.setattr('app.learning.practice.local_today', lambda: today)
     plan_day = today + timedelta(days=day_offset)
@@ -105,7 +105,7 @@ def test_review_request_from_prior_day_guides_new_click(monkeypatch):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client, connect_database(app.state.database_path) as database:
         question = seed_question(database, 'theory')
-        add_theory_to_review(database, question, 'test', datetime.now(UTC))
+        add_question_to_review(database, question, 'test', datetime.now(UTC))
         old_task = create_daily_plan(database, first_day, 0, 1, {}, 'old-day')['tasks'][0]['id']
         database.commit()
         monkeypatch.setattr('app.plugins.review.api.local_today', lambda: first_day)

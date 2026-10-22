@@ -10,19 +10,24 @@ const loadQuestionMaterials = () => requestJSON(`/api/questions/${card.dataset.q
     blockId => `/api/tasks/${taskId}/materials/${encodeURIComponent(blockId)}`, questionFallback))
   .catch(() => learningMaterials.showLoadFailure(questionText, loadQuestionMaterials));
 loadQuestionMaterials();
-const draft = bindDraft(document.querySelector('#answer,#note'), `learning-draft-${taskId}`);
+// Keep the existing code-note key so pre-upgrade drafts remain notes.
+const primaryInput = document.querySelector(card.dataset.questionType === 'code' ? '#note' : '#answer,#note');
+const draft = bindDraft(primaryInput, `learning-draft-${taskId}`);
 const noteKey = `learning-note-draft-${taskId}`;
 const noteDraft = bindDraft(card.dataset.questionType === 'theory' ? document.querySelector('#note') : null, noteKey);
+const codeAnswerKey = `learning-code-answer-draft-${taskId}`;
+const codeAnswerDraft = bindDraft(card.dataset.questionType === 'code' ? document.querySelector('#answer') : null, codeAnswerKey);
 // A recovered older submission must not erase edits made after its response was lost.
 const remainingDraft = learningStore.get(`learning-draft-${taskId}`);
 for (const [key, value, heading] of [
   [`learning-draft-${taskId}`, remainingDraft, '提交后修改的草稿（尚未保存到作答，可复制另存）'],
-  [noteKey, learningStore.get(noteKey), '提交后修改的备注（尚未保存，可复制另存）']
+  [noteKey, learningStore.get(noteKey), '提交后修改的备注（尚未保存，可复制另存）'],
+  [codeAnswerKey, learningStore.get(codeAnswerKey), '提交后修改的代码或解题过程（尚未保存，可复制另存）']
 ]) {
   if (card.dataset.taskStatus === 'completed' && typeof value === 'string' && value.trim()) {
     const section = document.createElement('section'), label = document.createElement('label');
     const text = document.createElement('textarea'), clear = document.createElement('button');
-    section.className = 'panel'; section.id = key === noteKey ? 'remaining-note-draft' : 'remaining-draft';
+    section.className = 'panel'; section.id = key === codeAnswerKey ? 'remaining-code-answer-draft' : key === noteKey ? 'remaining-note-draft' : 'remaining-draft';
     label.textContent = heading;
     text.value = value; text.readOnly = true; text.rows = 5;
     clear.textContent = '我已另存，清除这份草稿';
@@ -40,7 +45,7 @@ try {
   sessionStorage.removeItem(storageKey);
   const pending = learningStore.get(storageKey);
   if (pending && card.dataset.taskStatus !== "completed" && typeof remainingDraft !== 'string') {
-    const input = document.querySelector("#answer,#note");
+    const input = primaryInput;
     if (input) input.value = card.dataset.questionType === 'theory'
       ? pending.values.answer_text ?? '' : pending.values.note ?? '';
   }
@@ -48,6 +53,11 @@ try {
       && typeof learningStore.get(noteKey) !== 'string') {
     const note = document.querySelector('#note');
     if (note) note.value = pending.values.note ?? '';
+  }
+  if (pending && card.dataset.taskStatus !== 'completed' && card.dataset.questionType === 'code'
+      && typeof learningStore.get(codeAnswerKey) !== 'string') {
+    const answer = document.querySelector('#answer');
+    if (answer) answer.value = pending.values.answer_text ?? '';
   }
 } catch { show("无法恢复上次未确认的提交，请检查浏览器存储设置。"); }
 
@@ -74,7 +84,7 @@ async function ensureStarted() {
 if (card.dataset.taskStatus === 'pending') ensureStarted().catch(error => show(error.message));
 
 async function submit(path, values, preserveDraft=false) {
-  if ('answer_text' in values && !values.answer_text.trim()) {
+  if (card.dataset.questionType === 'theory' && 'answer_text' in values && !values.answer_text.trim()) {
     show('请先填写回答，再保存。');
     return;
   }
@@ -88,14 +98,16 @@ async function submit(path, values, preserveDraft=false) {
     }
   }
   const buttons = document.querySelectorAll("[data-code-result],#submit-theory");
-  const unlock = lockControls([...buttons, document.querySelector('#answer,#note'), document.querySelector('#note')]);
+  const unlock = lockControls([...buttons, document.querySelector('#submit-unable'), document.querySelector('#answer'), document.querySelector('#note')]);
   try {
     await ensureStarted();
     const old = learningStore.get(storageKey);
     await savedRequest(storageKey, path, {...values, entry_mode:'web',
       submitted_at:old?.values.submitted_at || new Date().toISOString()});
-    if (!preserveDraft) draft.clear(values.answer_text ?? values.note);
+    const savedPrimary = card.dataset.questionType === 'code' ? values.note : values.answer_text;
+    if (!preserveDraft && savedPrimary !== undefined) draft.clear(savedPrimary);
     if ('note' in values) noteDraft.clear(values.note);
+    if (card.dataset.questionType === 'code' && 'answer_text' in values) codeAnswerDraft.clear(values.answer_text);
     location.reload();
   } catch (error) {
     show(error.definitelyRejected ? `没有保存：${error.message}` : `提交未确认：${error.message}`);
@@ -105,8 +117,10 @@ async function submit(path, values, preserveDraft=false) {
         retry.disabled = true;
         try {
           await savedRequest(storageKey, error.pending.path, error.pending.values);
-          if (!preserveDraft) draft.clear(error.pending.values.answer_text ?? error.pending.values.note);
+          const savedPrimary = card.dataset.questionType === 'code' ? error.pending.values.note : error.pending.values.answer_text;
+          if (!preserveDraft && savedPrimary !== undefined) draft.clear(savedPrimary);
           if ('note' in error.pending.values) noteDraft.clear(error.pending.values.note);
+          if (card.dataset.questionType === 'code' && 'answer_text' in error.pending.values) codeAnswerDraft.clear(error.pending.values.answer_text);
           location.reload();
         }
         catch (failure) { show(failure.message); }
@@ -125,6 +139,7 @@ for (const button of document.querySelectorAll("[data-code-result]")) {
     if (button.dataset.codeResult === 'cannot_solve' && !level) { show('请先选择当前掌握程度。'); return; }
     submit(`/api/tasks/${taskId}/code-submit`, {
       code_self_result: button.dataset.codeResult, note: document.querySelector("#note").value,
+      answer_text: document.querySelector('#answer')?.value || '',
       mastery_level: button.dataset.codeResult === 'cannot_solve' ? level : null
     });
   });
@@ -227,6 +242,7 @@ const reviewRequestKey = `learning-enter-review-${taskId}`;
 if (learningStore.get(reviewRequestKey)) {
   const button = document.querySelector('#enter-review');
   if (button) button.textContent = '恢复上次加入复习请求';
+  document.querySelector('#review-only-options')?.setAttribute('open', '');
 }
 action("#enter-review", async () => {
   const conflict = document.querySelector('#review-basis-choice');
@@ -242,7 +258,11 @@ action("#enter-review", async () => {
     }
   }
   await savedRequest(reviewRequestKey, `/api/questions/${card.dataset.questionId}/review`, values);
-  show(values.review_choice === 'keep_existing' ? '已保留原复习版本。' : '已加入本次题目版本的复习。');
+  const message = values.review_choice === 'keep_existing' ? '已保留原复习版本。' : '已在复习库：本次题目版本。';
+  const membership = document.querySelector('#review-membership');
+  if (membership) membership.textContent = message;
+  document.querySelector('#enter-review').textContent = '确认已收录';
+  show(message + ' 输入框中的回答和备注尚未提交，草稿已保留。');
 });
 function evaluationText(value) {
   const labels = {aligned:'通过',needs_review:'需要复习',unable_to_assess:'依据不足'};
@@ -255,7 +275,9 @@ function evaluationText(value) {
 }
 action("#show-saved", async () => {
   const data = await request(`/api/tasks/${taskId}/saved-answer`, {});
-  show([data.answer_text, data.code_self_result === 'can_solve' ? '自评：会做' : data.code_self_result ? '自评：不会做' : '', data.note,
+  show([data.answer_text ? `回答：\n${data.answer_text}` : '回答：本次未保存答文。',
+    data.code_self_result === 'can_solve' ? '自评：会做' : data.code_self_result ? '自评：不会做' : '',
+    data.note ? `备注：\n${data.note}` : '备注：本次没有填写。',
     ...data.evaluations.map(evaluationText)].filter(Boolean).join('\n\n'));
 });
 const correctionButton = document.querySelector('#correct-evaluation');

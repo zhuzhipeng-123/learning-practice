@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 from app.core.idempotency import _load_idempotent, _save_idempotent
 from app.learning.learning_clock import local_date
-from app.learning.practice import add_theory_to_review
+from app.learning.practice import add_question_to_review
 from app.learning.reflections import mark_model_reflections_stale
 from app.storage.ids import new_id
 from app.storage.transactions import atomic, transaction
@@ -192,7 +192,7 @@ def create_derived_theory_question(
             "UPDATE question SET current_version_id=? WHERE id=?",
             (version_id, question_id),
         )
-        add_theory_to_review(connection, question_id, f"interview:{session_id}", created_at)
+        add_question_to_review(connection, question_id, f"interview:{session_id}", created_at)
         connection.execute('INSERT INTO interview_derivation VALUES (?,?,?,?,?)',
                            (question_id, session['question_id'], session_id, turn_id, int(reference_verified)))
         from app.learning.reference_state import save_verification

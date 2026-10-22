@@ -11,7 +11,7 @@
   {% if reference_verification.kind == 'source' %}<p class="notice">参考来自来源笔记，不表示已逐项人工核验；重要结论请结合原始资料判断。<a href="/questions/{{ task.question_id }}/history">查看或校正本次冻结版本</a></p>{% else %}<p class="notice">{{ '本次练习版本的参考已由你核对。' if reference_verification.human_verified else '本次练习版本的参考待核对，不能用于自动评分；你仍可采用自己的评价。' }} <a href="/questions/{{ task.question_id }}/history">修改题干、答案或核验状态</a></p>{% endif %}
   {% if task.question_type == 'theory' and materials | selectattr('role','equalto','reference') | selectattr('kind','equalto','media') | list %}<p class="notice">参考含图片。当前自动评价只读取文字，会提示依据不足；请看图核对后采用自己的评价。</p>{% endif %}
   {% if derivation %}<p class="notice">模型变种题 · 基于「{{ derivation.prompt }}」。参考答案由模型生成，可在评价时自行核对和修正。</p>{% endif %}
-  {% if review_basis_conflict and task.status != 'cancelled' and (task.status != 'completed' or task.question_type == 'theory') %}<fieldset id="review-basis-choice" data-review-round-id="{{ active_review_round.id }}"><legend>复习库已有另一版本。如何处理？</legend>
+  {% if review_basis_conflict %}<fieldset id="review-basis-choice" data-review-round-id="{{ active_review_round.id }}"><legend>复习库已有另一版本。如何处理？</legend>
       <label><input type="radio" name="review-choice" value="keep_existing">保留已有复习版本；本次作答不计入旧版本复习</label>
       <label><input type="radio" name="review-choice" value="use_current">改用本次题目版本；旧轮次和通过记录保留为历史，新建当前版本复习</label>
       <p class="muted">未选择时不会提交或改动复习库。可直接离开，已写的草稿仍留在当前浏览器。</p></fieldset>{% endif %}
@@ -20,14 +20,17 @@
       <select id="mastery-level"><option value="">请选择</option><option value="unknown">完全不清楚</option><option value="vague">模糊</option><option value="partial">一般</option></select>
     </label>
     {% if task.question_type == "code" %}
+      <label>代码或解题过程（可选）<textarea id="answer" rows="8" maxlength="30000"></textarea></label>
       <label>备注、不会原因或补充说明（可选）<textarea id="note" maxlength="20000"></textarea></label>
-      <button data-code-result="can_solve">会做</button>
-      <button data-code-result="cannot_solve">不会做</button>
+      <p class="muted">自评时一起保存代码、解题过程和备注；不会做会自动加入复习库。</p>
+      <button data-code-result="can_solve">会做，保存记录</button>
+      <button data-code-result="cannot_solve">不会做，保存并复习</button>
     {% else %}
       <label>回答<textarea id="answer" rows="10" maxlength="30000"></textarea></label>
       <label>备注、不会原因或补充说明（可选）<textarea id="note" maxlength="20000"></textarea></label>
       <button id="submit-theory">保存回答</button>
-      <button id="submit-unable" class="secondary-action">暂时不会，加入复习</button>
+      <button id="submit-unable" class="secondary-action">暂时不会</button>
+      <p class="muted">保存回答会同时保存备注；“暂时不会”保存掌握程度和备注并加入复习，未提交的回答仍留作草稿。</p>
     {% endif %}
   {% elif task.status == 'completed' or (latest and latest.submitted_at and latest.entry_mode == 'interview') %}
     {% if task.status == 'cancelled' %}<p>原题单已结束；面试自评仍已保存。</p>{% if interview_session %}<a class="button-link" href="/interview/{{ interview_session.id }}">继续面试对话 →</a>{% endif %}
@@ -35,7 +38,8 @@
     {% if next_task %}<a class="button-link" href="{{ '/interview/' + next_task.session_id if next_task.session_id else '/practice/' + next_task.id }}">继续下一题 →</a>{% else %}<a href="/">返回今天看进度 →</a>{% endif %}{% endif %}
     <p id="evaluation-summary">{{ ('明确不会，已保存；复习库保留另一个版本' if review_basis_conflict else '明确不会，已加入复习') if explicit_unable else '自评：会做' if latest and latest.code_self_result == 'can_solve' else ('自评：不会做。复习库保留另一个版本，请到复习库核对。' if review_basis_conflict else '自评：不会做，已加入复习') if latest and latest.code_self_result else '评价：' + {'aligned':'通过','needs_review':'需要复习','unable_to_assess':'依据不足'}.get(adopted.verdict,'待评价') if adopted else '回答已保存，等待评价。' }}</p>
     {% if latest and latest.review_round_id %}<p id="review-credit" class="muted">{{ '本次已计入有效通过。' if counted else '本次未增加有效通过：需采用通过评价、独立作答，同一天只记一次；查看答案后需间隔24小时。' }}</p>{% endif %}
-    <button id="show-saved">查看已提交作答与评价</button>
+    <button id="show-saved">查看本次回答、备注与评价</button>
+    <p class="muted">记录已保存在本地，后续练习会另存一份。查看已存回答会记录答案暴露，影响24小时内的独立通过计数。</p>
     {% if job and job.status != 'complete' %}<p id="evaluation-job-state">评价状态：{{ {'pending':'等待评价','running':'正在评价','failed':'评价未完成，可重试'}.get(job.status,job.status) }}{% if job.error %} · {{ job.error }}{% endif %}</p>
       {% if 'assessment' in enabled_plugins %}<button id="run-evaluation" data-job-id="{{ job.id }}">开始评价 / 按原设置重试</button>{% else %}<p class="notice">自动评价未启用，回答已保留；你仍可采用自己的评价。</p>{% endif %}
     {% endif %}
@@ -49,7 +53,15 @@
   {% if latest and latest.review_round_id %}<section class="mastery-editor"><label>当前掌握程度
     <select id="mastery-edit" data-current-id="{{ mastery.id if mastery else '' }}"><option value="unknown" {{ 'selected' if mastery and mastery.level == 'unknown' }}>完全不清楚</option><option value="vague" {{ 'selected' if mastery and mastery.level == 'vague' }}>模糊</option><option value="partial" {{ 'selected' if mastery and mastery.level == 'partial' }}>一般</option></select>
   </label><button id="save-mastery">保存掌握程度</button><p id="mastery-status" class="muted" role="status" hidden></p><p class="muted">只改程度不会增加练习次数或复习通过。</p></section>{% endif %}
-  {% if task.question_type == 'theory' %}<button id="enter-review">加入复习库</button>{% endif %}
+  <section class="panel" aria-label="复习与学习记录">
+    <p id="review-membership" role="status">{{ '复习库已有另一版本' if review_basis_conflict else '已在复习库' if active_review_round else '尚未加入复习库' }}</p>
+    <details id="review-only-options"{% if task.status in ['completed', 'cancelled'] and not active_review_round %} open{% endif %}>
+      <summary>{{ '选择复习版本' if review_basis_conflict else '复习收录选项' if active_review_round else '只加入复习，不提交作答' }}</summary>
+      <p class="muted">只收录本次题目版本，不保存输入框中的回答或备注，不计完成或独立通过；输入仍保留为浏览器草稿。同一版本已在复习库时不会重复收录。</p>
+      <button id="enter-review">{{ '确认复习版本' if review_basis_conflict else '确认已收录' if active_review_round else '加入复习库' }}</button>
+    </details>
+    <p><a href="/questions/{{ task.question_id }}/history#attempt-history">查看这题历次回答、备注与评价 →</a></p>
+  </section>
   {% if task.status != 'cancelled' %}<button id="show-reference">查看参考材料（会记录答案暴露）</button>{% endif %}
   <section id="reference" class="answer-region" hidden><div class="section-heading"><h3>参考材料</h3><a class="secondary-action" href="/questions/{{ task.question_id }}/history?version={{ task.question_version_id }}#knowledge-editor">修正本次冻结版本的参考 →</a></div><p class="muted">校正只关联本次练习使用的版本，不会改写旧作答。</p><div id="reference-text" class="prose" style="white-space:pre-wrap"></div><div id="reference-media"></div></section>
   <pre id="result" hidden aria-live="polite" style="white-space:pre-wrap"></pre>

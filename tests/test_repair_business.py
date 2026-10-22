@@ -9,7 +9,7 @@ from app.core.model_jobs import ModelJobError
 from app.domain import Submission
 from app.learning.interview import end_session, start_session
 from app.learning.practice import (
-    add_theory_to_review,
+    add_question_to_review,
     adopt_theory_evaluation,
     expose_answer,
     start_attempt,
@@ -54,7 +54,7 @@ def test_exposure_survives_normal_submission(database):
 
 def test_correction_revokes_completed_round(database):
     question_id = seed_question(database, "theory")
-    round_id = add_theory_to_review(database, question_id, "test", NOW)
+    round_id = add_question_to_review(database, question_id, "test", NOW)
     task = make_plan(database, "theory")
     for index, days in enumerate([0, 1, 2, 3, 8]):
         moment = NOW + timedelta(days=days)

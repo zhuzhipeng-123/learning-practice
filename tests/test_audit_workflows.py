@@ -9,7 +9,7 @@ from app.core.exports import ExportError, export_learning_data, verify_export
 from app.core.idempotency import IdempotencyConflictError
 from app.learning.dashboard import day_details, latest_reflections
 from app.learning.interview import add_turn, start_session
-from app.learning.practice import PracticeError, add_theory_to_review
+from app.learning.practice import PracticeError, add_question_to_review
 from app.learning.reflections import ReflectionError, save_model_reflection, save_user_reflection
 from app.plugins.reflection.context import reflection_context
 from app.plugins.today.plan_editing import update_daily_plan
@@ -74,11 +74,11 @@ def test_old_task_review_uses_frozen_version_and_cannot_replace_other_basis(data
     updated = dict(original) | {'id': 'new-version', 'review_basis_id': 'new-basis', 'reference_text': 'New basis', 'content_hash': 'changed'}
     database.execute('INSERT INTO question_version VALUES (?,?,?,?,?,?,?,?,?,?,?)', tuple(updated.values()))
     database.execute('UPDATE question SET current_version_id=? WHERE id=?', ('new-version', question))
-    first = add_theory_to_review(database, question, 'old-task', NOW, task['question_version_id'])
+    first = add_question_to_review(database, question, 'old-task', NOW, task['question_version_id'])
     assert database.execute('SELECT review_basis_id FROM review_round WHERE id=?', (first,)).fetchone()[0] == original['review_basis_id']
-    assert add_theory_to_review(database, question, 'old-task', NOW, task['question_version_id']) == first
+    assert add_question_to_review(database, question, 'old-task', NOW, task['question_version_id']) == first
     with pytest.raises(PracticeError, match='另一个版本'):
-        add_theory_to_review(database, question, 'new-version', NOW)
+        add_question_to_review(database, question, 'new-version', NOW)
     assert database.execute("SELECT COUNT(*) FROM review_round WHERE status='active'").fetchone()[0] == 1
 
 

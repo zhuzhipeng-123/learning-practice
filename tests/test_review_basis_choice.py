@@ -8,7 +8,7 @@ from app.domain import QuestionDraft, Submission
 from app.learning.dashboard import heatmap
 from app.learning.practice import (
     PracticeError,
-    add_theory_to_review,
+    add_question_to_review,
     start_attempt,
     submit_code,
     submit_unable,
@@ -165,36 +165,36 @@ def test_conflict_choice_is_reachable_from_practice_page_and_api(monkeypatch, ki
         assert accepted.status_code == 200, accepted.text
         assert client.post(url, headers=headers, json=chosen).json() == accepted.json()
         assert database.execute('SELECT status FROM task WHERE id=?', (task_id,)).fetchone()[0] == 'completed'
-        if kind == 'theory':
-            assert 'id="review-basis-choice"' in client.get(f'/practice/{task_id}').text
-            review_url = f'/api/questions/{question}/review'
-            review_body = {'entered_by': 'explicit_click', 'happened_at': NOW.isoformat(),
-                           'task_id': task_id, 'review_choice': 'use_current',
-                           'expected_review_round_id': old_round}
-            review_headers = headers | {'Idempotency-Key': 'http-review-choice'}
-            first = client.post(review_url, headers=review_headers, json=review_body)
-            assert first.status_code == 200, first.text
-            assert client.post(review_url, headers=review_headers, json=review_body).json() == first.json()
-            assert first.json()['review_round_id'] != old_round
+        assert 'id="review-basis-choice"' in client.get(f'/practice/{task_id}').text
+        review_url = f'/api/questions/{question}/review'
+        review_body = {'entered_by': 'explicit_click', 'happened_at': NOW.isoformat(),
+                       'task_id': task_id, 'review_choice': 'use_current',
+                       'expected_review_round_id': old_round}
+        review_headers = headers | {'Idempotency-Key': 'http-review-choice'}
+        first = client.post(review_url, headers=review_headers, json=review_body)
+        assert first.status_code == 200, first.text
+        assert client.post(review_url, headers=review_headers, json=review_body).json() == first.json()
+        assert first.json()['review_round_id'] != old_round
 
 
 @pytest.mark.parametrize('choice', ['keep_existing', 'use_current'])
-def test_theory_review_button_resolves_conflict_idempotently(database, choice):
-    question, task_id, old_round = changed_task(database, 'theory')
+@pytest.mark.parametrize('kind', ['code', 'theory'])
+def test_review_button_resolves_conflict_idempotently(database, choice, kind):
+    question, task_id, old_round = changed_task(database, kind)
     version = database.execute('SELECT question_version_id FROM task WHERE id=?', (task_id,)).fetchone()[0]
-    result = add_theory_to_review(database, question, 'explicit_click', NOW, version,
+    result = add_question_to_review(database, question, 'explicit_click', NOW, version,
                                   choice, old_round, 'review-button')
-    assert add_theory_to_review(database, question, 'explicit_click', NOW, version,
+    assert add_question_to_review(database, question, 'explicit_click', NOW, version,
                                 choice, old_round, 'review-button') == result
     active = database.execute("SELECT id FROM review_round WHERE status='active'").fetchone()[0]
     assert active == (old_round if choice == 'keep_existing' else result)
     if choice == 'use_current':
         enter_review(database, question, database.execute('SELECT review_basis_id FROM review_round '
                      'WHERE id=?', (old_round,)).fetchone()[0], 'later_decision', NOW)
-        assert add_theory_to_review(database, question, 'explicit_click', NOW, version,
+        assert add_question_to_review(database, question, 'explicit_click', NOW, version,
                                     choice, old_round, 'review-button') == result
         assert database.execute("SELECT id FROM review_round WHERE status='active'").fetchone()[0] != result
     with pytest.raises(IdempotencyConflictError):
-        add_theory_to_review(database, question, 'explicit_click', NOW, version,
+        add_question_to_review(database, question, 'explicit_click', NOW, version,
                              'use_current' if choice == 'keep_existing' else 'keep_existing',
                              old_round, 'review-button')

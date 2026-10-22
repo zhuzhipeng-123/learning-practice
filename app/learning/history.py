@@ -14,7 +14,9 @@ def question_history(connection, question_id, page=1):
     attempts = connection.execute(
         "SELECT a.id,a.task_id,a.activity_date,a.submitted_at,"
         "CASE WHEN a.entry_mode='interview' THEN 'interview' ELSE t.origin END origin, "
-        '(SELECT verdict FROM evaluation e WHERE e.attempt_id=a.id AND e.adopted=1) verdict, a.code_self_result' + where +
+        '(SELECT verdict FROM evaluation e WHERE e.attempt_id=a.id AND e.adopted=1) verdict, a.code_self_result, '
+        "trim(COALESCE(a.answer_text,''))!='' has_answer, trim(COALESCE(a.note,''))!='' has_note, "
+        'EXISTS(SELECT 1 FROM mastery_assessment m WHERE m.attempt_id=a.id) explicit_unable' + where +
         ' ORDER BY a.submitted_at DESC,a.rowid DESC LIMIT 40 OFFSET ?', (question_id, (page-1)*40),
     ).fetchall()
     return {'question': question, 'attempts': attempts, 'page': page, 'has_more': page*40 < total,

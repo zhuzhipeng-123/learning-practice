@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.adapters.lark_cli import LarkCliClient, LarkCliPermissionError
 from app.core.model_jobs import ModelJobError
-from app.learning.practice import add_theory_to_review, expose_answer, start_attempt
+from app.learning.practice import add_question_to_review, expose_answer, start_attempt
 from app.learning.review import exposed_recently
 from app.learning.review_tasks import start_review_task
 from app.main import app
@@ -114,7 +114,7 @@ def test_completed_answer_and_correction_across_requests(monkeypatch):
 def test_review_placeholder_does_not_block_daily_plan(database):
     question = seed_question(database, "theory")
     seed_question(database, "code")
-    add_theory_to_review(database, question, "test", datetime.now(UTC))
+    add_question_to_review(database, question, "test", datetime.now(UTC))
     day = date(2026, 9, 12)
     review = start_review_task(database, question, day, "review-placeholder")
     plan = create_daily_plan(database, day, 1, 0, {}, "real-daily")

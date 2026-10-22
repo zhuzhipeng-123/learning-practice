@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from app.core.model_jobs import ModelJobError
 from app.core.model_json import parse_model_json
 from app.learning.interview import InterviewError
-from app.learning.practice import add_theory_to_review
+from app.learning.practice import add_question_to_review
 from app.storage.transactions import atomic
 
 
@@ -20,7 +20,7 @@ def review_main_question(connection, session_id):
     ).fetchone()
     if not row:
         raise InterviewError('没有可加入复习的八股主问题')
-    return add_theory_to_review(connection, row['question_id'], 'interview:' + session_id, datetime.now(UTC), row['version_id'])
+    return add_question_to_review(connection, row['question_id'], 'interview:' + session_id, datetime.now(UTC), row['version_id'])
 
 
 def validate_review_preview(value):

@@ -308,7 +308,7 @@ def correct_theory_evaluation(connection, attempt_id, verdict, request_key, expe
     return result
 
 
-def add_theory_to_review(
+def add_question_to_review(
     connection: sqlite3.Connection,
     question_id: str,
     entered_by: str,
@@ -327,17 +327,18 @@ def add_theory_to_review(
     payload = {'question_id': question_id, 'entered_by': entered_by, 'version_id': version_id,
                'review_choice': review_choice, 'expected_review_round_id': expected_review_round_id,
                'task_id': request_task_id, 'happened_at': request_timestamp}
+    # Retain the published receipt operation so old uncertain requests can recover.
     if request_key:
         saved = _load_idempotent(connection, request_key, 'enter_theory_review', payload)
         if saved is not None:
             return saved['review_round_id']
     version = connection.execute(
         "SELECT v.review_basis_id FROM question q JOIN question_version v "
-        "ON v.question_id=q.id AND v.id=COALESCE(?,q.current_version_id) WHERE q.id=? AND q.question_type='theory'",
+        "ON v.question_id=q.id AND v.id=COALESCE(?,q.current_version_id) WHERE q.id=?",
         (version_id, question_id),
     ).fetchone()
     if version is None:
-        raise PracticeError("theory question was not found")
+        raise PracticeError("question was not found")
     with transaction(connection):
         active = get_active_round(connection, question_id)
         if review_choice is not None and (review_choice not in {'keep_existing', 'use_current'}

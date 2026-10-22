@@ -21,7 +21,7 @@ from app.core.model_execution import run_module_job
 from app.core.model_jobs import ModelJobError
 from app.domain import Submission
 from app.learning.practice import (
-    add_theory_to_review,
+    add_question_to_review,
     adopt_theory_evaluation,
     start_attempt,
     submit_theory,
@@ -74,7 +74,7 @@ def test_reevaluation_keeps_human_adoption(database):
 def test_reevaluation_recomputes_one_review_pass_for_original_submission(database):
     question = seed_question(database, "theory")
     now = datetime.now(UTC)
-    add_theory_to_review(database, question, "explicit_click", now)
+    add_question_to_review(database, question, "explicit_click", now)
     task = make_plan(database, "theory")
     start_attempt(database, task["id"], "review", now)
     result = submit_theory(database, Submission(task["id"], "review-answer", now, "review", answer_text="answer"))

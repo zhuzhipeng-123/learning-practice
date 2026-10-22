@@ -2,6 +2,20 @@
 
 ## Summary
 
+October 22 practice controls contract: code and theory share explicit review
+admission without submitting an attempt, setting mastery or granting passes.
+An existing matching active round is reused; conflicting frozen bases require
+the existing explicit choice. Preserve the historical review receipt operation.
+Code may optionally save answer_text independently of note and self-assessment;
+it remains self-assessed. Keep old code-note draft keys, frozen retries and newer
+answer drafts. Saved content is revealed explicitly, with history reachable from
+both practice and review. Review-only admission never discards unsaved text.
+The follow-up fix passed focused recovery/storage/backup tests, all 17 Node groups,
+Ruff and actual browser flows. The authorized official restart served 18 checked
+HTTP pages and 35 byte-matched resources; all 65 production tables stayed identical
+to the verified pre-restart backup. Existing browser drafts were retained, including
+an unsubmitted answer on a completed unable attempt. No real model/source work ran.
+
 October 22 production restart was explicitly authorized by the user, with a local
 commit after verification and no push. The production database was already schema
 v29 before this operation; do not claim a new v18-to-v29 production migration.

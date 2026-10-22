@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.adapters.docx_reader import DocxReader
-from app.learning.practice import add_theory_to_review
+from app.learning.practice import add_question_to_review
 from app.learning.review import record_valid_pass
 from app.plugins.sources.source_sync import sync_registered_source
 from app.plugins.today.tasks import create_daily_plan
@@ -109,7 +109,7 @@ def test_v16_table_sync_failure_recovers_after_migration(database, monkeypatch, 
 def test_v16_migration_preserves_dependencies_and_question_history(database, tmp_path):
     question_id = seed_question(database, 'theory')
     now = datetime(2026, 9, 1, tzinfo=UTC)
-    round_id = add_theory_to_review(database, question_id, 'explicit_click', now)
+    round_id = add_question_to_review(database, question_id, 'explicit_click', now)
     plan = create_daily_plan(database, date(2026, 9, 1), 0, 1, {}, 'migration-plan', 1)
     task = plan['tasks'][0]
     database.execute("INSERT INTO attempt(id,task_id,question_version_id,review_round_id,entry_mode,"

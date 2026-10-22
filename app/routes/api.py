@@ -13,7 +13,7 @@ from app.domain import Submission
 from app.learning.learning_clock import local_today
 from app.learning.materials import archived_bytes_match, material_closure, materials_for_role
 from app.learning.practice import (
-    add_theory_to_review,
+    add_question_to_review,
     expose_answer,
     set_mastery_level,
     start_attempt,
@@ -41,6 +41,7 @@ class CodeSubmissionRequest(BaseModel):
     submitted_at: datetime
     entry_mode: str
     code_self_result: Literal["can_solve", "cannot_solve"]
+    answer_text: str | None = Field(default=None, max_length=30000)
     note: str | None = Field(default=None, max_length=20000)
     mastery_level: Literal['unknown', 'vague', 'partial'] | None = None
     review_choice: Literal['keep_existing', 'use_current'] | None = None
@@ -309,6 +310,7 @@ def submit_code_answer(
         submitted_at=datetime.now(UTC),
         entry_mode=body.entry_mode,
         code_self_result=body.code_self_result,
+        answer_text=body.answer_text,
         note=body.note,
         mastery_level=body.mastery_level,
         review_choice=body.review_choice,
@@ -358,7 +360,7 @@ def update_mastery(task_id: str, body: MasteryRequest,
 
 
 @router.post("/questions/{question_id}/review")
-def enter_theory_review(
+def enter_question_review(
     question_id: str,
     body: ReviewRequest,
     database: Database,
@@ -371,7 +373,7 @@ def enter_theory_review(
         if not task:
             raise HTTPException(409, '题目与任务不匹配')
         version_id = task[0]
-    round_id = add_theory_to_review(database, question_id, body.entered_by, datetime.now(UTC),
+    round_id = add_question_to_review(database, question_id, body.entered_by, datetime.now(UTC),
                                     version_id, body.review_choice, body.expected_review_round_id,
                                     idempotency_key, body.task_id, body.happened_at.isoformat())
     return {"review_round_id": round_id}

@@ -377,7 +377,7 @@ async function practiceChoice(kind) {
   const selectors = {'[data-task-id]':card, '#result':result, '#question-content':question,
     '#answer,#note':note, '#note':note, '#mastery-level':level, '#review-basis-choice':conflict,
     '#submit-unable':kind === 'theory' ? button : null,
-    '#enter-review':kind === 'theory' ? reviewButton : null};
+    '#enter-review':reviewButton};
   const document = {querySelector: selector => selectors[selector] || null,
     querySelectorAll: selector => selector === '[data-code-result]' && kind === 'code' ? [button] :
       selector === '[data-code-result],#submit-theory' ? [button] : [],
@@ -419,7 +419,7 @@ async function practiceChoice(kind) {
   assert.equal(JSON.parse(submit.options.body).expected_review_round_id, 'observed-round');
   assert.equal(JSON.parse(submit.options.body).note, 'A draft worth keeping');
   assert.equal(reloads, 1);
-  if (kind === 'theory') {
+  {
     reviewButton.onclick(); await new Promise(resolve => setImmediate(resolve));
     const pending = context.learningStore.get(`learning-enter-review-choice-${kind}`);
     assert.ok(pending, 'Lost review button response must retain the frozen request');
@@ -431,17 +431,21 @@ async function practiceChoice(kind) {
     assert.equal(context.learningStore.get(`learning-enter-review-choice-${kind}`), null);
   }
 }
-async function personalNotesRecovery() {
+async function personalNotesRecovery(kind='theory') {
+  for(const key of ['learning-submit-note-recovery','learning-draft-note-recovery',
+    'learning-note-draft-note-recovery','learning-code-answer-draft-note-recovery']) localStorage.removeItem(key);
   const nodes = () => ({value:'', hidden:false, disabled:false, dataset:{}, textContent:'', children:[],
     addEventListener(type, handler){this[`on${type}`]=handler;}, after(){}, before(){}, setAttribute(){},
     append(...children){this.children.push(...children);}});
   const calls=[];
   const card=nodes(); card.dataset={taskId:'note-recovery',questionId:'q',questionVersion:'v',
-    taskStatus:'in_progress',questionType:'theory'};
+    taskStatus:'in_progress',questionType:kind};
   const answer=nodes(), note=nodes(), result=nodes(), submit=nodes(), question=nodes();
   const elements={'[data-task-id]':card,'#answer':answer,'#note':note,'#answer,#note':answer,
-    '#result':result,'#submit-theory':submit,'#question-content':question};
-  const document={querySelector:s=>elements[s] || null,querySelectorAll:()=>[],createElement:nodes,addEventListener(){}};
+    '#result':result,'#submit-theory':kind==='theory' ? submit : null,'#question-content':question};
+  submit.dataset.codeResult='can_solve';
+  const document={querySelector:s=>elements[s] || null,
+    querySelectorAll:s=>s==='[data-code-result]' && kind==='code' ? [submit] : [],createElement:nodes,addEventListener(){}};
   let reloads=0;
   const context={document,localStorage,sessionStorage:localStorage,crypto:{randomUUID},AbortController,
     setTimeout,clearTimeout,location:{reload(){reloads++;}},
@@ -449,7 +453,7 @@ async function personalNotesRecovery() {
   context.window=context;vm.createContext(context);vm.runInContext(source,context);
   context.requestJSON=async (path,options={})=>{
     calls.push({path,options});
-    if(path.endsWith('/theory-submit') && calls.filter(c=>c.path.endsWith('/theory-submit')).length===1)
+    if(path.endsWith(`/${kind}-submit`) && calls.filter(c=>c.path.endsWith(`/${kind}-submit`)).length===1)
       throw new Error('Saved on server, response lost');
     return {materials:[]};
   };
@@ -461,11 +465,12 @@ async function personalNotesRecovery() {
   answer.value='New answer draft';answer.oninput();note.value='New note draft';note.oninput();
   const retry=result.children.find(node=>node.textContent==='重试上次提交');
   assert.ok(retry);await retry.onclick();
-  const writes=calls.filter(c=>c.path.endsWith('/theory-submit'));
+  const writes=calls.filter(c=>c.path.endsWith(`/${kind}-submit`));
+  assert.equal(JSON.parse(writes[0].options.body).answer_text,'Independent answer');
   assert.equal(writes[0].options.body,writes[1].options.body);
   assert.equal(writes[0].options.headers['Idempotency-Key'],writes[1].options.headers['Idempotency-Key']);
-  assert.equal(context.learningStore.get('learning-draft-note-recovery'),'New answer draft');
-  assert.equal(context.learningStore.get('learning-note-draft-note-recovery'),'New note draft');
+  assert.equal(context.learningStore.get(kind==='code' ? 'learning-code-answer-draft-note-recovery' : 'learning-draft-note-recovery'),'New answer draft');
+  assert.equal(context.learningStore.get(kind==='code' ? 'learning-draft-note-recovery' : 'learning-note-draft-note-recovery'),'New note draft');
   assert.equal(reloads,1);
   const key='learning-note-draft-shared';
   context.learningStore.set(key,'Old tab note');
@@ -478,8 +483,10 @@ async function personalNotesRecovery() {
     'An old successful submission must not erase another tab’s newer note');
   context.learningStore.remove('learning-draft-note-recovery');
   context.learningStore.remove('learning-note-draft-note-recovery');
-  context.learningStore.set('learning-submit-note-recovery', {path:'/api/tasks/note-recovery/unable-submit',
-    values:{mastery_level:'unknown',note:'Reason only, no answer'},key:'frozen-unable-key'});
+  context.learningStore.remove('learning-code-answer-draft-note-recovery');
+  context.learningStore.set('learning-submit-note-recovery', {path:`/api/tasks/note-recovery/${kind==='code' ? 'code' : 'unable'}-submit`,
+    values:kind==='code' ? {code_self_result:'can_solve',note:'Old code note'} :
+      {mastery_level:'unknown',note:'Reason only, no answer'},key:'frozen-unable-key'});
   answer.value='';note.value='';
   const recovered={document,localStorage,sessionStorage:{getItem:()=>null,removeItem(){}},
     crypto:{randomUUID},AbortController,setTimeout,clearTimeout,location:context.location,
@@ -487,8 +494,23 @@ async function personalNotesRecovery() {
   recovered.window=recovered;vm.createContext(recovered);vm.runInContext(source,recovered);
   recovered.requestJSON=async()=>({materials:[]});
   vm.runInContext(practiceSource,recovered);
-  assert.equal(answer.value,'','A reason-only unable submission must not become a theory answer');
-  assert.equal(note.value,'Reason only, no answer');
+  assert.equal(answer.value,'','A legacy note-only submission must not become an answer');
+  assert.equal(note.value,kind==='code' ? 'Old code note' : 'Reason only, no answer');
+  if(kind==='theory') {
+    answer.value='New answer after an uncertain unable submission';answer.oninput();
+    submit.onclick();await new Promise(resolve=>setImmediate(resolve));
+    const retry=result.children.filter(node=>node.textContent==='重试上次提交').at(-1);
+    await retry.onclick();
+    assert.equal(recovered.learningStore.get('learning-draft-note-recovery'),answer.value,
+      'Recovering an older unable request through Save answer must keep the new answer draft');
+  }
+  if(kind==='code') {
+    context.learningStore.set('learning-draft-note-recovery','Legacy browser code note');
+    const legacy={...recovered};legacy.window=legacy;vm.createContext(legacy);vm.runInContext(source,legacy);
+    vm.runInContext(practiceSource,legacy);
+    assert.equal(note.value,'Legacy browser code note');
+    assert.equal(answer.value,'','A legacy code-note draft must remain a note after upgrade');
+  }
 }
 async function backupCapacityError() {
   localStorage.removeItem('learning-export-request');
@@ -710,6 +732,7 @@ async function main() {
   await practiceChoice('code');
   await practiceChoice('theory');
   await personalNotesRecovery();
+  await personalNotesRecovery('code');
   await backupCapacityError();
   await backupResponseLossRecovery();
   await masteryRecovery('after-write');

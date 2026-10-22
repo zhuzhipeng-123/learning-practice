@@ -78,7 +78,7 @@ def start_question(connection, question_id, expected_version_id, review_choice, 
     from app.core.idempotency import IdempotencyConflictError
     from app.core.plugin_runtime import require_plugin
     from app.learning.learning_clock import local_today
-    from app.learning.practice import add_theory_to_review
+    from app.learning.practice import add_question_to_review
     payload = {'question_id':question_id,'expected_version_id':expected_version_id,
                'review_choice':review_choice,'expected_round_id':expected_round_id}
     saved = _load_idempotent(connection,request_key,'wiki_start',payload)
@@ -110,7 +110,7 @@ def start_question(connection, question_id, expected_version_id, review_choice, 
                 raise ValueError('复习模块未启用，请到设置启用后开始；学习记录仍可查看')
             require_plugin(connection,'review')
             if question['question_type']=='theory':
-                add_theory_to_review(connection,question_id,'wiki_explicit',datetime.now(UTC),
+                add_question_to_review(connection,question_id,'wiki_explicit',datetime.now(UTC),
                     expected_version_id,review_choice,expected_round_id,request_key+':enter')
             elif review_choice=='use_current':
                 raise ValueError('代码题切换依据请在既有练习中明确自评；本次未更改原轮次')

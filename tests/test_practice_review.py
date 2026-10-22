@@ -6,7 +6,7 @@ import pytest
 from app.core.idempotency import IdempotencyConflictError
 from app.domain import QuestionDraft, Submission
 from app.learning.practice import (
-    add_theory_to_review,
+    add_question_to_review,
     start_attempt,
     submit_code,
     submit_theory,
@@ -127,7 +127,7 @@ def test_theory_submission_is_saved_without_auto_review(
     assert result["review_membership_changed"] is False
     assert database.execute("SELECT answer_text FROM attempt").fetchone()[0] == "my answer"
     assert database.execute("SELECT COUNT(*) FROM review_round").fetchone()[0] == 0
-    add_theory_to_review(database, question_id, "explicit_click", now)
+    add_question_to_review(database, question_id, "explicit_click", now)
     assert database.execute("SELECT COUNT(*) FROM review_round").fetchone()[0] == 1
 
 
@@ -137,7 +137,7 @@ def test_review_requires_five_passes_and_strictly_more_than_seven_days(
     question_id = seed_question(database, "theory")
     basis_id = database.execute("SELECT review_basis_id FROM question_version").fetchone()[0]
     start = datetime(2026, 9, 1, 0, tzinfo=UTC)
-    round_id = add_theory_to_review(database, question_id, "explicit_click", start)
+    round_id = add_question_to_review(database, question_id, "explicit_click", start)
     plan = create_daily_plan(database, date(2026, 9, 1), 0, 1, {}, "review-plan", 1)
     task = plan["tasks"][0]
 
@@ -193,7 +193,7 @@ def test_review_requires_five_passes_and_strictly_more_than_seven_days(
 def test_recent_answer_exposure_blocks_a_later_pass(database: sqlite3.Connection) -> None:
     question_id = seed_question(database, "theory")
     start = datetime(2026, 9, 1, 0, tzinfo=UTC)
-    round_id = add_theory_to_review(database, question_id, "explicit_click", start)
+    round_id = add_question_to_review(database, question_id, "explicit_click", start)
     plan = create_daily_plan(database, date(2026, 9, 1), 0, 1, {}, "exposure-plan", 1)
     task = plan["tasks"][0]
     database.execute(

@@ -14,7 +14,7 @@ from app.core.model_execution import run_module_job
 from app.domain import Submission
 from app.learning.dashboard import day_details, heatmap
 from app.learning.interview import add_turn, create_derived_theory_question, start_session
-from app.learning.practice import add_theory_to_review, start_attempt, submit_code, submit_theory
+from app.learning.practice import add_question_to_review, start_attempt, submit_code, submit_theory
 from app.learning.reflections import save_user_reflection, view_model_reflection
 from app.learning.review_tasks import start_review_task
 from app.learning.sync import SyncIntegrityError
@@ -111,7 +111,7 @@ def test_ten_days_sources_reflections_review_and_restored_pages(database, tmp_pa
         if index == 0:
             row = database.execute('SELECT question_id,question_version_id FROM task WHERE id=?', (task,)).fetchone()
             theory_id, old_version = row
-            add_theory_to_review(database, theory_id, 'explicit_click', now)
+            add_question_to_review(database, theory_id, 'explicit_click', now)
         else:
             review = start_review_task(database, theory_id, day, f'review-{index}')
             review_task = review['task_id']
