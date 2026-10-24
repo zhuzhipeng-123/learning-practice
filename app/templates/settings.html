@@ -1,14 +1,14 @@
 {% extends "base.html" %}{% block title %}设置与备份 · 学习练习{% endblock %}{% block content %}
 <h2>设置与备份</h2>
 <section class="panel"><h3>保存一份学习备份</h3><p>下载题目版本、作答、复习、反思与附件。核验会在独立目录检查最新备份，不覆盖当前学习记录。</p><div class="backup-actions"><button id="download-backup" class="primary">下载学习备份</button><button id="verify-backup">核验最近一次备份</button></div><p id="backup-status" role="status"></p></section>
-<section class="panel" id="module-settings" aria-labelledby="module-settings-title">
+<details class="panel" id="module-settings" aria-labelledby="module-settings-title"><summary>功能开关与历史模块（高级）</summary>
 <div class="section-heading"><div><p class="eyebrow">按自己的学习方式组合</p><h3 id="module-settings-title">使用哪些模块</h3></div><button id="module-settings-refresh" type="button">读取最新状态</button></div>
 <p>保存后，下次正常启动时生效。先保存各页面中的回答，再正常关闭并重新打开学习练习。</p>
 <p class="notice" id="module-restart-notice" {{ 'hidden' if not module_state.restart_required }}>已保存的模块选择将在下次启动生效；当前打开的功能仍按本次启动状态运行。</p>
 <p class="muted">停用或移除代码不会删除题目、答案、任务快照或附件。学习保护、设置与完整备份始终可用；重新启用后，未完成工作需要你显式恢复。</p>
 {% if module_state.unowned_jobs %}<p class="notice">有 {{ module_state.unowned_jobs }} 项历史模型任务的归属未知，已保留且不会派发。</p>{% endif %}
 <div class="module-grid">
-{% for item in module_state.modules %}<form class="module-card" data-plugin-module="{{ item.id }}" data-revision="{{ item.revision }}">
+{% for item in module_state.modules %}{% if not item.code_present %}<details class="retained-module"><summary>{{ item.label }} · 已移除，历史保留</summary>{% endif %}<form class="module-card" data-plugin-module="{{ item.id }}" data-revision="{{ item.revision }}">
 <div class="section-heading"><h4>{{ item.label }}</h4><span class="tag" data-module-state>{{ item.status_label }}</span></div>
 <p class="muted" data-module-current>当前：{{ '已启用' if item.effective_enabled else '未启用' }} · 下次启动：{{ '启用' if item.next_enabled else '不启用' }}</p>
 <label class="module-toggle"><input type="checkbox" name="desired_enabled" {{ 'checked' if item.desired_enabled }}>下次启动启用</label>
@@ -17,10 +17,10 @@
 <p class="quiet" data-module-data>已登记 {{ item.saved_tables }} 张数据表、{{ item.saved_assets }} 份历史资产；停用后保留。</p>
 <div class="module-actions"><button type="submit" data-module-save>保存模块选择</button><button type="button" data-module-retry hidden>恢复上次保存</button></div>
 <p role="status" data-module-output></p>
-</form>{% endfor %}
+</form>{% if not item.code_present %}</details>{% endif %}{% endfor %}
 </div><p id="module-settings-output" role="status"></p>
 <script id="module-state" type="application/json">{{ module_state | tojson }}</script>
-</section>
+</details>
 <h3>模型与提示词</h3><p class="muted">日常练习无需调整。每个环节有独立提示词，展开后可以修改；不会改写已有评价。</p>
 <section class="panel"><h3>Agnes 连接</h3><p>{{ '已配置本机密钥' if credential_configured else '尚未配置本机密钥' }}</p><p class="muted">各环节可以使用不同的 Agnes 模型与提示词；密钥只从本机环境读取。</p></section>
 {% for module in modules %}<details class="panel settings-module"><summary><strong>{{ module.label }}</strong><span class="muted">{{ module.purpose }}</span></summary><form data-module="{{ module.module }}">

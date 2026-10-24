@@ -9,9 +9,11 @@ function promiseCopy(batch, resultBatch) {
   return ['先确认今天的题单', '选好范围和数量，点击确认出题后，当天关闭再打开仍是同一批。'];
 }
 function cards(container, tasks, cancellable=false) {
-  container.replaceChildren(...tasks.map(task => {
+  const pending = [], completed = [];
+  for (const task of tasks) {
     const card = document.createElement('div'), content = document.createElement('div');
-    card.className = 'task-row'; card.dataset.kind = task.question_type;
+    card.className = task.status === 'completed' ? 'task-row task-completed' : 'task-row'; card.dataset.kind = task.question_type;
+    card.dataset.taskStatus = task.status;
     const title = document.createElement('h3'), detail = document.createElement('p');
     title.textContent = `${task.is_variant ? '变种题 · ' : ''}${task.prompt.replace(/\*\*|`/g, '').split('\n').filter(Boolean).join(' ').slice(0, 200)}${task.prompt.length > 200 ? '…' : ''}`;
     detail.className = 'muted'; detail.textContent = `${({pending:'待练习',in_progress:'进行中',completed:'已完成',cancelled:'已取消'})[task.status] || task.status} · ${task.category_path}`;
@@ -26,8 +28,14 @@ function cards(container, tasks, cancellable=false) {
       const cancel = document.createElement('button'); cancel.type = 'button'; cancel.dataset.cancelTask = task.id;
       cancel.textContent = '取消这道未开始的题'; card.append(cancel);
     }
-    return card;
-  }));
+    (task.status === 'completed' ? completed : pending).push(card);
+  }
+  if (completed.length) {
+    const archive = document.createElement('details'), summary = document.createElement('summary');
+    archive.className = 'completed-tasks'; summary.textContent = `✓ 已完成 ${completed.length} 题 · 查看记录`;
+    archive.append(summary, ...completed); pending.push(archive);
+  }
+  container.replaceChildren(...pending);
 }
 function bindPanel(panel) {
   const find = selector => panel.querySelector(selector), kind = panel.dataset.kind, label = kind === 'code' ? '代码' : '八股';

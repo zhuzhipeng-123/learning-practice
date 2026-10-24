@@ -152,7 +152,11 @@
   }));
   const history=document.querySelector('#show-alignment-result');
   history?.addEventListener('click',async()=>{try {render((await requestJSON('/api/source-status')).sources);}catch(error){output.hidden=false;output.textContent=error.message;}});
-  if (buttons.some(button=>pendingFor(button.dataset.alignSource))) watching=true;
+  if (buttons.some(button=>pendingFor(button.dataset.alignSource))) {
+    watching=true;
+    const section=output.closest?.('details');
+    if (section) section.open=true;
+  }
   updateButtons();
   poll();
 })();

@@ -24,14 +24,21 @@ for (const [key, value, heading] of [
   [noteKey, learningStore.get(noteKey), '提交后修改的备注（尚未保存，可复制另存）'],
   [codeAnswerKey, learningStore.get(codeAnswerKey), '提交后修改的代码或解题过程（尚未保存，可复制另存）']
 ]) {
-  if (card.dataset.taskStatus === 'completed' && typeof value === 'string' && value.trim()) {
+  if (['completed','cancelled'].includes(card.dataset.taskStatus) && typeof value === 'string' && value.trim()) {
     const section = document.createElement('section'), label = document.createElement('label');
     const text = document.createElement('textarea'), clear = document.createElement('button');
     section.className = 'panel'; section.id = key === codeAnswerKey ? 'remaining-code-answer-draft' : key === noteKey ? 'remaining-note-draft' : 'remaining-draft';
     label.textContent = heading;
     text.value = value; text.readOnly = true; text.rows = 5;
     clear.textContent = '我已另存，清除这份草稿';
-    clear.onclick = () => { learningStore.remove(key); section.remove(); };
+    clear.onclick = () => {
+      if (learningStore.get(key) !== value) {
+        clear.textContent = '草稿已在其他页面更新，请刷新后核对';
+        clear.disabled = true;
+        return;
+      }
+      learningStore.remove(key); section.remove();
+    };
     label.append(text); section.append(label, clear); result.before(section);
   }
 }

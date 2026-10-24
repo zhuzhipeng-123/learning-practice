@@ -1,8 +1,0 @@
-{
-  "id": "career_wiki", "version": "0.1.0", "contract_version": 1,
-  "entrypoint": "app.plugins.career_wiki.plugin:build_plugin",
-  "provides": ["career_wiki.public"],
-  "requires": ["wiki.public", "career.public", "career_interview.public", "core.templates"],
-  "optional": [], "owns_tables": ["career_knowledge_link"], "asset_prefixes": [], "model_purposes": [],
-  "navigation": [{"path":"/career/knowledge-links","label":"知识关联","order":57}]
-}

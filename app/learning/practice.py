@@ -308,6 +308,7 @@ def correct_theory_evaluation(connection, attempt_id, verdict, request_key, expe
     return result
 
 
+@atomic
 def add_question_to_review(
     connection: sqlite3.Connection,
     question_id: str,

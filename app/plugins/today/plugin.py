@@ -17,5 +17,5 @@ def build_plugin(context):
     context.capability('learning.public')
     templates = context.capability('core.templates')
     root = Path(__file__).parent
-    return PluginSpec(capabilities={'today.public': TodayAPI()}, routers=(router, configure_pages(templates, context.capability('reflection.public'))),
+    return PluginSpec(capabilities={'today.public': TodayAPI()}, routers=(router, configure_pages(templates)),
                       templates=root / 'templates', static=root / 'static')

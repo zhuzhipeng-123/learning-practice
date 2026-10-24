@@ -10,7 +10,6 @@ from fastapi.templating import Jinja2Templates
 from app.core.llm_config import agnes_configured, configured_modules, get_module_settings_view
 from app.core.model_budget import OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MIN
 from app.core.pages import page_context
-from app.learning.career_links import link_metadata
 from app.learning.dashboard import (
     day_details,
 )
@@ -107,14 +106,13 @@ def configure_pages(templates: Jinja2Templates) -> APIRouter:
 
 
     @router.get('/questions/{question_id}/history', response_class=HTMLResponse)
-    def question_history_page(question_id: str, request: Request, database: ReadDatabase, page: int = Query(1, ge=1),knowledge_page:int=Query(1,ge=1)):
+    def question_history_page(question_id: str, request: Request, database: ReadDatabase, page: int = Query(1, ge=1)):
         from app.learning.history import question_history
         database.execute('BEGIN')
         history = question_history(database, question_id, page)
         if history is None:
             raise HTTPException(404, '题目不存在')
         return templates.TemplateResponse(request=request, name='question_history.html', context=page_context(request,
-            knowledge_links=link_metadata(database,question_id=question_id,page=knowledge_page),
             source_context=source_contexts(database,[history['question']['current_version_id']])[history['question']['current_version_id']], **history),headers={'Cache-Control':'no-store'})
 
 

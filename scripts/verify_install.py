@@ -57,11 +57,6 @@ def verify() -> dict[str, object]:
                 "/interview",
                 "/reflections",
                 "/history",
-                "/wiki",
-                "/career",
-                "/career/materials",
-                "/career/interviews",
-                "/career/knowledge-links",
                 "/settings",
                 "/docs",
             )

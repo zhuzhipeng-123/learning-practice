@@ -3,10 +3,10 @@
 {% from "module_tree.html" import document_picker %}
 {% from "task_rows.html" import rows %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">每天一点，留下积累</p><h2>今天学什么？</h2><p class="muted">{{ today }} · 按自己的节奏，练习、复盘、再进步。</p></div><a class="button-link" href="{{ '#daily-practice' if batch_visible else '#daily-plan' }}">{{ '继续今日练习 ↓' if batch_visible else '安排今日练习 ↓' }}</a></div>
+<div class="page-heading"><div><h2>今天学什么？</h2><p class="muted">{{ today }} · 先完成待练习，已完成的题会收起。</p></div><a class="button-link" href="{{ '#daily-practice' if batch_visible else '#daily-plan' }}">{{ '继续今日练习 ↓' if batch_visible else '安排今日练习 ↓' }}</a></div>
 
 <section class="progressive-sections" aria-label="学习足迹">
-  <details class="panel progressive-panel" open><summary><span>学习足迹</span><small>查看近半年的每日练习记录</small></summary><div class="progressive-content">{% include "heatmap_panel.html" %}</div></details>
+  <details class="panel progressive-panel"><summary><span>学习足迹</span><small>查看近半年的每日练习记录</small></summary><div class="progressive-content">{% include "heatmap_panel.html" %}</div></details>
 </section>
 
 <section class="panel" id="daily-practice">
@@ -43,9 +43,7 @@
 {% if 'review' in enabled_plugins %}<section class="panel"><h3>继续这一轮复习</h3><p>按已有独立作答查看本轮建议，不会改变今天的固定题单。</p><a class="button-link" href="/review?view=suggested">查看今天建议 →</a></section>{% endif %}
 <p class="muted">跨天后未完成的旧题退出当天题单；{% if 'review' in enabled_plugins %}长期复习请去<a href="/review">复习库</a>。{% else %}复习页面未启用，长期复习记录仍然保留。{% endif %}</p>
 
-{% if reflection_template %}<section class="progressive-sections" aria-label="今日复盘">
-  <details class="panel progressive-panel" open><summary><span>今天的复盘</span><small>写下卡点，或让模型整理今天的练习</small></summary><div class="progressive-content">{% include reflection_template %}</div></details>
-</section>{% endif %}
+
 
 <script id="saved-theory-scope" type="application/json">{{ theory_scope | tojson }}</script>
 <script src="{{ asset_url('plugins/today/today.js') }}"></script>

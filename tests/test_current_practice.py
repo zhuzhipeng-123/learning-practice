@@ -435,7 +435,7 @@ def test_completed_review_round_links_to_question_history(monkeypatch):
 
         html = client.get('/review').text
         assert '已完成与以前的代码复习' in html
-        assert f'href="/questions/{row["id"]}/history"' in html
+        assert f'href="/questions/{row["id"]}/history#attempt-history"' in html
         assert client.get(f'/questions/{row["id"]}/history').status_code == 200
         assert db.execute('SELECT COUNT(*) FROM question_exposure').fetchone()[0] == 0
         db.close()

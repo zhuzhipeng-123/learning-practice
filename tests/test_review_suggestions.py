@@ -11,8 +11,15 @@ from app.learning.review import independent_pass_eligible, record_valid_pass
 from app.main import app
 from app.plugins.review.suggestions import ALGORITHM, INTERVAL_DAYS, review_suggestions
 from app.storage.database import connect_database
-from tests.test_wiki_classification import publish_paths
-from tests.test_wiki_evidence import attempt, context, evaluate, mastery, new_version, review
+from tests.learning_fixtures import (
+    attempt,
+    context,
+    evaluate,
+    mastery,
+    new_version,
+    publish_paths,
+    review,
+)
 
 NOW = datetime(2026, 10, 20, 4, tzinfo=UTC)  # Shanghai noon
 
@@ -290,7 +297,7 @@ def test_http_suggestion_and_review_get_never_retire_expired_tasks(tmp_path,monk
         assert response.status_code==200 and response.headers['cache-control']=='no-store'
         assert response.json()['items'][0]['review_round_id']==r
         page=client.get('/review?view=suggested')
-        assert page.status_code==200 and '本轮建议' in page.text and '现在建议' in page.text
+        assert page.status_code==200 and '复习安排' in page.text and '现在建议' in page.text
         assert 'PRIVATE' not in page.text
         assert list(db.iterdump())==before
         db.close()

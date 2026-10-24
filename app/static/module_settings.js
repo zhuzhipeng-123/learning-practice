@@ -19,6 +19,10 @@ function sync(form) {
   if (!item) return;
   const choice = form.querySelector('[name="desired_enabled"]');
   const pending = learningStore.get(requestKey(id));
+  if (pending) {
+    root.setAttribute?.('open','');
+    form.closest?.('details')?.setAttribute('open','');
+  }
   const retry = form.querySelector('[data-module-retry]'), save = form.querySelector('[data-module-save]');
   retry.hidden = !pending; save.disabled = Boolean(pending) || refreshNeeded.has(id);
   const blocking = item.impact[choice.checked ? 'on' : 'off'].map(module => module.label);

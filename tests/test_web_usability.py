@@ -103,7 +103,7 @@ def test_page_errors_offer_html_recovery(path, status):
 def test_unexpected_page_error_preserves_navigation_without_leaking_internals(monkeypatch, error):
     def fail(*args, **kwargs):
         raise error
-    monkeypatch.setattr('app.plugins.reflection.plugin.latest_reflections', fail)
+    monkeypatch.setattr('app.plugins.today.pages.heatmap', fail)
     with TestClient(app, raise_server_exceptions=False) as client:
         response = client.get('/')
     assert response.status_code == (503 if isinstance(error, sqlite3.OperationalError) else 500)
@@ -182,16 +182,17 @@ def test_registered_source_cannot_silently_keep_a_different_question_type(databa
         register_source(database, url, 'document', 'theory')
 
 
-def test_today_opens_with_footprint_and_ends_with_reflection():
+def test_today_keeps_footprint_collapsed_and_reflection_on_its_own_page():
     with TestClient(app) as client:
         html = client.get('/').text
     assert html.index('class="page-heading"') < html.index('heatmap-panel')
     assert html.index('heatmap-panel') < html.index('id="daily-practice"')
     assert html.index('id="daily-practice"') < html.index('id="daily-plan"')
-    assert html.index('id="daily-plan"') < html.index('id="daily-reflection"')
-    assert '<details class="panel progressive-panel" open><summary><span>今天的复盘</span>' in html
-    assert '<details class="panel progressive-panel" open><summary><span>学习足迹</span>' in html
-    assert 'id="personal-reflection"' in html
+    assert 'id="daily-reflection"' not in html
+    assert '<details class="panel progressive-panel"><summary><span>学习足迹</span>' in html
+    assert 'id="personal-reflection"' not in html
+    with TestClient(app) as client:
+        assert 'id="personal-reflection"' in client.get('/reflections').text
 
 
 def test_practice_keeps_frozen_correction_entry_without_daily_history_or_classic_actions(monkeypatch):

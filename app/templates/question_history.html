@@ -1,7 +1,6 @@
 {% extends "base.html" %}{% block title %}这道题的学习记录{% endblock %}{% block content %}
 <h2 id="question-heading">{{ question.prompt }}</h2><p class="muted" id="question-metadata">{{ question.category_path }} · {{ '飞书原题' if question.source_kind == 'feishu' else '派生题' }}{{ ' · 来源已变化，历史仍保留' if question.source_status != 'active' else '' }}</p>
 {% include 'source_context.html' %}
-{% include 'career_knowledge_links.html' %}
 <section class="panel" data-classic-entry><h3>经典面试题</h3><p class="muted">标记后可从秋招页的“经典题练习”随机抽到；来源不可用、资料不完整或派生题缺少参考答案时暂不参与抽取。</p><button data-classic-question="{{ question.id }}" data-classic-state="{{ 1 if question.is_classic else 0 }}" aria-pressed="{{ 'true' if question.is_classic else 'false' }}">{{ '取消经典标记' if question.is_classic else '标为经典面试题' }}</button><p data-classic-status role="status"></p></section>
 {% if derived_from %}<p class="notice">来自<a href="/interview/{{ derived_from.session_id }}">这场面试的追问</a></p>{% endif %}
 {% if question.source_kind == 'feishu' %}<p class="notice" id="knowledge-verification-status">当前参考来自来源笔记，不表示已逐项人工核验；重要结论请结合原始资料判断。</p>{% elif not question.reference_text %}<p class="notice" id="knowledge-verification-status">当前还没有参考答案；这场面试可以继续，但不会进入自动经典抽题。可在下方补充参考答案。</p>{% else %}<p class="notice" id="knowledge-verification-status">{{ '当前参考已由你核对' if reference_verification.human_verified else '当前参考待核对，不能用于自动评分；你仍可手动评价。' }}</p>{% endif %}

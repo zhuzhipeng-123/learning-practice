@@ -7,9 +7,9 @@ import pytest
 from app.learning.source_context import source_contexts
 from app.learning.sync import publish_snapshot
 from tests.helpers import add_source
+from tests.learning_fixtures import dialogue
 from tests.test_docx_parser import heading, text_block
 from tests.test_theory_scope import publish_tree
-from tests.test_wiki_evidence import dialogue
 
 
 def publish(db,kind='theory',*,prefix='八股 > Wiki路径',h1='原文一级',h2='原文二级',revision='1'):

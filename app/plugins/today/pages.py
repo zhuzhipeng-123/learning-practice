@@ -14,7 +14,7 @@ from app.storage.dependencies import get_database
 Database = Annotated[sqlite3.Connection, Depends(get_database)]
 
 
-def configure_pages(templates, reflection_module=None):
+def configure_pages(templates):
     router = APIRouter()
     @router.get("/", response_class=HTMLResponse)
     def today_page(request: Request, database: Database):
@@ -65,8 +65,6 @@ def configure_pages(templates, reflection_module=None):
             context=page_context(request, plans=plans, tasks=tasks, today=today,
                                  base_tasks=base_tasks,
                                  base_counts=base_counts, base_completed=sum(task['status'] == 'completed' for task in base_tasks),
-                                 reflection=reflection_module.read(database, today) if reflection_module else None,
-                                 reflection_template=reflection_module.template if reflection_module else None,
                                  theory_documents=[node for node in documents if node['total']],
                                  empty_theory_documents=[node for node in documents if not node['total']],
                                  heatmap=heatmap(database, today, 'daily'), sources=source_status(database),

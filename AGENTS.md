@@ -2,6 +2,25 @@
 
 ## Summary
 
+October 24 user revision: simplify the application around Today, free practice,
+knowledge interview, review, source catalog and reflection. Remove the shipped
+wiki, career, career_interview and career_wiki business plugins and their navigation;
+retain all historical tables, ownership, private assets, receipts and full backups.
+Archive removed source and feature-specific tests with exact-file hashes before
+removal. Keep resident historical protections and Feishu Wiki source ingestion.
+Today no longer embeds reflection; reflection has its own page. Pending tasks
+come first and completed tasks are collapsed separately. Source maintenance and
+review diagnostics are progressively disclosed without removing recovery actions.
+Fix stale manual draft clearing, show cancelled-task drafts without reactivating
+tasks, and serialize review receipt reads with writes. Explain non-counting when
+an attempt started before review admission; never retroactively rebind attempts.
+Accepted with 882 full Python tests, 108 final focused tests, 12 retained Node
+groups, Ruff, installed-wheel checks and actual browser flows at three widths.
+The authorized official restart passed 14 HTTP entries and 21 byte-matched static
+resources. All saved facts stayed identical; only seven expired daily/free tasks
+retired normally. A new-directory restore retained all 65 post-restart tables.
+Schema remains v29. No real Feishu alignment or Agnes call was exercised.
+
 October 22 practice controls contract: code and theory share explicit review
 admission without submitting an attempt, setting mastery or granting passes.
 An existing matching active round is reused; conflicting frozen bases require
