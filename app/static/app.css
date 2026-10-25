@@ -109,3 +109,34 @@ html,body{max-width:100%;}article,.panel,.task-row,.dashboard-columns{min-width:
 #published-questions>summary{font-weight:600;margin-bottom:12px}#published-questions form{display:flex;flex-wrap:wrap;align-items:end;gap:12px}#published-questions form label{margin:0}
 #source-update>summary,.review-filters>summary{cursor:pointer;font-weight:600}
 @media(max-width:600px){main{margin-top:22px}.panel,article{padding:18px}.page-heading{gap:12px}h2{font-size:25px}.task-row{gap:12px;align-items:flex-start}.completed-tasks{padding:12px}.review-details>summary{line-height:2}}
+
+/* One writing area, with a shared save boundary for answer and personal note. */
+.practice-sheet{max-width:940px;margin-inline:auto;box-sizing:border-box}
+.practice-sheet .question-content{margin:20px 0;line-height:1.8}
+.practice-guidance{margin:18px 0 24px;padding:8px 14px;border-left:2px solid #c7d4cb;background:#f5f8f5;border-radius:4px}
+.practice-guidance .notice{margin:4px 0;padding:0;background:transparent;border-radius:0}
+.practice-composer{margin:26px 0 18px}
+.practice-composer>h3{margin-bottom:12px}
+.practice-writing{border:1px solid #b9c9bf;border-radius:10px;background:#fff;overflow:hidden}
+.practice-writing>label,.practice-note>label{margin:0;padding:14px 16px 0;font-size:14px;font-weight:600}
+.practice-writing textarea{border:0;border-radius:0;margin:0;padding:10px 16px 16px;line-height:1.7;resize:vertical;background:transparent}
+.practice-writing textarea:focus{outline:2px solid #81af94;outline-offset:-3px}
+.practice-writing #answer{min-height:210px}
+.practice-note{border-top:1px solid var(--line);background:#fafcf9}
+.practice-note>label{font-weight:400;color:#52655b;font-size:13px}
+.practice-note textarea{min-height:84px;font-size:14px}
+.practice-sheet[data-question-type=code] #answer{font-family:Consolas,"Cascadia Code",monospace;font-size:14px;tab-size:4}
+.practice-composer .draft-status{margin:8px 0 16px;font-size:12px}
+.practice-submit{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.practice-mastery{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#6b786f;margin:0}
+.practice-mastery select{min-width:140px;color:var(--ink);font-size:14px;background:white}
+.practice-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.practice-actions button{margin:0}.practice-actions .primary{width:auto;font-size:14px}
+.practice-save-hint{font-size:12px;line-height:1.7;margin:12px 0 0}
+.practice-sheet #result{padding:12px 16px;background:#f1f5f1;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:14px}
+#question-heading{font-size:clamp(20px,2.5vw,26px);line-height:1.55}
+.task-row>div+div{flex:0 0 auto}
+.interview-pools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:600px}
+.interview-pools>div{min-width:0}.interview-pools button{width:100%;margin:0}.interview-pools p{margin:8px 0 0;font-size:13px}.interview-pools p:empty,#pool-result:empty{display:none}
+@media(max-width:600px){.interview-pools{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.page-heading{flex-direction:column;align-items:flex-start}.task-row{flex-direction:column;align-items:stretch}.task-row>.button-link,.task-row>button,.task-row>div+div button{width:100%;box-sizing:border-box;text-align:center}.practice-submit{align-items:stretch;flex-direction:column}.practice-mastery{flex-direction:row;align-items:center;justify-content:space-between}.practice-actions button{flex:1 1 auto}.practice-writing>label,.practice-note>label{padding:12px 12px 0}.practice-writing textarea{padding:10px 12px 14px}.practice-writing #answer{min-height:190px}.practice-guidance{margin:14px 0 20px;padding:8px 12px}}

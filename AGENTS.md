@@ -2,6 +2,19 @@
 
 ## Summary
 
+October 25 layout contract: answer and personal note remain distinct inputs and
+saved fields inside one shared practice composer. Keep all existing draft keys,
+limits, frozen retries, explicit reads and learning semantics. Show one shared
+draft status for this group; do not hide storage-failure warnings. Interview
+direction and optional job focus use the same grouped draft feedback. Keep primary
+writing and saving ahead of optional reference maintenance. Retain visible frozen
+source headings and material warnings. Review common desktop/mobile layouts using
+isolated synthetic data before loading the revised UI into the official service.
+The isolated layout acceptance passed 882 full Python tests, 97 final focused
+tests, all 12 Node groups, Ruff and the installed package. Ten page types were
+checked at four widths; real storage/save recovery was exercised with synthetic
+data. Formal loading must be recorded separately after it actually succeeds.
+
 October 24 user revision: simplify the application around Today, free practice,
 knowledge interview, review, source catalog and reflection. Remove the shipped
 wiki, career, career_interview and career_wiki business plugins and their navigation;

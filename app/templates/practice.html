@@ -1,37 +1,48 @@
 {% extends "base.html" %}
 {% block title %}练习 · 学习练习{% endblock %}
 {% block content %}
-<article data-task-id="{{ task.id }}" data-question-id="{{ task.question_id }}" data-question-version="{{ task.question_version_id }}" data-task-status="{{ task.status }}" data-question-type="{{ task.question_type }}" data-variant="{{ 'true' if derivation else 'false' }}">
+<article class="practice-sheet" data-task-id="{{ task.id }}" data-question-id="{{ task.question_id }}" data-question-version="{{ task.question_version_id }}" data-task-status="{{ task.status }}" data-question-type="{{ task.question_type }}" data-variant="{{ 'true' if derivation else 'false' }}">
   <p class="muted">{{ '面试练习' if latest and latest.entry_mode == 'interview' else {'daily':'今日练习','free_practice':'自由练习','review':'复习','interview':'面试练习'}.get(task.origin,'练习') }} · {{ {'pending':'待练习','in_progress':'进行中','completed':'已完成','cancelled':'已从计划移出'}.get(task.status,task.status) }}</p>
   {% if has_correction %}<p class="notice">本版本有已核对的内容校正，原题或参考不能直接作为完整依据。请点击“查看参考材料”，先核对校正说明，再练习。</p>{% endif %}
-  <p class="muted">{{ task.category_path }}</p><h2>{{ ('代码' if task.question_type == 'code' else '八股') + ('变种练习' if derivation else '练习') }}</h2><div id="question-content" class="prose question-content" style="white-space:pre-wrap">{{ task.prompt }}</div>
+  <p class="muted">{{ task.category_path }}</p><h2>{{ ('代码' if task.question_type == 'code' else '八股') + ('变种练习' if derivation else '练习') }}</h2>
 {% include 'source_context.html' %}
+  <div id="question-content" class="prose question-content" style="white-space:pre-wrap">{{ task.prompt }}</div>
   {% if task.question_version_id != task.current_version_id %}<p class="notice">题库已有新版本；本次仍按安排时的内容练习，历史答案与复习依据保持原样。<a href="/questions/{{ task.question_id }}/history">查看版本记录</a></p>{% endif %}
   {% if interview_derivation %}<p class="notice">来自<a href="/interview/{{ interview_derivation.session_id }}">面试追问</a></p>{% endif %}
+  <aside class="practice-guidance" aria-label="参考说明">
   {% if reference_verification.kind == 'source' %}<p class="notice">参考来自来源笔记，不表示已逐项人工核验；重要结论请结合原始资料判断。<a href="/questions/{{ task.question_id }}/history">查看或校正本次冻结版本</a></p>{% else %}<p class="notice">{{ '本次练习版本的参考已由你核对。' if reference_verification.human_verified else '本次练习版本的参考待核对，不能用于自动评分；你仍可采用自己的评价。' }} <a href="/questions/{{ task.question_id }}/history">修改题干、答案或核验状态</a></p>{% endif %}
   {% if task.question_type == 'theory' and materials | selectattr('role','equalto','reference') | selectattr('kind','equalto','media') | list %}<p class="notice">参考含图片。当前自动评价只读取文字，会提示依据不足；请看图核对后采用自己的评价。</p>{% endif %}
   {% if derivation %}<p class="notice">模型变种题 · 基于「{{ derivation.prompt }}」。参考答案由模型生成，可在评价时自行核对和修正。</p>{% endif %}
+  </aside>
   {% if review_basis_conflict %}<fieldset id="review-basis-choice" data-review-round-id="{{ active_review_round.id }}"><legend>复习库已有另一版本。如何处理？</legend>
       <label><input type="radio" name="review-choice" value="keep_existing">保留已有复习版本；本次作答不计入旧版本复习</label>
       <label><input type="radio" name="review-choice" value="use_current">改用本次题目版本；旧轮次和通过记录保留为历史，新建当前版本复习</label>
       <p class="muted">未选择时不会提交或改动复习库。可直接离开，已写的草稿仍留在当前浏览器。</p></fieldset>{% endif %}
   {% if task.status != 'completed' and task.status != 'cancelled' %}
-    <label>如果暂时不会，选择当前掌握程度
-      <select id="mastery-level"><option value="">请选择</option><option value="unknown">完全不清楚</option><option value="vague">模糊</option><option value="partial">一般</option></select>
-    </label>
-    {% if task.question_type == "code" %}
-      <label>代码或解题过程（可选）<textarea id="answer" rows="8" maxlength="30000"></textarea></label>
-      <label>备注、不会原因或补充说明（可选）<textarea id="note" maxlength="20000"></textarea></label>
-      <p class="muted">自评时一起保存代码、解题过程和备注；不会做会自动加入复习库。</p>
-      <button data-code-result="can_solve">会做，保存记录</button>
-      <button data-code-result="cannot_solve">不会做，保存并复习</button>
-    {% else %}
-      <label>回答<textarea id="answer" rows="10" maxlength="30000"></textarea></label>
-      <label>备注、不会原因或补充说明（可选）<textarea id="note" maxlength="20000"></textarea></label>
-      <button id="submit-theory">保存回答</button>
-      <button id="submit-unable" class="secondary-action">暂时不会</button>
-      <p class="muted">保存回答会同时保存备注；“暂时不会”保存掌握程度和备注并加入复习，未提交的回答仍留作草稿。</p>
-    {% endif %}
+    <section class="practice-composer" aria-labelledby="practice-composer-title" data-draft-group>
+      <h3 id="practice-composer-title">我的作答</h3>
+      <div class="practice-writing">
+        <label for="answer">{{ '代码或解题过程（可选）' if task.question_type == 'code' else '回答' }}</label>
+        <textarea id="answer" rows="8" maxlength="30000" aria-describedby="practice-draft-status"></textarea>
+        <div class="practice-note"><label for="note">备注、不会原因或补充说明（可选）</label>
+          <textarea id="note" rows="3" maxlength="20000" placeholder="补充思路、卡住的地方，或留给下次复习的提醒。" aria-describedby="practice-draft-status"></textarea>
+        </div>
+      </div>
+      <p id="practice-draft-status" class="muted draft-status" role="status" data-draft-status></p>
+      <div class="practice-submit">
+        <label class="practice-mastery">暂时不会时的掌握程度<select id="mastery-level"><option value="">请选择</option><option value="unknown">完全不清楚</option><option value="vague">模糊</option><option value="partial">一般</option></select></label>
+        <div class="practice-actions" role="group" aria-label="保存本次作答">
+        {% if task.question_type == 'code' %}
+          <button class="primary" data-code-result="can_solve">会做，保存记录</button>
+          <button data-code-result="cannot_solve">不会做，保存并复习</button>
+        {% else %}
+          <button class="primary" id="submit-theory">保存回答</button>
+          <button id="submit-unable" class="secondary-action">暂时不会</button>
+        {% endif %}
+        </div>
+      </div>
+      <p class="muted practice-save-hint">{{ '自评时一起保存代码、解题过程和备注；不会做会自动加入复习库。' if task.question_type == 'code' else '保存回答会同时保存备注；“暂时不会”保存掌握程度和备注并加入复习，未提交的回答仍留作草稿。' }}</p>
+    </section>
   {% elif task.status == 'completed' or (latest and latest.submitted_at and latest.entry_mode == 'interview') %}
     {% if task.status == 'cancelled' %}<p>原题单已结束；面试自评仍已保存。</p>{% if interview_session %}<a class="button-link" href="/interview/{{ interview_session.id }}">继续面试对话 →</a>{% endif %}
     {% else %}<p>这次任务已完成，作答已保存。</p>
@@ -51,6 +62,7 @@
       <button id="correct-evaluation" data-adoption-id="{{ adopted.id if adopted else '' }}" data-attempt-id="{{ latest.id }}">采用我的评价</button>
     {% endif %}
   {% else %}<p>这次任务已取消。</p>{% endif %}
+  <pre id="result" hidden aria-live="polite" style="white-space:pre-wrap"></pre>
   {% if latest and latest.review_round_id %}<section class="mastery-editor"><label>当前掌握程度
     <select id="mastery-edit" data-current-id="{{ mastery.id if mastery else '' }}"><option value="unknown" {{ 'selected' if mastery and mastery.level == 'unknown' }}>完全不清楚</option><option value="vague" {{ 'selected' if mastery and mastery.level == 'vague' }}>模糊</option><option value="partial" {{ 'selected' if mastery and mastery.level == 'partial' }}>一般</option></select>
   </label><button id="save-mastery">保存掌握程度</button><p id="mastery-status" class="muted" role="status" hidden></p><p class="muted">只改程度不会增加练习次数或复习通过。</p></section>{% endif %}
@@ -65,7 +77,6 @@
   </section>
   {% if task.status != 'cancelled' %}<button id="show-reference">查看参考材料（会记录答案暴露）</button>{% endif %}
   <section id="reference" class="answer-region" hidden><div class="section-heading"><h3>参考材料</h3><a class="secondary-action" href="/questions/{{ task.question_id }}/history?version={{ task.question_version_id }}#knowledge-editor">修正本次冻结版本的参考 →</a></div><p class="muted">校正只关联本次练习使用的版本，不会改写旧作答。</p><div id="reference-text" class="prose" style="white-space:pre-wrap"></div><div id="reference-media"></div></section>
-  <pre id="result" hidden aria-live="polite" style="white-space:pre-wrap"></pre>
   <p>{% if task.origin == 'free_practice' and 'free_practice' in enabled_plugins %}<a href="/free-practice">返回自由练习</a>{% else %}<a href="/">返回入口</a>{% endif %}{% if 'review' in enabled_plugins %} · <a href="/review">进入复习库</a>{% else %} · 复习页面未启用，已有进度保留{% endif %}</p>
 </article>
 <script src="{{ asset_url('practice.js') }}"></script>

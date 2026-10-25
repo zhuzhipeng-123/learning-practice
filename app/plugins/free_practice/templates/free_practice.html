@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}自由练习 · 学习练习{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h2>想练什么，就练什么</h2><p class="muted">首次进入先选择并确认题单；确认后当天固定，关闭再打开仍是同一批题。次日随机本地原题自动更新；按描述选题或生成变种题需手动开始。代码与八股各自保存。</p></div><nav class="free-jump" aria-label="选择练习区域"><a href="#free-code">代码练习 ↓</a><a href="#free-theory">八股练习 ↓</a></nav></div>
+<div class="page-heading"><div><h2>想练什么，就练什么</h2><p class="muted">选好范围，确认后接着练。代码和八股各自保存题单与进度。</p></div><nav class="free-jump" aria-label="选择练习区域"><a href="#free-code">代码练习 ↓</a><a href="#free-theory">八股练习 ↓</a></nav></div>
 <details class="free-footprint"><summary>近半年学习足迹 · {{ heatmap.active_days }} 天有练习，共 {{ heatmap.activities }} 次主任务练习</summary>{% include "heatmap_panel.html" %}</details>
 {% for kind, label in [('code','代码'),('theory','八股')] %}
 {% set current_tasks = free_state[kind].result_batch.result.tasks | rejectattr('status', 'equalto', 'cancelled') | list if free_state[kind].result_batch else [] %}
@@ -25,7 +25,7 @@
 <div class="free-current" hidden><h4>本次{{ label }}题</h4><div class="free-result"></div></div>
 </section>
 {% endfor %}
-<details class="panel"><summary>题库来源与同步状态</summary><p class="muted">抽原题只选从未提交过的新题，避开待办。{% if 'review' in enabled_plugins %}想巩固旧题，可去<a href="/review">复习库</a>。{% else %}复习页面未启用，已有复习进度仍保留。{% endif %}本页使用本地题库；{% if 'sources' in enabled_plugins %}飞书改动后，去<a href="/sources">题库与来源 → 对齐题库</a>更新。{% else %}来源同步模块未启用，已发布本地题仍可练习。{% endif %}</p>{% for source in sources %}<p class="muted">{{ '八股' if source.question_type == 'theory' else '代码' }} · 上次完整同步：{{ source.last_complete_sync_at or '尚未完成' }}{% if source.last_error %} · 有内容待核验{% endif %}</p>{% endfor %}</details>
+<details class="panel"><summary>题单规则与来源状态</summary><p class="muted">首次进入先选择并确认题单；确认后当天固定，关闭再打开仍是同一批题。次日随机本地原题自动更新；按描述选题或生成变种题需手动开始。</p><p class="muted">抽原题只选从未提交过的新题，避开待办。{% if 'review' in enabled_plugins %}想巩固旧题，可去<a href="/review">复习库</a>。{% else %}复习页面未启用，已有复习进度仍保留。{% endif %}本页使用本地题库；{% if 'sources' in enabled_plugins %}飞书改动后，去<a href="/sources">题库与来源 → 对齐题库</a>更新。{% else %}来源同步模块未启用，已发布本地题仍可练习。{% endif %}</p>{% for source in sources %}<p class="muted">{{ '八股' if source.question_type == 'theory' else '代码' }} · 上次完整同步：{{ source.last_complete_sync_at or '尚未完成' }}{% if source.last_error %} · 有内容待核验{% endif %}</p>{% endfor %}</details>
 <script id="free-state" type="application/json">{{ free_state | tojson }}</script>
 <script src="{{ asset_url('plugins/free_practice/free_practice.js') }}"></script>
 {% endblock %}
