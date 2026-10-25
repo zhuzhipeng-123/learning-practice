@@ -159,7 +159,8 @@ def day_details(connection, day: date, scope='all'):
     value = day.isoformat()
     attempts = [dict(row) for row in connection.execute(
         "SELECT a.id,a.task_id,a.submitted_at,a.code_self_result,t.origin,q.question_type,v.prompt,v.category_path,e.verdict,"
-        "EXISTS(SELECT 1 FROM mastery_assessment ma WHERE ma.attempt_id=a.id) AS explicit_unable,"
+        "(a.answer_text IS NULL AND a.code_self_result IS NULL AND "
+        "EXISTS(SELECT 1 FROM mastery_assessment ma WHERE ma.attempt_id=a.id)) AS explicit_unable,"
         "(SELECT ma.level FROM mastery_assessment ma WHERE ma.question_id=t.question_id "
         "AND ma.review_basis_id=v.review_basis_id ORDER BY ma.rowid DESC LIMIT 1) AS mastery_level FROM attempt a "
         "JOIN task t ON t.id=a.task_id JOIN question q ON q.id=t.question_id JOIN question_version v ON v.id=a.question_version_id "

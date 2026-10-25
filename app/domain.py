@@ -4,7 +4,8 @@ from typing import Literal
 
 QuestionType = Literal["code", "theory"]
 SourceKind = Literal["feishu", "derived"]
-MasteryLevel = Literal["unknown", "vague", "partial"]
+# vague remains readable/replayable for historical records; new UI uses three levels.
+MasteryLevel = Literal["unknown", "vague", "partial", "proficient"]
 
 
 @dataclass(frozen=True)

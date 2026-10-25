@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.core.idempotency import IdempotencyConflictError
-from app.domain import Submission
+from app.domain import MasteryLevel, Submission
 from app.learning.learning_clock import local_today
 from app.learning.materials import archived_bytes_match, material_closure, materials_for_role
 from app.learning.practice import (
@@ -43,7 +43,7 @@ class CodeSubmissionRequest(BaseModel):
     code_self_result: Literal["can_solve", "cannot_solve"]
     answer_text: str | None = Field(default=None, max_length=30000)
     note: str | None = Field(default=None, max_length=20000)
-    mastery_level: Literal['unknown', 'vague', 'partial'] | None = None
+    mastery_level: MasteryLevel | None = None
     review_choice: Literal['keep_existing', 'use_current'] | None = None
     expected_review_round_id: str | None = None
 
@@ -53,19 +53,20 @@ class TheorySubmissionRequest(BaseModel):
     entry_mode: str
     answer_text: str = Field(min_length=1, max_length=30000)
     note: str | None = Field(default=None, max_length=20000)
+    mastery_level: MasteryLevel | None = None
 
 
 class UnableSubmissionRequest(BaseModel):
     submitted_at: datetime
     entry_mode: str
-    mastery_level: Literal['unknown', 'vague', 'partial']
+    mastery_level: MasteryLevel
     note: str | None = Field(default=None, max_length=20000)
     review_choice: Literal['keep_existing', 'use_current'] | None = None
     expected_review_round_id: str | None = None
 
 
 class MasteryRequest(BaseModel):
-    mastery_level: Literal['unknown', 'vague', 'partial']
+    mastery_level: MasteryLevel
     expected_mastery_id: str | None
 
 
@@ -333,6 +334,7 @@ def submit_theory_answer(
         entry_mode=body.entry_mode,
         answer_text=body.answer_text,
         note=body.note,
+        mastery_level=body.mastery_level,
     )
     return submit_theory(database, submission)
 

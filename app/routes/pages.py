@@ -71,7 +71,7 @@ def configure_pages(templates: Jinja2Templates) -> APIRouter:
                 mastery=database.execute('SELECT id,level FROM mastery_assessment WHERE question_id=? '
                     'AND review_basis_id=? ORDER BY rowid DESC LIMIT 1',
                     (task['question_id'], task['review_basis_id'])).fetchone(),
-                explicit_unable=bool(latest and database.execute(
+                explicit_unable=bool(latest and latest['answer_text'] is None and latest['code_self_result'] is None and database.execute(
                     'SELECT 1 FROM mastery_assessment WHERE attempt_id=?', (latest['id'],)).fetchone()),
                 has_correction=bool(database.execute('SELECT 1 FROM reference_correction WHERE version_id=?', (task['question_version_id'],)).fetchone()),
                 reference_verification=verification(database, task['question_version_id']),

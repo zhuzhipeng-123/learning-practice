@@ -639,7 +639,7 @@ async function masteryRecovery(failureMode) {
     assert.equal(first.context.learningStore.get(storageKey), null);
     assert.equal(first.reloads(), 1, 'A stale version must refresh to get the new server ID');
     const refreshed = mount();
-    assert.equal(refreshed.select.value, 'vague', 'Rejected choice remains editable after refresh');
+    assert.equal(refreshed.select.value, 'partial', 'Legacy vague choice displays as the editable not-yet-proficient level');
     refreshed.select.value = 'unknown'; refreshed.select.onchange?.();
     await refreshed.button.onclick();
     assert.equal(server.level, 'unknown');

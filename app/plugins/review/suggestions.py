@@ -86,7 +86,7 @@ def _one(connection, row, attempts, passes, exposures, conflicts, facts, now):
         success = (attempt['code_self_result']=='can_solve' or
                    (attempt['evaluation_status']=='complete' and attempt['verdict']=='aligned'))
         failure = (attempt['code_self_result']=='cannot_solve' or
-                   (attempt['answer_text'] is None and attempt['explicit_mastery']) or
+                   (attempt['code_self_result'] is None and attempt['answer_text'] is None and attempt['explicit_mastery']) or
                    (attempt['evaluation_status']=='complete' and attempt['verdict']=='needs_review'))
         if success and independent_pass_eligible(connection, attempt, facts=facts):
             latest_success = stamp

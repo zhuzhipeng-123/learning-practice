@@ -33,7 +33,7 @@ def reflection_context(connection, day):
     wrong = [item for item in timeline['attempts'] if item['explicit_unable'] or
              item['code_self_result'] == 'cannot_solve' or adopted.get(item['id']) == 'needs_review']
     for item in timeline['attempts']:
-        level = {'unknown': '完全不清楚', 'vague': '模糊', 'partial': '一般'}.get(item['mastery_level'])
+        level = {'unknown': '不会', 'vague': '还不熟练', 'partial': '还不熟练', 'proficient': '熟练'}.get(item['mastery_level'])
         if item['explicit_unable']:
             item['assessment_status'] = f'明确不会，掌握程度：{level}'
         else:

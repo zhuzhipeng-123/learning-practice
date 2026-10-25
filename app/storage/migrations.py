@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.storage.transactions import transaction
 
-CURRENT_VERSION = 29
+CURRENT_VERSION = 30
 MIGRATION_2 = [
     ("CREATE TABLE answer_exposure (attempt_id TEXT NOT NULL REFERENCES attempt(id),"
      "happened_at TEXT NOT NULL, PRIMARY KEY(attempt_id,happened_at))"),
@@ -446,6 +446,20 @@ MIGRATION_29 = [
 ]
 
 
+MIGRATION_30 = [
+    ("CREATE TABLE mastery_assessment_v30(id TEXT PRIMARY KEY,question_id TEXT NOT NULL REFERENCES question(id),"
+     "review_basis_id TEXT NOT NULL REFERENCES review_basis(id),attempt_id TEXT REFERENCES attempt(id),"
+     "level TEXT NOT NULL CHECK(level IN ('unknown','vague','partial','proficient')),request_key TEXT NOT NULL UNIQUE,"
+     "created_at TEXT NOT NULL)"),
+    ("INSERT INTO mastery_assessment_v30(rowid,id,question_id,review_basis_id,attempt_id,level,request_key,created_at) "
+     "SELECT rowid,id,question_id,review_basis_id,attempt_id,level,request_key,created_at FROM mastery_assessment"),
+    "DROP TABLE mastery_assessment",
+    "ALTER TABLE mastery_assessment_v30 RENAME TO mastery_assessment",
+    "CREATE INDEX mastery_assessment_current ON mastery_assessment(question_id,review_basis_id,created_at)",
+    "CREATE INDEX mastery_assessment_attempt ON mastery_assessment(attempt_id)",
+]
+
+
 def migrate(connection, backup=True):
     version = connection.execute("SELECT COALESCE(MAX(version),0) FROM schema_version").fetchone()[0]
     if version > CURRENT_VERSION:
@@ -458,7 +472,7 @@ def migrate(connection, backup=True):
         with closing(sqlite3.connect(backup_path)) as destination:
             connection.backup(destination)
     with transaction(connection):
-        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16), (17, MIGRATION_17), (18, MIGRATION_18), (19, MIGRATION_19), (20, []), (21, []), (22, MIGRATION_22), (23, MIGRATION_23), (24, MIGRATION_24), (25, MIGRATION_25), (26, MIGRATION_26), (27, MIGRATION_27), (28, MIGRATION_28), (29, MIGRATION_29)):
+        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16), (17, MIGRATION_17), (18, MIGRATION_18), (19, MIGRATION_19), (20, []), (21, []), (22, MIGRATION_22), (23, MIGRATION_23), (24, MIGRATION_24), (25, MIGRATION_25), (26, MIGRATION_26), (27, MIGRATION_27), (28, MIGRATION_28), (29, MIGRATION_29), (30, MIGRATION_30)):
             if version < target <= CURRENT_VERSION:
                 for statement in statements:
                     connection.execute(statement)

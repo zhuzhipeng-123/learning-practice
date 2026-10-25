@@ -2,6 +2,22 @@
 
 ## Summary
 
+October 25 mastery revision: expose exactly three selectable proficiency levels:
+unknown (不会), partial (还不熟练), proficient (熟练). Retain legacy vague and
+partial rows without rewriting them or presenting either as proficient. Preserve
+frozen old receipts and drafts. A selected level may accompany a normal code or
+theory answer, or be edited explicitly without granting review credit. A mastery
+row alone no longer means an explicit-unable submission. Never count a selected
+proficient level as an answer, adopted evaluation, review admission or valid pass.
+Append schema v30 to admit proficient while retaining old rows, rowids, columns,
+ownership and all historical tables. Rehearse the v29 production-copy upgrade and
+new-format backup restore before the already-authorized official restart.
+The combined mastery/layout code passed 897 full Python tests, 58 focused tests,
+all 12 Node groups, Ruff and browser checks. A v29 production-copy rehearsal
+preserved all historical rows and rowids across all 65 tables; only the schema
+version row was added, and the v30 full backup restored identically. Record the
+actual authorized production migration/restart separately after it succeeds.
+
 October 25 layout contract: answer and personal note remain distinct inputs and
 saved fields inside one shared practice composer. Keep all existing draft keys,
 limits, frozen retries, explicit reads and learning semantics. Show one shared

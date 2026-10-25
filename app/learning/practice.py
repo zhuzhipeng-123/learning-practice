@@ -21,7 +21,7 @@ class PracticeError(RuntimeError):
     """A requested practice transition is invalid."""
 
 
-MASTERY_LEVELS = {'unknown', 'vague', 'partial'}
+MASTERY_LEVELS = {'unknown', 'vague', 'partial', 'proficient'}
 
 
 @atomic
@@ -104,10 +104,10 @@ def submit_code(connection: sqlite3.Connection, submission: Submission) -> dict[
     kind = connection.execute("SELECT question_type FROM question WHERE id=?", (task["question_id"],)).fetchone()[0]
     if kind != "code":
         raise PracticeError("task requires a theory answer")
-    if submission.mastery_level and submission.mastery_level not in MASTERY_LEVELS:
+    if submission.mastery_level is not None and submission.mastery_level not in MASTERY_LEVELS:
         raise PracticeError('unsupported mastery level')
-    if submission.code_self_result == 'can_solve' and submission.mastery_level:
-        raise PracticeError('会做的提交不需要设置不会程度')
+    if submission.code_self_result == 'cannot_solve' and submission.mastery_level == 'proficient':
+        raise PracticeError('选择“熟练”时请保存会做记录；如果这次不会，请先调整掌握程度')
     submitted_utc = submission.submitted_at.astimezone(UTC)
     activity_date = local_date(submission.submitted_at).isoformat()
     if submission.code_self_result == 'cannot_solve':
@@ -122,9 +122,9 @@ def submit_code(connection: sqlite3.Connection, submission: Submission) -> dict[
                 "UPDATE attempt SET review_round_id=? WHERE id=?",
                 (round_id, attempt["id"]),
             )
-            if submission.mastery_level:
-                mastery_id = _record_mastery(connection, task, attempt['id'], submission.mastery_level,
-                                             submission.request_key, submitted_utc)
+        if submission.mastery_level:
+            mastery_id = _record_mastery(connection, task, attempt['id'], submission.mastery_level,
+                                         submission.request_key, submitted_utc)
         passed = submission.code_self_result == "can_solve"
         if passed and not exposed_recently(
             connection,
@@ -154,6 +154,8 @@ def submit_theory(connection: sqlite3.Connection, submission: Submission) -> dic
     existing = _load_submission_result(connection, submission.request_key, payload)
     if existing is not None:
         return existing
+    if submission.mastery_level is not None and submission.mastery_level not in MASTERY_LEVELS:
+        raise PracticeError('unsupported mastery level')
     attempt = _load_attempt_for_submit(connection, submission.task_id)
     kind = connection.execute(
         "SELECT q.question_type FROM task t JOIN question q ON q.id=t.question_id WHERE t.id=?",
@@ -166,6 +168,11 @@ def submit_theory(connection: sqlite3.Connection, submission: Submission) -> dic
     job_id = new_id("job")
     with transaction(connection):
         _complete_attempt(connection, attempt["id"], submission, submitted_utc, activity_date)
+        mastery_id = None
+        if submission.mastery_level:
+            task = _load_task_context(connection, submission.task_id)
+            mastery_id = _record_mastery(connection, task, attempt['id'], submission.mastery_level,
+                                         submission.request_key, submitted_utc)
         from app.core.model_jobs import create_job
         create_job(connection, job_id, f"evaluation:{attempt['id']}", 'theory_evaluation', submitted_utc.isoformat())
         connection.execute("INSERT INTO evaluation_job_target VALUES (?,?)", (job_id, attempt["id"]))
@@ -176,6 +183,8 @@ def submit_theory(connection: sqlite3.Connection, submission: Submission) -> dic
             "review_membership_changed": False,
             "job_id": job_id,
         }
+        if mastery_id:
+            result.update(mastery_id=mastery_id, mastery_level=submission.mastery_level)
         _save_submission_result(connection, submission.request_key, payload, result, submitted_utc)
     return result
 
@@ -184,6 +193,8 @@ def submit_theory(connection: sqlite3.Connection, submission: Submission) -> dic
 def submit_unable(connection: sqlite3.Connection, submission: Submission) -> dict[str, object]:
     if submission.mastery_level not in MASTERY_LEVELS:
         raise PracticeError('请选择不会程度')
+    if submission.mastery_level == 'proficient':
+        raise PracticeError('选择“熟练”时请保存回答；如果这次不会，请先调整掌握程度')
     payload = {**_submission_payload(submission), 'submission_mode': 'unable'}
     existing = _load_submission_result(connection, submission.request_key, payload)
     if existing is not None:

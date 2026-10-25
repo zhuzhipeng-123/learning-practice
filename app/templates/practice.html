@@ -30,7 +30,7 @@
       </div>
       <p id="practice-draft-status" class="muted draft-status" role="status" data-draft-status></p>
       <div class="practice-submit">
-        <label class="practice-mastery">暂时不会时的掌握程度<select id="mastery-level"><option value="">请选择</option><option value="unknown">完全不清楚</option><option value="vague">模糊</option><option value="partial">一般</option></select></label>
+        <label class="practice-mastery">当前掌握程度（可选）<select id="mastery-level"><option value="" disabled hidden selected>选择掌握程度</option><option value="unknown">不会</option><option value="partial">还不熟练</option><option value="proficient">熟练</option></select></label>
         <div class="practice-actions" role="group" aria-label="保存本次作答">
         {% if task.question_type == 'code' %}
           <button class="primary" data-code-result="can_solve">会做，保存记录</button>
@@ -41,7 +41,7 @@
         {% endif %}
         </div>
       </div>
-      <p class="muted practice-save-hint">{{ '自评时一起保存代码、解题过程和备注；不会做会自动加入复习库。' if task.question_type == 'code' else '保存回答会同时保存备注；“暂时不会”保存掌握程度和备注并加入复习，未提交的回答仍留作草稿。' }}</p>
+      <p class="muted practice-save-hint">{{ '自评时一起保存代码、解题过程、备注和所选程度；不会做会自动加入复习库。' if task.question_type == 'code' else '保存回答会同时保存备注和所选程度；“暂时不会”保存程度和备注并加入复习，未提交的回答仍留作草稿。' }} 程度是你的自评，不代替作答评价或复习通过。</p>
     </section>
   {% elif task.status == 'completed' or (latest and latest.submitted_at and latest.entry_mode == 'interview') %}
     {% if task.status == 'cancelled' %}<p>原题单已结束；面试自评仍已保存。</p>{% if interview_session %}<a class="button-link" href="/interview/{{ interview_session.id }}">继续面试对话 →</a>{% endif %}
@@ -63,8 +63,8 @@
     {% endif %}
   {% else %}<p>这次任务已取消。</p>{% endif %}
   <pre id="result" hidden aria-live="polite" style="white-space:pre-wrap"></pre>
-  {% if latest and latest.review_round_id %}<section class="mastery-editor"><label>当前掌握程度
-    <select id="mastery-edit" data-current-id="{{ mastery.id if mastery else '' }}"><option value="unknown" {{ 'selected' if mastery and mastery.level == 'unknown' }}>完全不清楚</option><option value="vague" {{ 'selected' if mastery and mastery.level == 'vague' }}>模糊</option><option value="partial" {{ 'selected' if mastery and mastery.level == 'partial' }}>一般</option></select>
+  {% if latest and latest.submitted_at and task.status in ['completed', 'cancelled'] %}<section class="mastery-editor"><label>当前掌握程度
+    <select id="mastery-edit" data-current-id="{{ mastery.id if mastery else '' }}"><option value="" disabled hidden {{ 'selected' if not mastery }}>选择掌握程度</option><option value="unknown" {{ 'selected' if mastery and mastery.level == 'unknown' }}>不会</option><option value="partial" {{ 'selected' if mastery and mastery.level in ['vague','partial'] }}>还不熟练</option><option value="proficient" {{ 'selected' if mastery and mastery.level == 'proficient' }}>熟练</option></select>
   </label><button id="save-mastery">保存掌握程度</button><p id="mastery-status" class="muted" role="status" hidden></p><p class="muted">只改程度不会增加练习次数或复习通过。</p></section>{% endif %}
   <section class="panel" aria-label="复习与学习记录">
     <p id="review-membership" role="status">{{ '复习库已有另一版本' if review_basis_conflict else '已在复习库' if active_review_round else '尚未加入复习库' }}</p>

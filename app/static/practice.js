@@ -147,13 +147,14 @@ for (const button of document.querySelectorAll("[data-code-result]")) {
     submit(`/api/tasks/${taskId}/code-submit`, {
       code_self_result: button.dataset.codeResult, note: document.querySelector("#note").value,
       answer_text: document.querySelector('#answer')?.value || '',
-      mastery_level: button.dataset.codeResult === 'cannot_solve' ? level : null
+      mastery_level: level
     });
   });
 }
 document.querySelector("#submit-theory")?.addEventListener("click", () => submit(
   `/api/tasks/${taskId}/theory-submit`, {answer_text: document.querySelector("#answer").value,
-    note:document.querySelector('#note')?.value || ''}
+    note:document.querySelector('#note')?.value || '',
+    ...(document.querySelector('#mastery-level')?.value ? {mastery_level:document.querySelector('#mastery-level').value} : {})}
 ));
 document.querySelector('#submit-unable')?.addEventListener('click', () => {
   const level = document.querySelector('#mastery-level')?.value;
@@ -170,7 +171,8 @@ function actionMastery() {
   const requestKey=`learning-mastery-${taskId}`, draftKey=`learning-mastery-draft-${taskId}`;
   const path=`/api/tasks/${taskId}/mastery`;
   const draftLevel=tabLearningStore.get(draftKey);
-  if (['unknown','vague','partial'].includes(draftLevel) && draftLevel !== select.value) select.value=draftLevel;
+  const displayLevel = draftLevel === 'vague' ? 'partial' : draftLevel;
+  if (['unknown','partial','proficient'].includes(displayLevel) && displayLevel !== select.value) select.value=displayLevel;
   else if (draftLevel && !learningStore.get(requestKey)) tabLearningStore.remove(draftKey);
   const refresh=() => {
     const pending=learningStore.get(requestKey);
@@ -185,8 +187,9 @@ function actionMastery() {
   select.addEventListener('change', () => { tabLearningStore.set(draftKey, select.value); refresh(); });
   refresh();
   button.addEventListener('click', async () => {
-    const unlock=lockControls([button,select]);
     const pending=learningStore.get(requestKey);
+    if (!pending && !select.value) { show('请选择掌握程度，再保存。'); return; }
+    const unlock=lockControls([button,select]);
     const values=pending?.values || {mastery_level:select.value,
       expected_mastery_id:select.dataset.currentId || null};
     try {

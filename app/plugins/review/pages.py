@@ -26,7 +26,7 @@ def _review_page_url(mastery, pages, key, target, kind, history, archive, view='
 
 
 def _review_sort_key(item):
-    levels = {'unknown': 0, 'vague': 1, 'partial': 2, None: 3}
+    levels = {'unknown': 0, 'vague': 1, 'partial': 1, 'proficient': 2, None: 3}
     active = item['status'] == 'active'
     timestamp = datetime.fromisoformat(item['started_at'] if active else
                                       (item['ended_at'] or item['started_at'])).timestamp()
@@ -64,7 +64,7 @@ def configure_pages(templates):
     router = APIRouter()
     @router.get("/review", response_class=HTMLResponse)
     def review_page(request: Request, database: Database,
-                    mastery: Literal['all', 'unknown', 'vague', 'partial', 'ungraded'] = 'all',
+                    mastery: Literal['all', 'unknown', 'vague', 'partial', 'proficient', 'ungraded'] = 'all',
                     code_page: int = Query(1, ge=1), theory_page: int = Query(1, ge=1),
                     code_history_page: int = Query(1, ge=1), theory_history_page: int = Query(1, ge=1),
                     archive: Literal['code', 'theory'] | None = None,
@@ -93,8 +93,10 @@ def configure_pages(templates):
         if view == 'suggested':
             rounds = [item for item in rounds if item['status']!='active' or
                       (item['suggestion'] and item['suggestion']['group'] in {'due','later_today','waiting','today_complete'})]
+        mastery = 'partial' if mastery == 'vague' else mastery
         if mastery != 'all':
-            rounds = [item for item in rounds if (item['mastery_level'] or 'ungraded') == mastery]
+            rounds = [item for item in rounds if
+                      ('partial' if item['mastery_level'] == 'vague' else item['mastery_level'] or 'ungraded') == mastery]
         rounds.sort(key=lambda item: (item['status']!='active', order.get(item['id'], len(order)), _review_sort_key(item)))
         rounds, pagination = _paginate_review_rounds(rounds, mastery, {
             'code_page': code_page, 'theory_page': theory_page,
