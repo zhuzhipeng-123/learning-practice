@@ -15,8 +15,12 @@ new-format backup restore before the already-authorized official restart.
 The combined mastery/layout code passed 897 full Python tests, 58 focused tests,
 all 12 Node groups, Ruff and browser checks. A v29 production-copy rehearsal
 preserved all historical rows and rowids across all 65 tables; only the schema
-version row was added, and the v30 full backup restored identically. Record the
-actual authorized production migration/restart separately after it succeeds.
+version row was added, and the v30 full backup restored identically. The authorized
+official restart subsequently loaded the combined layout/mastery code and migrated
+production from v29 to v30. Fifteen HTTP entries and 24 byte-matched resources
+passed; all historical rows and rowids across 65 tables remained identical, with
+only one schema-version row added. The post-restart backup restored all 65 tables
+identically, and the main-checkout wheel passed 215-file and installed-route checks.
 
 October 25 layout contract: answer and personal note remain distinct inputs and
 saved fields inside one shared practice composer. Keep all existing draft keys,
@@ -29,7 +33,7 @@ isolated synthetic data before loading the revised UI into the official service.
 The isolated layout acceptance passed 882 full Python tests, 97 final focused
 tests, all 12 Node groups, Ruff and the installed package. Ten page types were
 checked at four widths; real storage/save recovery was exercised with synthetic
-data. Formal loading must be recorded separately after it actually succeeds.
+data. Formal loading succeeded with the combined mastery revision recorded above.
 
 October 24 user revision: simplify the application around Today, free practice,
 knowledge interview, review, source catalog and reflection. Remove the shipped
