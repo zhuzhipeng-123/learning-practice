@@ -20,7 +20,11 @@ and a 216-file independent installation. Twelve page/state views were checked at
 four widths. Real synthetic response loss exercised submit, manual evaluation,
 proficiency and reevaluation recovery, including newer drafts and frozen keys.
 The model failure view was seeded and the external model boundary intercepted;
-this is not an online evaluation. Record the authorized formal load separately.
+this is not an online evaluation. The authorized official restart loaded this
+revision: 15 HTTP entries and 25 byte-matched resources passed, with all 65 tables
+and rowids unchanged. Schema remains v30. The post-load backup restored all 65
+tables identically; the main-checkout wheel also passed the 216-file installation
+check. Formal desktop/mobile navigation and unchanged browser storage were checked.
 
 October 25 mastery revision: expose exactly three selectable proficiency levels:
 unknown (不会), partial (还不熟练), proficient (熟练). Retain legacy vague and
