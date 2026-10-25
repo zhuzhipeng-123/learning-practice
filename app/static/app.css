@@ -133,6 +133,46 @@ html,body{max-width:100%;}article,.panel,.task-row,.dashboard-columns{min-width:
 .practice-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .practice-actions button{margin:0}.practice-actions .primary{width:auto;font-size:14px}
 .practice-save-hint{font-size:12px;line-height:1.7;margin:12px 0 0}
+
+/* The next learning action leads; utility and maintenance controls stay secondary. */
+header>nav{align-items:center;gap:22px}
+header>nav>a,.navigation-more>summary{display:inline-flex;align-items:center;min-height:42px}
+.navigation-more{position:relative;margin-left:auto;font-size:14px;color:#52655b}
+.navigation-more>summary{cursor:pointer;gap:6px;list-style:none}
+.navigation-more>summary::-webkit-details-marker{display:none}
+.navigation-more>summary::after{content:'⌄';font-size:13px}
+.navigation-more.has-current>summary{color:var(--accent);font-weight:600}
+.navigation-utilities{position:absolute;right:0;top:100%;z-index:20;min-width:164px;padding:8px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #23352c12}
+.navigation-utilities>a{display:block;padding:9px 14px;border-radius:5px;white-space:nowrap}
+.navigation-utilities>a:hover{background:#f5f8f5}
+.button-link.primary{width:auto;min-width:132px;text-align:center;box-sizing:border-box}
+.button-link.primary:hover{color:#fff}
+.today-focus{padding:8px 0 24px;margin-bottom:22px}
+.today-focus .page-heading{margin-bottom:16px}
+.today-focus .eyebrow{letter-spacing:.04em}
+.today-focus progress{width:100%;height:6px;display:block}
+.today-utilities{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:28px}
+.today-utilities>.panel{margin:0;align-self:start}
+.today-utilities summary{cursor:pointer;font-size:14px}
+.today-links{display:flex;flex-wrap:wrap;gap:24px;font-size:14px}
+.plan-panel>.batch-settings>summary{padding:0;font-weight:600}
+.plan-panel>.batch-settings[open]>summary{padding-bottom:14px}
+.practice-outcome{padding:20px 0;border-top:1px solid var(--line)}
+.practice-outcome h3{margin:0}
+.practice-outcome>.section-heading{margin-bottom:16px}
+.practice-evaluation{padding:0 0 16px;border-bottom:1px solid var(--line)}
+.practice-options{padding:14px 0;border-bottom:1px solid var(--line);font-size:14px}
+.practice-options>summary{cursor:pointer;color:#52655b;min-height:28px}
+.practice-options[open]>summary{margin-bottom:12px}
+.practice-options .practice-options{padding-bottom:0;border:0}
+.practice-options p{font-size:13px}
+.practice-records{padding:12px 0;margin:0 0 12px;font-size:14px}
+.practice-records #review-only-options{margin:8px 0}
+.practice-records>p{margin:6px 0}
+.practice-actions button[data-level-conflict=true]{cursor:not-allowed}
+#mastery-submit-hint{color:#786329}
+#published-questions [data-classic-question]{font-size:12px;background:transparent;color:#52655b}
+@media(max-width:600px){header{padding:14px 18px 8px}header>nav{gap:14px}header>nav>a,.navigation-more>summary{font-size:13px}.today-focus{padding-bottom:16px}.today-focus .page-heading{gap:14px}.today-focus .button-link.primary{width:100%}.today-utilities{grid-template-columns:1fr;gap:14px}.practice-outcome>.section-heading{flex-direction:column;align-items:stretch;gap:12px}.practice-outcome .button-link.primary{width:100%}}
 .practice-sheet #result{padding:12px 16px;background:#f1f5f1;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:14px}
 #question-heading{font-size:clamp(20px,2.5vw,26px);line-height:1.55}
 .task-row>div+div{flex:0 0 auto}

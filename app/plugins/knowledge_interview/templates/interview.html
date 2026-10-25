@@ -1,6 +1,6 @@
-{% extends "base.html" %}{% block title %}秋招练习 · 学习练习{% endblock %}{% block content %}
+{% extends "base.html" %}{% block title %}面试练习 · 学习练习{% endblock %}{% block content %}
 <div class="page-heading"><div><h2>准备一场面试</h2><p class="muted">选一个方向开始，像聊天一样回答。面试官会追问不清楚的地方、检验薄弱点，也会转向相关的新考点。</p></div></div>
-<section class="panel"><h3>直接从薄弱点开始</h3><div class="interview-pools" role="group" aria-label="选择面试题池"><div><button data-interview-pool="review">错题深挖 →</button></div><div><button data-interview-pool="classic">经典题练习 →</button></div></div><p class="muted">开场从所选题池随机抽取，因此很快；回答后的追问才调用模型。所选题池为空时，可明确选择从普通原题随机开始。</p><p id="pool-result" role="status"></p></section>
+<section class="panel"><h3>从熟悉的题目开始</h3><div class="interview-pools" role="group" aria-label="选择面试题池"><div><button data-interview-pool="review">错题深挖 →</button></div><div><button data-interview-pool="classic">经典题练习 →</button></div></div><p class="muted">选一道题开场，随后由面试官追问。</p><p id="pool-result" role="status"></p></section>
 <section class="panel"><h3>按方向练习</h3><form id="interview-choice" data-draft-group>
 <label>练什么方向？<select id="interview-mode"><option value="custom">自己填写方向</option><option value="random">随机推荐方向</option></select></label>
 <div id="random-directions" hidden><button type="button" id="suggest-directions">随机推荐三个方向</button><div id="direction-options" class="target-inputs"></div><p id="directions-status" role="status"></p><p class="muted">选一个感兴趣的方向，也可以在下面改写。</p></div>

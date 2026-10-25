@@ -5,5 +5,5 @@
   "requires": ["learning.public", "core.model", "core.templates"], "optional": ["assessment.public"],
   "owns_tables": ["interview_setup"], "asset_prefixes": [],
   "model_purposes": ["interview_preparation", "interview_followup", "interview_feedback", "interview_review", "interview_reference"],
-  "navigation": [{"path": "/interview", "label": "秋招", "order": 30}]
+  "navigation": [{"path": "/interview", "label": "面试", "order": 40}]
 }

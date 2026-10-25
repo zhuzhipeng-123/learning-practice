@@ -81,7 +81,7 @@ def test_completed_answer_and_correction_across_requests(monkeypatch):
         now = datetime.now(UTC).isoformat()
         initial_page = client.get(f"/practice/{task['id']}").text
         assert "theory reference" not in initial_page
-        assert "来源笔记，不表示已逐项人工核验" in initial_page
+        assert "参考来自来源笔记，尚未逐项人工核验。" in initial_page
         assert client.post(path + "/attempts", headers=HEADERS, json={"entry_mode": "web", "started_at": now}).status_code == 200
         body = {"entry_mode": "web", "submitted_at": now, "answer_text": "saved answer"}
         headers = {**HEADERS, "Idempotency-Key": "web-answer"}

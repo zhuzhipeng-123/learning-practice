@@ -2,11 +2,11 @@
 const active = batch => batch && ['queued', 'running'].includes(batch.status);
 function promiseCopy(batch, resultBatch) {
   const currentTasks = (resultBatch?.result?.tasks || []).filter(task => task.status !== 'cancelled');
-  if (currentTasks.length) return ['今天接着练', '题单保存在本机，修改下次设置不会换掉当前题目。'];
+  if (currentTasks.length) return ['今天接着练', '当前题单会保留，换题需主动确认。'];
   if (active(batch)) return ['正在准备这批题', '可以先练另一栏；完成后会自动显示题目。'];
   if (resultBatch) return ['这次没有可用新题', '调整范围或更新题库后，再主动确认一批。'];
   if (batch) return ['这次没有成功出题', '按原设置重试，或修改设置后重新确认。'];
-  return ['先确认今天的题单', '选好范围和数量，点击确认出题后，当天关闭再打开仍是同一批。'];
+  return ['选好范围，开始练习', '确认后保留当天题单。'];
 }
 function cards(container, tasks, cancellable=false) {
   const pending = [], completed = [];
@@ -80,8 +80,7 @@ function bindPanel(panel) {
       output.textContent = `正在后台准备 ${batch.spec.count} 道${label}${batch.spec.question_source === 'variant' ? '变种题' : '题'}${description}。请在本页查看结果，可以先练另一栏。`;
       if (batch.selection_progress) output.textContent += ` 已筛选 ${batch.selection_progress.completed} / ${batch.selection_progress.total} 批候选题。`;
     } else if (batch?.status === 'complete') {
-      const method = batch.spec.question_source === 'variant' ? '模型生成并核对' : batch.spec.mode === 'topic' ? '模型筛选范围后从本地题库抽取' : '直接从本地题库随机抽取，未调用模型';
-      output.textContent = `本次已准备 ${batch.result.added} 道${label}题 · ${method}。${batch.result.missing ? `还缺 ${batch.result.missing} 道，可调整范围或更新题库。` : ''}`;
+      output.textContent = `已准备 ${batch.result.added} 道${label}题。${batch.result.missing ? `还缺 ${batch.result.missing} 道，可调整范围或更新题库。` : ''}`;
       if (batch.result.warnings?.length) output.textContent += ' ' + batch.result.warnings.join(' ');
     } else if (batch) {
       output.textContent = `这批未完成：${batch.error}${state.result_batch ? ' 已确认的题目仍可练习。' : ' 可以重试，或修改设置后重新确认出题。'}`;
@@ -97,7 +96,7 @@ function bindPanel(panel) {
         : '这次没有可用新题';
       cards(find('.free-result'), remaining);
       if (!remaining.length) find('.free-result').textContent = state.result_batch.result.added ? '这批练习已处理完，可以再抽一批；需巩固的题请加入复习库。' : '本次没有可用的新题，旧待办已作废。请调整范围或更新题库后再试。';
-    } else { find('.free-result').replaceChildren(); if (!batch) output.textContent = '今天还没有确认题单，选择范围并确认出题后开始。'; }
+    } else { find('.free-result').replaceChildren(); if (!batch) output.textContent = ''; }
     const pending = learningStore.get(requestKey);
     if (pending) {
       output.textContent = '上次提交的响应还未确认，已有题目保留。请恢复上次提交，不会重复创建。';

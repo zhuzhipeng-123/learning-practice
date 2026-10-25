@@ -24,6 +24,7 @@ class Navigation:
     path: str
     label: str
     order: int
+    section: str = 'primary'
 
 
 @dataclass(frozen=True)
@@ -132,10 +133,12 @@ def _navigation(value):
         raise PluginError('navigation must be a list')
     result = []
     for item in value:
-        if (not isinstance(item, dict) or set(item) != {'path', 'label', 'order'}
+        if (not isinstance(item, dict) or not {'path', 'label', 'order'} <= set(item)
+                or set(item) - {'path', 'label', 'order', 'section'}
                 or not isinstance(item['path'], str) or not re.fullmatch(r'/(?:[a-zA-Z0-9_-]+/?)*', item['path'])
                 or not isinstance(item['label'], str) or not item['label'].strip() or len(item['label']) > 100
-                or type(item['order']) is not int):
+                or type(item['order']) is not int
+                or item.get('section', 'primary') not in ('primary', 'secondary')):
             raise PluginError('invalid navigation item')
         result.append(Navigation(**item))
     if len({item.path for item in result}) != len(result):

@@ -3,26 +3,30 @@
 {% from "module_tree.html" import document_picker %}
 {% from "task_rows.html" import rows %}
 {% block content %}
-<div class="page-heading"><div><h2>今天学什么？</h2><p class="muted">{{ today }} · 先完成待练习，已完成的题会收起。</p></div><a class="button-link" href="{{ '#daily-practice' if batch_visible else '#daily-plan' }}">{{ '继续今日练习 ↓' if batch_visible else '安排今日练习 ↓' }}</a></div>
-
-<section class="progressive-sections" aria-label="学习足迹">
-  <details class="panel progressive-panel"><summary><span>学习足迹</span><small>查看近半年的每日练习记录</small></summary><div class="progressive-content">{% include "heatmap_panel.html" %}</div></details>
+{% set remaining = base_tasks | rejectattr('status','equalto','completed') | list %}
+{% set started = remaining | selectattr('status','equalto','in_progress') | list %}
+{% set next = (started or remaining) | first %}
+<section class="today-focus" id="plan-progress">
+  <p class="eyebrow">{{ today }}</p>
+  <div class="page-heading"><div><h2>{{ '今天的练习' if remaining else '今天的题单已完成' if batch_visible and base_tasks else '今天先练几道？' }}</h2>
+    {% if batch_visible %}<p class="muted">已完成 {{ base_completed }} / {{ base_tasks | length }} 题{% if remaining %} · 还剩 {{ remaining | length }} 题{% endif %}</p>{% else %}<p class="muted">选择题量，确认后开始。</p>{% endif %}</div>
+    {% if next %}<a class="button-link primary" href="{{ '/interview/' + next.session_id if next.session_id else '/practice/' + next.id }}">{{ '继续练习' if base_completed or started else '开始练习' }} →</a>
+    {% elif batch_visible and base_tasks and 'reflection' in enabled_plugins %}<a class="button-link primary" href="/reflections">写下今天的收获 →</a>
+    {% else %}<a class="button-link" href="#daily-plan">{{ '调整题量' if batch_visible else '安排今日练习' }} ↓</a>{% endif %}
+  </div>
+  {% if batch_visible %}<progress value="{{ base_completed }}" max="{{ base_tasks | length or 1 }}" aria-label="今日练习进度"></progress>{% endif %}
 </section>
 
-<section class="panel" id="daily-practice">
-<div class="section-heading"><h3>今天的固定题单</h3><span id="saved-task-count" class="muted" hidden>代码 {{ base_counts.code }} · 八股 {{ base_counts.theory }} · 共 {{ base_tasks | length }} 题</span></div>
+<section class="panel" id="daily-practice" {{ 'hidden' if not batch_visible and not legacy_batch }}>
+<div class="section-heading"><h3>今日题单</h3><span id="saved-task-count" class="muted" hidden>代码 {{ base_counts.code }} · 八股 {{ base_counts.theory }}</span></div>
 <p id="unapplied-selection" class="notice" role="status">{{ '发现以前自动安排但没有确认的题单。它不会自动成为今天的题单，请明确采用或重新安排。' if legacy_batch else '先选好题量并保存，再显示具体题目。' }}</p>
 <div id="daily-task-list" hidden>{% for kind, label in [('code','代码练习'),('theory','八股练习')] %}<section id="daily-{{ kind }}"><h3>{{ label }} · {{ base_counts[kind] }} 题</h3>{{ rows(base_tasks | selectattr('question_type', 'equalto', kind) | list) }}{% if not base_counts[kind] %}<p class="muted">本次没有安排{{ '代码' if kind == 'code' else '八股' }}题。</p>{% endif %}{% if base_counts[kind] and not (base_tasks | selectattr('question_type','equalto',kind) | rejectattr('status','equalto','completed') | list) %}<p class="muted">这批练习已全部完成，可以再出一批；需巩固的题请加入复习库。</p>{% endif %}</section>{% endfor %}{% if not base_tasks %}<p class="empty-state">{{ '当前没有安排题目；可调整题量或范围后保存。' if current_plan else '先选择题量，再点击安排练习。' }}</p>{% endif %}</div>
 {% if legacy_batch %}<section class="legacy-daily-batch" aria-labelledby="legacy-daily-heading"><h3 id="legacy-daily-heading">以前自动安排的题单</h3><p class="muted">下面保留原任务、已保存进度和草稿入口。只有你明确采用后，它才算今天已确认的题单；重新安排会退休其中未提交任务。</p>{{ rows(legacy_tasks) }}<div class="legacy-daily-actions"><button id="adopt-legacy" data-batch-key="{{ legacy_batch.batch_key }}">使用这份题单</button><a class="button-link" href="#daily-plan">重新安排今日题单 ↓</a></div></section>{% endif %}
-{% if not batch_visible %}<a class="button-link" href="#daily-plan">去安排今天的题量 ↓</a>{% endif %}
 </section>
 
-<div class="dashboard-columns" id="daily-plan">
-<section class="panel plan-panel">
-  <div class="section-heading"><h3>{{ '今天的题单已确认' if batch_visible else '安排今日练习' }}</h3><span class="tag">当天固定</span></div>
-  <p class="batch-promise">确认一次，今天接着练。<small>刷新、关闭、再打开，题单与进度都在。</small></p>
-  <details class="batch-settings" {{ '' if batch_visible else 'open' }}><summary>{{ '调整题量 / 主动换一批' if batch_visible else '选择今天的题量' }}</summary>
-  <p class="muted">直接从本地题库抽取；仅点击“重新对齐飞书”时更新题源。</p>
+<section class="panel plan-panel" id="daily-plan">
+  <details class="batch-settings" {{ '' if batch_visible else 'open' }}><summary>{{ '调整今日题单' if batch_visible else '安排今日练习' }}</summary>
+  <p class="muted">从本地题库选题。题单确认后保留到当天结束。</p>
   <div class="target-inputs">
     <label><span>代码</span><input id="code-target" aria-label="代码数量" type="number" min="0" max="100" value="{{ plan_preferences.code_target if plan_preferences else 2 }}"><small>道题</small></label>
     <label><span>八股</span><input id="theory-target" aria-label="八股数量" type="number" min="0" max="100" value="{{ plan_preferences.theory_target if plan_preferences else 3 }}"><small>道题</small></label>
@@ -30,21 +34,16 @@
   {{ document_picker(theory_documents, empty_theory_documents, 'sources' in enabled_plugins) }}
   <p class="muted" id="quota-summary"></p>
   <button class="primary" id="create-plan" data-date="{{ today }}" data-plan-id="{{ current_plan.id if current_plan else '' }}" data-batch-key="{{ current_batch.batch_key if current_batch else '' }}" data-catalog-version="{{ theory_catalog_version }}">{{ '替换今天的题单' if batch_visible else '重新安排今日题单' if legacy_batch else '确认今日题单' }}</button>
-  <p class="muted">当天题单固定；新一天会预填上次确认的偏好，但需要再次确认才出题。只有主动点击替换才会放弃当前未完成的题；已提交的记录始终保留。</p>
+  <p class="muted">{{ '替换会移出当前未完成的题；已提交记录保留。' if batch_visible else '新一天沿用上次的题量和范围，由你确认后出题。' }}</p>
   </details>
   <div id="plan-result" class="notice" role="status" hidden></div>
 </section>
-<aside>
-  <section class="panel" id="plan-progress"><h3>本次练习进度</h3>{% if batch_visible %}<div class="progress-number">{{ base_completed }}<span> / {{ base_tasks | length }} 已完成</span></div><progress value="{{ base_completed }}" max="{{ base_tasks | length or 1 }}"></progress><p class="muted">已保存目标：代码 {{ current_plan.code_target }} · 八股 {{ current_plan.theory_target }}</p><p class="muted">实际安排：代码 {{ base_counts.code }} · 八股 {{ base_counts.theory }}</p>{% else %}<p class="empty-state">本次还没有出题。选择题量，点击后开始。</p>{% endif %}</section>
-  {% if 'sources' in enabled_plugins %}<section class="panel"><div class="section-heading"><h3>题库状态</h3><a class="secondary-action" href="/sources">查看题库 →</a></div><div id="source-summary">{% for source in sources %}<p><span class="status-dot {{ 'warning' if source.last_error or not source.last_check_at else '' }}"></span>{{ '八股' if source.question_type == 'theory' else '代码' }} · {{ '部分内容待确认' if source.last_error else '已同步' if source.last_check_at else '尚未同步' }}</p>{% endfor %}</div><p class="muted">飞书是原始题库，本地保留作答与复习记录。更新题库不会清空学习进度。</p></section>{% else %}<section class="panel"><h3>本地题库</h3><p class="muted">来源同步模块未启用；已发布题目与学习记录仍可使用。</p></section>{% endif %}
-</aside>
-</div>
 
-{% if 'review' in enabled_plugins %}<section class="panel"><h3>继续这一轮复习</h3><p>按已有独立作答查看本轮建议，不会改变今天的固定题单。</p><a class="button-link" href="/review?view=suggested">查看今天建议 →</a></section>{% endif %}
-<p class="muted">跨天后未完成的旧题退出当天题单；{% if 'review' in enabled_plugins %}长期复习请去<a href="/review">复习库</a>。{% else %}复习页面未启用，长期复习记录仍然保留。{% endif %}</p>
-
-
-
+<section class="today-utilities" aria-label="记录与题库">
+  <details class="panel progressive-panel"><summary><span>学习足迹</span><small>查看每日练习记录</small></summary><div class="progressive-content">{% include "heatmap_panel.html" %}</div></details>
+  {% if 'sources' in enabled_plugins %}<details class="panel" {{ 'open' if sources | selectattr('last_error') | list }}><summary>题库状态{{ ' · 有内容待确认' if sources | selectattr('last_error') | list }}</summary><div id="source-summary">{% for source in sources %}<p><span class="status-dot {{ 'warning' if source.last_error or not source.last_check_at else '' }}"></span>{{ '八股' if source.question_type == 'theory' else '代码' }} · {{ '部分内容待确认' if source.last_error else '已同步' if source.last_check_at else '尚未同步' }}</p>{% endfor %}</div><a href="/sources">查看与更新题库 →</a></details>{% endif %}
+</section>
+<p class="today-links">{% if 'review' in enabled_plugins %}<a href="/review?view=suggested">今天的复习建议 →</a>{% endif %}{% if 'reflection' in enabled_plugins %}<a href="/reflections">学习复盘 →</a>{% endif %}</p>
 <script id="saved-theory-scope" type="application/json">{{ theory_scope | tojson }}</script>
 <script src="{{ asset_url('plugins/today/today.js') }}"></script>
 {% endblock %}

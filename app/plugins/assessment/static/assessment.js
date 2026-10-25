@@ -1,3 +1,12 @@
+const reevaluation = document.querySelector('#reevaluate');
+if (reevaluation && learningStore.get(`learning-reevaluate-${reevaluation.dataset.attemptId}`)) {
+  document.querySelector('#evaluation-options')?.setAttribute('open', '');
+  document.querySelector('#reevaluation-options')?.setAttribute('open', '');
+  reevaluation.textContent = '恢复上次重新评价';
+  const status = document.querySelector('#reevaluation-status');
+  if (status) { status.hidden = false; status.textContent = '上次请求结果未确认，将恢复原请求与设置。'; }
+}
+
 action("#run-evaluation", async button => {
   show("正在评价，回答已保存在本地……");
   await showEvaluation(await request(`/api/model-jobs/${button.dataset.jobId}/run`, {}));
@@ -11,6 +20,9 @@ action("#reevaluate", async button => {
   }
   const job = await request(`/api/attempts/${button.dataset.attemptId}/reevaluate`, {}, key);
   learningStore.remove(keyName);
+  button.textContent = '按当前设置重新评价';
+  const status = document.querySelector('#reevaluation-status');
+  if (status) status.hidden = true;
   // Keep the new job reachable even when the network call fails.
   let retry = document.querySelector("#run-evaluation");
   if (!retry) {

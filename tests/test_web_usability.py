@@ -15,7 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.parametrize(('path', 'title'), [
     ('/review', '复习库 · 学习练习'),
-    ('/interview', '秋招练习 · 学习练习'),
+    ('/interview', '面试练习 · 学习练习'),
     ('/settings', '设置与备份 · 学习练习'),
 ])
 def test_primary_page_titles_include_product_name(path, title):
@@ -186,8 +186,9 @@ def test_today_keeps_footprint_collapsed_and_reflection_on_its_own_page():
     with TestClient(app) as client:
         html = client.get('/').text
     assert html.index('class="page-heading"') < html.index('heatmap-panel')
-    assert html.index('heatmap-panel') < html.index('id="daily-practice"')
+    assert html.index('id="plan-progress"') < html.index('id="daily-practice"')
     assert html.index('id="daily-practice"') < html.index('id="daily-plan"')
+    assert html.index('id="daily-plan"') < html.index('heatmap-panel')
     assert 'id="daily-reflection"' not in html
     assert '<details class="panel progressive-panel"><summary><span>学习足迹</span>' in html
     assert 'id="personal-reflection"' not in html

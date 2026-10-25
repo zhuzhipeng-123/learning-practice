@@ -63,6 +63,7 @@ def test_sample_contributes_route_template_static_capability_and_fake_model(plug
     assert registry.capabilities['sample.public']() == 'sample capability'
     assert registry.model_tasks['sample_question'](None, {'question': 'How?'}, '{"answer":"fake: How?"}') == 'fake: How?'
     assert registry.navigation[0].path == '/sample'
+    assert registry.navigation[0].section == 'primary'
     assert registry.load_order == ('sample',)
     with pytest.raises(TypeError):
         registry.effective['another'] = PluginSpec()
@@ -76,6 +77,9 @@ def test_sample_contributes_route_template_static_capability_and_fake_model(plug
     {'asset_prefixes': ['../outside']}, {'asset_prefixes': ['other/data']},
     {'asset_prefixes': ['sample', 'sample/resumes']}, {'model_purposes': ['bad purpose']},
     {'navigation': [{'path': '//remote.test', 'label': 'Bad', 'order': 1}]},
+    {'navigation': [{'path': '/bad', 'label': 'Bad', 'order': 1, 'section': 'hidden'}]},
+    {'navigation': [{'path': '/bad', 'label': 'Bad', 'order': 1, 'section': None}]},
+    {'navigation': [{'path': '/bad', 'label': 'Bad', 'order': 1, 'extra': 'secondary'}]},
 ])
 def test_malformed_declaration_is_rejected_before_any_import(plugin_root, monkeypatch, change):
     path = declaration(plugin_root, 'invalid', **change)
@@ -91,6 +95,27 @@ def test_duplicate_json_field_is_not_silently_overwritten(plugin_root):
     path.write_text('{"id":"sample","id":"another"}', encoding='utf-8')
     with pytest.raises(PluginError, match='duplicate JSON field'):
         read_manifest(path)
+
+
+def test_secondary_navigation_is_declarative_and_disabled_modules_stay_absent(plugin_root):
+    from starlette.requests import Request
+
+    from app.core.pages import page_context
+
+    path = plugin_root / 'sample' / 'plugin.json'
+    manifest = json.loads(path.read_text(encoding='utf-8'))
+    manifest['navigation'][0]['section'] = 'secondary'
+    path.write_text(json.dumps(manifest), encoding='utf-8')
+    service = FastAPI()
+    templates = Jinja2Templates(directory=plugin_root)
+    request = Request({'type': 'http', 'method': 'GET', 'path': '/', 'app': service})
+    service.state.plugins = build_registry(discover_manifests(plugin_root), {'core.templates': templates})
+    context = page_context(request)
+    assert context['navigation'] == [('/', '模块入口')]
+    assert context['secondary_navigation'] == [('/sample', 'Sample'), (f"/days/{context['page_day']}", '今日记录'), ('/settings', '设置与备份')]
+    service.state.plugins = build_registry(discover_manifests(plugin_root), {}, desired={'sample': False})
+    context = page_context(request)
+    assert all(path != '/sample' for path, _ in [*context['navigation'], *context['secondary_navigation']])
 
 
 @pytest.mark.parametrize('ownership,values', [

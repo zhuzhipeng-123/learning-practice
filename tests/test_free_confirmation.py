@@ -50,7 +50,7 @@ def test_legacy_success_failure_and_requests_do_not_confirm_on_entry(monkeypatch
         before = facts(db)
         for _ in range(2):
             html = client.get('/free-practice').text
-            assert '先确认今天的题单' in html
+            assert '选好范围，开始练习' in html
             assert 'Legacy generation failed' not in html
             assert all(task['id'] not in html for batch in old for task in batch['result']['tasks'])
             state = client.post('/api/free-practice/restore', headers={'X-Requested-With': 'learning-practice'}).json()

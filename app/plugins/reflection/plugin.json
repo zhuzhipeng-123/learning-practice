@@ -3,5 +3,5 @@
   "entrypoint": "app.plugins.reflection.plugin:build_plugin",
   "provides": ["reflection.public"], "requires": ["learning.public", "core.model", "core.templates"], "optional": [],
   "owns_tables": [], "asset_prefixes": [], "model_purposes": ["daily_reflection"],
-  "navigation": [{"path": "/reflections", "label": "复盘", "order": 60}]
+  "navigation": [{"path": "/reflections", "label": "复盘", "order": 60, "section": "secondary"}]
 }

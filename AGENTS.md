@@ -2,6 +2,26 @@
 
 ## Summary
 
+October 25 interaction revision: make the next practice action the focus of Today,
+and keep confirmed-plan changes, source maintenance and learning history secondary.
+Use the existing visual language. Plugin navigation may declare an optional
+section (primary by default, secondary for utilities); disabled modules never
+enter either group. Keep learning results distinct from optional proficiency;
+prevent proficient/unable conflicts in the composer without rewriting a choice,
+adding a result inference or changing frozen retries. Completed practice presents
+saved state, the next action and evaluation status before optional manual edits,
+reevaluation and proficiency maintenance. Pending/failed work and uncertain-request
+recovery must remain visible and reachable. Keep frozen H1/H2, meaningful material
+warnings, explicit exposure, all saved fields, draft keys and review rules.
+Use isolated synthetic browser flows, storage/retry regressions, plugin-removal
+checks and package verification before loading the revision into the official app.
+The interaction revision passed 901 full Python tests, all 13 Node groups, Ruff
+and a 216-file independent installation. Twelve page/state views were checked at
+four widths. Real synthetic response loss exercised submit, manual evaluation,
+proficiency and reevaluation recovery, including newer drafts and frozen keys.
+The model failure view was seeded and the external model boundary intercepted;
+this is not an online evaluation. Record the authorized formal load separately.
+
 October 25 mastery revision: expose exactly three selectable proficiency levels:
 unknown (不会), partial (还不熟练), proficient (熟练). Retain legacy vague and
 partial rows without rewriting them or presenting either as proficient. Preserve

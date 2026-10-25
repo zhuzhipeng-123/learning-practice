@@ -91,6 +91,10 @@ async function ensureStarted() {
 if (card.dataset.taskStatus === 'pending') ensureStarted().catch(error => show(error.message));
 
 async function submit(path, values, preserveDraft=false) {
+  if ((values.code_self_result === 'cannot_solve' || preserveDraft) && values.mastery_level === 'proficient') {
+    show('熟练与暂时不会不一致，请先调整掌握程度。');
+    return;
+  }
   if (card.dataset.questionType === 'theory' && 'answer_text' in values && !values.answer_text.trim()) {
     show('请先填写回答，再保存。');
     return;
@@ -105,7 +109,7 @@ async function submit(path, values, preserveDraft=false) {
     }
   }
   const buttons = document.querySelectorAll("[data-code-result],#submit-theory");
-  const unlock = lockControls([...buttons, document.querySelector('#submit-unable'), document.querySelector('#answer'), document.querySelector('#note')]);
+  const unlock = lockControls([...buttons, document.querySelector('#submit-unable'), document.querySelector('#answer'), document.querySelector('#note'), document.querySelector('#mastery-level')]);
   try {
     await ensureStarted();
     const old = learningStore.get(storageKey);
@@ -118,27 +122,51 @@ async function submit(path, values, preserveDraft=false) {
     location.reload();
   } catch (error) {
     show(error.definitelyRejected ? `没有保存：${error.message}` : `提交未确认：${error.message}`);
-    if (error.pending) {
-      const retry = document.createElement('button'); retry.textContent = '重试上次提交';
-      retry.onclick = async () => {
-        retry.disabled = true;
-        try {
-          await savedRequest(storageKey, error.pending.path, error.pending.values);
-          const savedPrimary = card.dataset.questionType === 'code' ? error.pending.values.note : error.pending.values.answer_text;
-          if (!preserveDraft && savedPrimary !== undefined) draft.clear(savedPrimary);
-          if ('note' in error.pending.values) noteDraft.clear(error.pending.values.note);
-          if (card.dataset.questionType === 'code' && 'answer_text' in error.pending.values) codeAnswerDraft.clear(error.pending.values.answer_text);
-          location.reload();
-        }
-        catch (failure) { show(failure.message); }
-        finally { retry.disabled = false; }
-      };
-      result.append(document.createElement('br'), retry);
-    }
+    if (error.pending) offerSubmissionRecovery(error.pending);
   } finally {
     unlock();
   }
 }
+
+function offerSubmissionRecovery(pending) {
+  show('上次提交结果未确认。请先恢复原提交，当前新输入仍会保留。');
+  const retry = document.createElement('button'); retry.textContent = '重试上次提交';
+  retry.onclick = async () => {
+    retry.disabled = true;
+    try {
+      await savedRequest(storageKey, pending.path, pending.values, pending.method || 'POST');
+      const savedPrimary = card.dataset.questionType === 'code' ? pending.values.note : pending.values.answer_text;
+      if (!pending.path.endsWith('/unable-submit') && savedPrimary !== undefined) draft.clear(savedPrimary);
+      if ('note' in pending.values) noteDraft.clear(pending.values.note);
+      if (card.dataset.questionType === 'code' && 'answer_text' in pending.values) codeAnswerDraft.clear(pending.values.answer_text);
+      location.reload();
+    } catch (error) {
+      show(error.message);
+      if (error.pending) offerSubmissionRecovery(error.pending);
+    } finally { retry.disabled = false; }
+  };
+  result.append(document.createElement('br'), retry);
+}
+
+function syncUnableChoice() {
+  const proficient = document.querySelector('#mastery-level')?.value === 'proficient';
+  const unable = [...document.querySelectorAll('[data-code-result]')].filter(button => button.dataset.codeResult === 'cannot_solve');
+  const theoryUnable = document.querySelector('#submit-unable');
+  if (theoryUnable) unable.push(theoryUnable);
+  for (const button of unable) {
+    button.disabled = proficient;
+    button.dataset.levelConflict = String(proficient);
+  }
+  const hint = document.querySelector('#mastery-submit-hint');
+  if (hint) {
+    hint.textContent = proficient ? '已选熟练；如需提交不会，请先调整掌握程度。' : '';
+    hint.hidden = !proficient;
+  }
+}
+document.querySelector('#mastery-level')?.addEventListener('change', syncUnableChoice);
+syncUnableChoice();
+const pendingSubmission = learningStore.get(storageKey);
+if (pendingSubmission) offerSubmissionRecovery(pendingSubmission);
 
 for (const button of document.querySelectorAll("[data-code-result]")) {
   button.addEventListener("click", () => {
@@ -177,6 +205,7 @@ function actionMastery() {
   const refresh=() => {
     const pending=learningStore.get(requestKey);
     button.textContent=pending ? '恢复上次掌握程度保存' : '保存掌握程度';
+    if (pending || tabLearningStore.get(draftKey)) document.querySelector('#mastery-options')?.setAttribute('open', '');
     if (status) {
       status.textContent=pending
         ? '上次保存结果未确认。点击恢复会提交原选择；当前新选择暂不提交。'
@@ -291,7 +320,10 @@ action("#show-saved", async () => {
     ...data.evaluations.map(evaluationText)].filter(Boolean).join('\n\n'));
 });
 const correctionButton = document.querySelector('#correct-evaluation');
-if (correctionButton && learningStore.get(`learning-evaluation-${correctionButton.dataset.attemptId}`)) correctionButton.textContent = '重试上次评价';
+if (correctionButton && learningStore.get(`learning-evaluation-${correctionButton.dataset.attemptId}`)) {
+  correctionButton.textContent = '重试上次评价';
+  document.querySelector('#evaluation-options')?.setAttribute('open', '');
+}
 action("#correct-evaluation", async button => {
   const key = `learning-evaluation-${button.dataset.attemptId}`;
   const pending = learningStore.get(key);
@@ -313,7 +345,11 @@ async function refreshEvaluationState() {
     const correction = document.querySelector('#correct-evaluation');
     if (correction) correction.dataset.adoptionId = html.querySelector('#correct-evaluation')?.dataset.adoptionId || '';
     const retry = document.querySelector('#run-evaluation');
-    if (retry) retry.hidden = !html.querySelector('#run-evaluation');
+    if (retry) {
+      const updated = html.querySelector('#run-evaluation');
+      retry.hidden = !updated;
+      if (updated) { retry.dataset.jobId = updated.dataset.jobId; retry.textContent = updated.textContent; }
+    }
   } catch {
     result.append(document.createTextNode('\n记录已保存，但页面状态未刷新。可刷新页面核对。'));
   }
