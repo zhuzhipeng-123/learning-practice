@@ -33,7 +33,10 @@ practice at 320/390/1024/1280 widths; actual note-response loss recovered withou
 discarding current drafts. Submitted notes stayed separate and batch labels stayed
 fixed. The full synthetic backup retained all 65 tables and rowids, including the
 new frozen contexts, and prior-note reads worked with Today disabled. Schema stays
-v30. This revision has not been loaded into the official port 8000 service.
+v30. The authorized official launcher restart loaded the combined revision: 15
+HTTP entries and 26 byte-matched resources passed, with all 65 tables and rowids
+unchanged. The post-load backup restored identically; the main-checkout wheel
+also passed the 219-file installation check. No real model/source work ran.
 
 October 25 interaction revision: make the next practice action the focus of Today,
 and keep confirmed-plan changes, source maintenance and learning history secondary.
