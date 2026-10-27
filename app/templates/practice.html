@@ -1,12 +1,15 @@
 {% extends "base.html" %}
+{% from "previous_note.html" import previous_note, label %}
 {% block title %}练习 · 学习练习{% endblock %}
 {% block content %}
 <article class="practice-sheet" data-task-id="{{ task.id }}" data-question-id="{{ task.question_id }}" data-question-version="{{ task.question_version_id }}" data-task-status="{{ task.status }}" data-question-type="{{ task.question_type }}" data-variant="{{ 'true' if derivation else 'false' }}">
+  {{ label(daily_context) }}
   <p class="muted">{{ '面试练习' if latest and latest.entry_mode == 'interview' else {'daily':'今日练习','free_practice':'自由练习','review':'复习','interview':'面试练习'}.get(task.origin,'练习') }} · {{ {'pending':'待练习','in_progress':'进行中','completed':'已完成','cancelled':'已从计划移出'}.get(task.status,task.status) }}</p>
   {% if has_correction %}<p class="notice">本版本有已核对的内容校正，原题或参考不能直接作为完整依据。请点击“查看参考材料”，先核对校正说明，再练习。</p>{% endif %}
   <p class="muted">{{ task.category_path }}</p><h2>{{ ('代码' if task.question_type == 'code' else '八股') + ('变种练习' if derivation else '练习') }}</h2>
 {% include 'source_context.html' %}
   <div id="question-content" class="prose question-content" style="white-space:pre-wrap">{{ task.prompt }}</div>
+  {{ previous_note(task, daily_context) }}
   {% if task.question_version_id != task.current_version_id %}<p class="notice">题库已有新版本；本次仍按安排时的内容练习，历史答案与复习依据保持原样。<a href="/questions/{{ task.question_id }}/history">查看版本记录</a></p>{% endif %}
   {% if interview_derivation %}<p class="notice">来自<a href="/interview/{{ interview_derivation.session_id }}">面试追问</a></p>{% endif %}
   <aside class="practice-guidance" aria-label="参考说明">
@@ -86,5 +89,6 @@
   <p>{% if task.origin == 'free_practice' and 'free_practice' in enabled_plugins %}<a href="/free-practice">返回自由练习</a>{% else %}<a href="/">返回入口</a>{% endif %}{% if 'review' in enabled_plugins %} · <a href="/review">进入复习库</a>{% else %} · 复习页面未启用，已有进度保留{% endif %}</p>
 </article>
 <script src="{{ asset_url('practice.js') }}"></script>
+<script src="{{ asset_url('previous_notes.js') }}"></script>
 {% if 'assessment' in enabled_plugins %}<script src="{{ asset_url('plugins/assessment/assessment.js') }}"></script>{% endif %}
 {% endblock %}

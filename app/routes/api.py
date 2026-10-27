@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from app.core.idempotency import IdempotencyConflictError
@@ -21,11 +21,21 @@ from app.learning.practice import (
     submit_theory,
     submit_unable,
 )
-from app.storage.dependencies import get_database
+from app.storage.dependencies import get_database, get_write_database
 
 router = APIRouter(prefix="/api")
 Database = Annotated[sqlite3.Connection, Depends(get_database)]
+WriteDatabase = Annotated[sqlite3.Connection, Depends(get_write_database)]
 RequestKey = Annotated[str, Header(alias="Idempotency-Key")]
+
+
+@router.post('/tasks/{task_id}/previous-note')
+def previous_note(task_id: str, database: WriteDatabase):
+    from app.learning.daily_context import read_previous_note
+    try:
+        return JSONResponse(read_previous_note(database, task_id), headers={'Cache-Control':'no-store'})
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
 
 
 class StartRequest(BaseModel):

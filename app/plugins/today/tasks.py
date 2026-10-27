@@ -6,6 +6,7 @@ from typing import Any
 
 from app.config import local_timezone_name
 from app.core.idempotency import _load_idempotent, _save_idempotent
+from app.learning.daily_context import composition, freeze_daily_contexts
 from app.learning.task_allocation import _plan_result
 from app.learning.theory_scope import (
     canonical_quotas,
@@ -101,6 +102,8 @@ def create_daily_plan(
             )
         result = _plan_result(connection, plan_id)
         result["shortages"] = shortages
+        result['daily_contexts'] = freeze_daily_contexts(connection, [row['id'] for row in result['tasks']])
+        result['composition'] = composition(result['daily_contexts'])
         _save_idempotent(connection, request_key, "create_daily_plan", payload, result, now)
     return result
 
@@ -129,7 +132,9 @@ def _select_questions(
     scope=None,
 ) -> tuple[list[sqlite3.Row], dict[str, int]]:
     rows = connection.execute(
-        "SELECT q.id, q.question_type, q.current_version_id, v.category_path,b.source_id,b.main_anchor_block_id "
+        "SELECT q.id, q.question_type, q.current_version_id, v.category_path,b.source_id,b.main_anchor_block_id, "
+        "(q.first_submitted_at IS NULL AND NOT EXISTS (SELECT 1 FROM attempt a JOIN task t ON t.id=a.task_id "
+        "WHERE t.question_id=q.id AND a.submitted_at IS NOT NULL)) is_new "
         "FROM question q JOIN question_version v ON v.id=q.current_version_id "
         "LEFT JOIN source_binding b ON b.question_id=q.id AND b.active=1 "
         "WHERE q.source_kind='feishu' AND q.source_status='active' "
@@ -164,7 +169,39 @@ def _select_questions(
     actual_theory = sum(row["question_type"] == "theory" for row in selected)
     if actual_theory < theory_target:
         shortages["unallocated"] = theory_target - actual_theory
+    _balance_mix(selected, code_rows + theory_rows, quotas, scope, generator)
     return selected, shortages
+
+
+def _balance_mix(selected, candidates, quotas, scope, generator):
+    """Exchange within type/quota constraints until the closest feasible 60/40 mix."""
+    groups = {row['id']: next((path for path in quotas if row['question_type'] == 'theory'
+        and _question_matches_quota(row, path, scope)), None) for row in candidates}
+    minimums = {path: min(target, sum(groups[row['id']] == path for row in candidates))
+                for path, target in quotas.items()}
+    target = (3 * len(selected) + 2) // 5
+    while True:
+        current = sum(row['is_new'] for row in selected)
+        if current == target:
+            return
+        want_new = current < target
+        selected_ids = {row['id'] for row in selected}
+        counts = {path: sum(groups[row['id']] == path for row in selected) for path in quotas}
+        available = [row for row in candidates if row['id'] not in selected_ids and bool(row['is_new']) == want_new]
+        drops = list(range(len(selected)))
+        generator.shuffle(drops)
+        for index in drops:
+            old = selected[index]
+            if bool(old['is_new']) == want_new:
+                continue
+            group = groups[old['id']]
+            choices = [row for row in available if row['question_type'] == old['question_type'] and
+                (group is None or counts[group] > minimums[group] or groups[row['id']] == group)]
+            if choices:
+                selected[index] = generator.choice(choices)
+                break
+        else:
+            return
 
 
 @atomic
@@ -197,9 +234,16 @@ def fill_daily_plan(connection, plan_id, module_quotas=None, theory_scope=None, 
     theory = max(0, plan["theory_target"] - sum(row["question_type"] == "theory" for row in assigned))
     selected, shortages = _select_questions(connection, code, theory, remaining, random.Random(),
                                             {row["question_id"] for row in assigned}, scope)
+    task_ids = []
     for row in selected:
+        task_id = new_id('task')
         connection.execute("INSERT INTO task VALUES (?,?,?,?,'daily','base','pending',?,NULL,NULL,NULL)",
-                           (new_id("task"), plan_id, row["id"], row["current_version_id"], datetime.now().astimezone().isoformat()))
+                           (task_id, plan_id, row["id"], row["current_version_id"], datetime.now().astimezone().isoformat()))
+        task_ids.append(task_id)
+    if task_ids:
+        snapshot = {'plan_id': plan_id, 'daily_contexts': freeze_daily_contexts(connection, task_ids)}
+        _save_idempotent(connection, new_id('daily-context'), 'daily_context_snapshot',
+                         {'task_ids': task_ids}, snapshot, datetime.now().astimezone().isoformat())
     return {**_plan_result(connection, plan_id), "shortages": shortages, "filled": len(selected)}
 
 

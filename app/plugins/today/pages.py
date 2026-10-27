@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from app.core.pages import page_context
+from app.learning.daily_context import composition, daily_contexts
 from app.learning.dashboard import heatmap, theory_document_options
 from app.learning.learning_clock import local_today
 from app.learning.source_status import saved_source_status as source_status
@@ -49,6 +50,7 @@ def configure_pages(templates):
         legacy_tasks = [task for task in tasks if task['id'] in legacy_batch['task_ids']] if legacy_batch else []
         tasks = [task for task in tasks if task['id'] in current_batch['task_ids']] if batch_visible else []
         base_tasks = tasks
+        contexts = daily_contexts(database, [*tasks, *legacy_tasks])
         base_counts = {kind: sum(task['question_type'] == kind for task in base_tasks) for kind in ('code', 'theory')}
         catalog = theory_catalog(database)
         saved_scope = json.loads(preference_plan['theory_scope_json'] or '{}') if preference_plan else {}
@@ -64,6 +66,7 @@ def configure_pages(templates):
             name="today/today.html",
             context=page_context(request, plans=plans, tasks=tasks, today=today,
                                  base_tasks=base_tasks,
+                                 daily_contexts=contexts, composition=composition({task['id']: contexts[task['id']] for task in tasks}),
                                  base_counts=base_counts, base_completed=sum(task['status'] == 'completed' for task in base_tasks),
                                  theory_documents=[node for node in documents if node['total']],
                                  empty_theory_documents=[node for node in documents if not node['total']],

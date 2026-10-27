@@ -2,6 +2,29 @@
 
 ## Summary
 
+October 27 daily composition revision: newly drawn daily batches target 60% new
+and 40% previously submitted questions across the whole batch. Round to the nearest
+integer and use the closest feasible mix without changing code/theory targets,
+fixed module quotas, source scope or pending-task exclusion. A missing class may
+be supplemented by the other, with an honest visible explanation. New/old labels
+freeze with a new batch; legacy tasks are classified from saved history as of
+their allocation, never from their later completion. Existing batches and request
+receipts are not redrawn or rewritten on reads. Free practice stays new-only.
+Old daily questions show the last previously submitted personal note in a separate
+read-only region on the task list and practice page. Missing notes are explicit;
+never prefill or overwrite the current draft, expose answer text, or borrow a
+later attempt. Default GETs return metadata only. Visible note regions use a
+resident POST read which records exposure before returning a nonempty note;
+empty notes do not create exposure. Keep independent review credit, frozen
+versions, historical notes, backups and unavailable-plugin protections intact.
+The isolated revision passed 928 full Python tests, all 14 Node groups, Ruff and
+a 219-file independent installation. Browser checks covered Today and new/old
+practice at 320/390/1024/1280 widths; actual note-response loss recovered without
+discarding current drafts. Submitted notes stayed separate and batch labels stayed
+fixed. The full synthetic backup retained all 65 tables and rowids, including the
+new frozen contexts, and prior-note reads worked with Today disabled. Schema stays
+v30. This revision has not been loaded into the official port 8000 service.
+
 October 25 interaction revision: make the next practice action the focus of Today,
 and keep confirmed-plan changes, source maintenance and learning history secondary.
 Use the existing visual language. Plugin navigation may declare an optional

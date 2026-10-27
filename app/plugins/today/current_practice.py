@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from app.config import local_timezone_name
 from app.core.idempotency import IdempotencyConflictError, _load_idempotent, _save_idempotent
+from app.learning.daily_context import composition, freeze_daily_contexts
 from app.learning.learning_clock import local_today
 from app.learning.lifecycle import retire_expired, retire_tasks
 from app.learning.theory_scope import canonical_quotas, resolve_scope
@@ -142,5 +143,7 @@ def draw_daily_batch(connection, day, code_target, theory_target, quotas, reques
         task_ids.append(task_id)
     result = {'plan_id': plan_id, 'batch_key': request_key, 'task_ids': task_ids, 'shortages': shortages,
               'theory_scope': scope}
+    result['daily_contexts'] = freeze_daily_contexts(connection, task_ids)
+    result['composition'] = composition(result['daily_contexts'])
     _save_idempotent(connection, request_key, 'daily_batch', payload, result, now)
     return result

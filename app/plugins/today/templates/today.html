@@ -19,14 +19,15 @@
 
 <section class="panel" id="daily-practice" {{ 'hidden' if not batch_visible and not legacy_batch }}>
 <div class="section-heading"><h3>今日题单</h3><span id="saved-task-count" class="muted" hidden>代码 {{ base_counts.code }} · 八股 {{ base_counts.theory }}</span></div>
+{% if batch_visible and base_tasks %}<p class="muted">新题 {{ composition.new }} · 旧题 {{ composition.old }}{% if composition.unavailable %} · 状态待核对 {{ composition.unavailable }}{% endif %}{% if current_batch.composition and composition.new != composition.target_new %} · 当前范围与配额下新旧题不足，已互补安排。{% endif %}</p>{% endif %}
 <p id="unapplied-selection" class="notice" role="status">{{ '发现以前自动安排但没有确认的题单。它不会自动成为今天的题单，请明确采用或重新安排。' if legacy_batch else '先选好题量并保存，再显示具体题目。' }}</p>
-<div id="daily-task-list" hidden>{% for kind, label in [('code','代码练习'),('theory','八股练习')] %}<section id="daily-{{ kind }}"><h3>{{ label }} · {{ base_counts[kind] }} 题</h3>{{ rows(base_tasks | selectattr('question_type', 'equalto', kind) | list) }}{% if not base_counts[kind] %}<p class="muted">本次没有安排{{ '代码' if kind == 'code' else '八股' }}题。</p>{% endif %}{% if base_counts[kind] and not (base_tasks | selectattr('question_type','equalto',kind) | rejectattr('status','equalto','completed') | list) %}<p class="muted">这批练习已全部完成，可以再出一批；需巩固的题请加入复习库。</p>{% endif %}</section>{% endfor %}{% if not base_tasks %}<p class="empty-state">{{ '当前没有安排题目；可调整题量或范围后保存。' if current_plan else '先选择题量，再点击安排练习。' }}</p>{% endif %}</div>
-{% if legacy_batch %}<section class="legacy-daily-batch" aria-labelledby="legacy-daily-heading"><h3 id="legacy-daily-heading">以前自动安排的题单</h3><p class="muted">下面保留原任务、已保存进度和草稿入口。只有你明确采用后，它才算今天已确认的题单；重新安排会退休其中未提交任务。</p>{{ rows(legacy_tasks) }}<div class="legacy-daily-actions"><button id="adopt-legacy" data-batch-key="{{ legacy_batch.batch_key }}">使用这份题单</button><a class="button-link" href="#daily-plan">重新安排今日题单 ↓</a></div></section>{% endif %}
+<div id="daily-task-list" hidden>{% for kind, label in [('code','代码练习'),('theory','八股练习')] %}<section id="daily-{{ kind }}"><h3>{{ label }} · {{ base_counts[kind] }} 题</h3>{{ rows(base_tasks | selectattr('question_type', 'equalto', kind) | list, contexts=daily_contexts) }}{% if not base_counts[kind] %}<p class="muted">本次没有安排{{ '代码' if kind == 'code' else '八股' }}题。</p>{% endif %}{% if base_counts[kind] and not (base_tasks | selectattr('question_type','equalto',kind) | rejectattr('status','equalto','completed') | list) %}<p class="muted">这批练习已全部完成，可以再出一批；需巩固的题请加入复习库。</p>{% endif %}</section>{% endfor %}{% if not base_tasks %}<p class="empty-state">{{ '当前没有安排题目；可调整题量或范围后保存。' if current_plan else '先选择题量，再点击安排练习。' }}</p>{% endif %}</div>
+{% if legacy_batch %}<section class="legacy-daily-batch" aria-labelledby="legacy-daily-heading"><h3 id="legacy-daily-heading">以前自动安排的题单</h3><p class="muted">下面保留原任务、已保存进度和草稿入口。只有你明确采用后，它才算今天已确认的题单；重新安排会退休其中未提交任务。</p>{{ rows(legacy_tasks, contexts=daily_contexts) }}<div class="legacy-daily-actions"><button id="adopt-legacy" data-batch-key="{{ legacy_batch.batch_key }}">使用这份题单</button><a class="button-link" href="#daily-plan">重新安排今日题单 ↓</a></div></section>{% endif %}
 </section>
 
 <section class="panel plan-panel" id="daily-plan">
   <details class="batch-settings" {{ '' if batch_visible else 'open' }}><summary>{{ '调整今日题单' if batch_visible else '安排今日练习' }}</summary>
-  <p class="muted">从本地题库选题。题单确认后保留到当天结束。</p>
+  <p class="muted">整批约60%新题、40%旧题；某类不足时互补。题单确认后保留到当天结束。</p>
   <div class="target-inputs">
     <label><span>代码</span><input id="code-target" aria-label="代码数量" type="number" min="0" max="100" value="{{ plan_preferences.code_target if plan_preferences else 2 }}"><small>道题</small></label>
     <label><span>八股</span><input id="theory-target" aria-label="八股数量" type="number" min="0" max="100" value="{{ plan_preferences.theory_target if plan_preferences else 3 }}"><small>道题</small></label>
@@ -46,4 +47,5 @@
 <p class="today-links">{% if 'review' in enabled_plugins %}<a href="/review?view=suggested">今天的复习建议 →</a>{% endif %}{% if 'reflection' in enabled_plugins %}<a href="/reflections">学习复盘 →</a>{% endif %}</p>
 <script id="saved-theory-scope" type="application/json">{{ theory_scope | tojson }}</script>
 <script src="{{ asset_url('plugins/today/today.js') }}"></script>
+<script src="{{ asset_url('previous_notes.js') }}"></script>
 {% endblock %}

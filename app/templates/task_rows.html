@@ -1,10 +1,11 @@
-{% macro task_items(tasks, cancellable=false) %}
-{% for task in tasks %}<div class="task-row {{ 'task-completed' if task.status == 'completed' else '' }}" data-kind="{{ task.question_type }}" data-task-status="{{ task.status }}"><div><span class="task-state {{ 'is-complete' if task.status == 'completed' else '' }}">{{ {'pending':'待练习','in_progress':'进行中','completed':'✓ 已完成'}.get(task.status,task.status) }}</span><h3>{{ task.prompt.replace('**','').replace('`','').replace('\n',' ') | truncate(200) }}</h3></div><a class="button-link" href="{{ '/interview/' + task.session_id if task.session_id else '/practice/' + task.id }}">{{ '查看记录' if task.status == 'completed' else '继续练习' if task.status == 'in_progress' else '开始练习' }} →</a>{% if cancellable and task.status == 'pending' and not task.session_id %}<button data-cancel-task="{{ task.id }}">取消这道未开始的题</button>{% endif %}</div>{% endfor %}
+{% from "previous_note.html" import previous_note, label %}
+{% macro task_items(tasks, cancellable=false, contexts={}) %}
+{% for task in tasks %}<div class="task-row {{ 'task-completed' if task.status == 'completed' else '' }}" data-kind="{{ task.question_type }}" data-task-status="{{ task.status }}"><div><span class="task-state {{ 'is-complete' if task.status == 'completed' else '' }}">{{ {'pending':'待练习','in_progress':'进行中','completed':'✓ 已完成'}.get(task.status,task.status) }}</span>{{ label(contexts.get(task.id)) }}<h3>{{ task.prompt.replace('**','').replace('`','').replace('\n',' ') | truncate(200) }}</h3>{{ previous_note(task, contexts.get(task.id)) }}</div><a class="button-link" href="{{ '/interview/' + task.session_id if task.session_id else '/practice/' + task.id }}">{{ '查看记录' if task.status == 'completed' else '继续练习' if task.status == 'in_progress' else '开始练习' }} →</a>{% if cancellable and task.status == 'pending' and not task.session_id %}<button data-cancel-task="{{ task.id }}">取消这道未开始的题</button>{% endif %}</div>{% endfor %}
 {% endmacro %}
 
-{% macro rows(tasks, cancellable=false) %}
+{% macro rows(tasks, cancellable=false, contexts={}) %}
 {% set pending = tasks | rejectattr('status','equalto','completed') | list %}
 {% set completed = tasks | selectattr('status','equalto','completed') | list %}
-{{ task_items(pending,cancellable) }}
-{% if completed %}<details class="completed-tasks"><summary>✓ 已完成 {{ completed|length }} 题 · 查看记录</summary>{{ task_items(completed) }}</details>{% endif %}
+{{ task_items(pending,cancellable,contexts) }}
+{% if completed %}<details class="completed-tasks"><summary>✓ 已完成 {{ completed|length }} 题 · 查看记录</summary>{{ task_items(completed,cancellable,contexts) }}</details>{% endif %}
 {% endmacro %}

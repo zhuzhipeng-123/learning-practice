@@ -10,6 +10,7 @@ from fastapi.templating import Jinja2Templates
 from app.core.llm_config import agnes_configured, configured_modules, get_module_settings_view
 from app.core.model_budget import OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MIN
 from app.core.pages import page_context
+from app.learning.daily_context import daily_contexts
 from app.learning.dashboard import (
     day_details,
 )
@@ -65,6 +66,7 @@ def configure_pages(templates: Jinja2Templates) -> APIRouter:
             name="practice.html",
             context=page_context(request, source_context=source_contexts(database,[task["question_version_id"]])[task["question_version_id"]], task=task, materials=materials, latest=latest, job=job,
                 interview_session=interview_session,
+                daily_context=daily_contexts(database, [task]).get(task_id),
                 review_basis_conflict=bool(active_review_round and
                     active_review_round['review_basis_id'] != task['review_basis_id']),
                 active_review_round=active_review_round,

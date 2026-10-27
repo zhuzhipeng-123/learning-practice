@@ -72,6 +72,7 @@ async function applyPlan(data, body) {
     throw Error('题量已保存，请重新读取题单。');
   const selectedScope = JSON.parse(scopeText);
   regions.forEach(([id,region]) => document.getElementById(id).replaceWith(region));
+  window.learningPreviousNotes?.bind();
   if (!preserveSelection) {
     document.querySelector('#code-target').value = savedCode.value;
     document.querySelector('#theory-target').value = savedTheory.value;
