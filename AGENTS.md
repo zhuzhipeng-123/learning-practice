@@ -2,6 +2,16 @@
 
 ## Summary
 
+October 27 code composer clarification: new code practice submissions use personal
+notes, self-assessment and optional proficiency only; no answer input or newly
+collected answer_text. Keep historical code answers and the resident API for frozen
+old requests. Existing code-answer drafts remain reachable as read-only copyable
+recovery text even on pending tasks; never erase them or rewrite frozen payloads.
+The combined revision passed 930 full Python tests, all 14 Node groups, Ruff,
+four-width browser note-only save/read checks and a 219-file installation. The
+user explicitly authorized the October 27 official restart; a fresh v30 backup
+and proposed-source rehearsal preserved all 65 production tables and rowids.
+
 October 27 daily composition revision: newly drawn daily batches target 60% new
 and 40% previously submitted questions across the whole batch. Round to the nearest
 integer and use the closest feasible mix without changing code/theory targets,

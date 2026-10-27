@@ -9,6 +9,32 @@ from app.storage.database import connect_database
 from tests.test_practice_review import make_plan, seed_question
 
 
+@pytest.mark.parametrize('kind', ['code','theory'])
+def test_code_composer_only_collects_notes_while_theory_keeps_answer(kind,monkeypatch):
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr('app.learning.lifecycle.local_today',lambda:date(2026,9,11))
+    with TestClient(app) as client:
+        with closing(connect_database(app.state.database_path)) as db:
+            seed_question(db,kind)
+            task=make_plan(db,kind)['id']
+        page=client.get(f'/practice/{task}')
+        assert page.status_code==200
+        assert ('id="answer"' in page.text)==(kind=='theory')
+        assert 'id="note"' in page.text
+        if kind=='code':
+            assert '保存备注、自评和所选程度' in page.text
+            now=datetime.now(UTC).isoformat()
+            headers={'X-Requested-With':'learning-practice','Idempotency-Key':'note-only'}
+            client.post(f'/api/tasks/{task}/attempts',headers=headers,json={'entry_mode':'web','started_at':now}).raise_for_status()
+            result=client.post(f'/api/tasks/{task}/code-submit',headers=headers,
+                json={'entry_mode':'web','submitted_at':now,'code_self_result':'can_solve','note':'Only my note'})
+            assert result.status_code==200,result.text
+            with closing(connect_database(app.state.database_path)) as db:
+                row=db.execute('SELECT answer_text,note FROM attempt WHERE task_id=?',(task,)).fetchone()
+                assert tuple(row)==(None,'Only my note')
+            assert '查看本次备注与自评' in client.get(f'/practice/{task}').text
+
+
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 def test_explicit_review_does_not_submit_or_duplicate_learning_records(kind, monkeypatch):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)

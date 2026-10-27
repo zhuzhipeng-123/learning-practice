@@ -22,9 +22,10 @@ const remainingDraft = learningStore.get(`learning-draft-${taskId}`);
 for (const [key, value, heading] of [
   [`learning-draft-${taskId}`, remainingDraft, '提交后修改的草稿（尚未保存到作答，可复制另存）'],
   [noteKey, learningStore.get(noteKey), '提交后修改的备注（尚未保存，可复制另存）'],
-  [codeAnswerKey, learningStore.get(codeAnswerKey), '提交后修改的代码或解题过程（尚未保存，可复制另存）']
+  [codeAnswerKey, learningStore.get(codeAnswerKey), '以前填写的代码或解题过程草稿（保留，可复制另存）']
 ]) {
-  if (['completed','cancelled'].includes(card.dataset.taskStatus) && typeof value === 'string' && value.trim()) {
+  if ((['completed','cancelled'].includes(card.dataset.taskStatus) || (key === codeAnswerKey && !document.querySelector('#answer')))
+      && typeof value === 'string' && value.trim()) {
     const section = document.createElement('section'), label = document.createElement('label');
     const text = document.createElement('textarea'), clear = document.createElement('button');
     section.className = 'panel'; section.id = key === codeAnswerKey ? 'remaining-code-answer-draft' : key === noteKey ? 'remaining-note-draft' : 'remaining-draft';
@@ -174,7 +175,6 @@ for (const button of document.querySelectorAll("[data-code-result]")) {
     if (button.dataset.codeResult === 'cannot_solve' && !level) { show('请先选择当前掌握程度。'); return; }
     submit(`/api/tasks/${taskId}/code-submit`, {
       code_self_result: button.dataset.codeResult, note: document.querySelector("#note").value,
-      answer_text: document.querySelector('#answer')?.value || '',
       mastery_level: level
     });
   });
@@ -314,7 +314,7 @@ function evaluationText(value) {
 }
 action("#show-saved", async () => {
   const data = await request(`/api/tasks/${taskId}/saved-answer`, {});
-  show([data.answer_text ? `回答：\n${data.answer_text}` : '回答：本次未保存答文。',
+  show([data.answer_text ? `回答：\n${data.answer_text}` : card.dataset.questionType === 'theory' ? '回答：本次未保存答文。' : '',
     data.code_self_result === 'can_solve' ? '自评：会做' : data.code_self_result ? '自评：不会做' : '',
     data.note ? `备注：\n${data.note}` : '备注：本次没有填写。',
     ...data.evaluations.map(evaluationText)].filter(Boolean).join('\n\n'));

@@ -466,7 +466,7 @@ async function personalNotesRecovery(kind='theory') {
   const retry=result.children.find(node=>node.textContent==='重试上次提交');
   assert.ok(retry);await retry.onclick();
   const writes=calls.filter(c=>c.path.endsWith(`/${kind}-submit`));
-  assert.equal(JSON.parse(writes[0].options.body).answer_text,'Independent answer');
+  assert.equal(JSON.parse(writes[0].options.body).answer_text,kind==='code' ? undefined : 'Independent answer');
   assert.equal(writes[0].options.body,writes[1].options.body);
   assert.equal(writes[0].options.headers['Idempotency-Key'],writes[1].options.headers['Idempotency-Key']);
   assert.equal(context.learningStore.get(kind==='code' ? 'learning-code-answer-draft-note-recovery' : 'learning-draft-note-recovery'),'New answer draft');

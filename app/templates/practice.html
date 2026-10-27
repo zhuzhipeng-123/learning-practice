@@ -23,10 +23,11 @@
       <p class="muted">未选择时不会提交或改动复习库。可直接离开，已写的草稿仍留在当前浏览器。</p></fieldset>{% endif %}
   {% if task.status != 'completed' and task.status != 'cancelled' %}
     <section class="practice-composer" aria-labelledby="practice-composer-title" data-draft-group>
-      <h3 id="practice-composer-title">我的作答</h3>
+      <h3 id="practice-composer-title">{{ '我的备注' if task.question_type == 'code' else '我的作答' }}</h3>
       <div class="practice-writing">
-        <label for="answer">{{ '代码或解题过程（可选）' if task.question_type == 'code' else '回答' }}</label>
+        {% if task.question_type == 'theory' %}<label for="answer">回答</label>
         <textarea id="answer" rows="8" maxlength="30000" aria-describedby="practice-draft-status"></textarea>
+        {% endif %}
         <div class="practice-note"><label for="note">备注、不会原因或补充说明（可选）</label>
           <textarea id="note" rows="3" maxlength="20000" placeholder="补充思路、卡住的地方，或留给下次复习的提醒。" aria-describedby="practice-draft-status"></textarea>
         </div>
@@ -45,7 +46,7 @@
         </div>
       </div>
       <p id="mastery-submit-hint" class="muted practice-save-hint" role="status" hidden></p>
-      <p class="muted practice-save-hint">{{ '两种操作都会保存代码、备注和所选程度；不会做会加入复习。' if task.question_type == 'code' else '保存回答时一并保存备注和所选程度。暂时不会会加入复习，未提交的答文仍为草稿。' }}</p>
+      <p class="muted practice-save-hint">{{ '保存备注、自评和所选程度；不会做会加入复习。' if task.question_type == 'code' else '保存回答时一并保存备注和所选程度。暂时不会会加入复习，未提交的答文仍为草稿。' }}</p>
     </section>
   {% elif task.status == 'completed' or (latest and latest.submitted_at and latest.entry_mode == 'interview') %}
     {% if task.status == 'cancelled' %}<p>原题单已结束；面试自评仍已保存。</p>{% if interview_session %}<a class="button-link" href="/interview/{{ interview_session.id }}">继续面试对话 →</a>{% endif %}
@@ -54,8 +55,8 @@
     <p id="evaluation-summary">{{ ('明确不会，已保存；复习库保留另一个版本' if review_basis_conflict else '明确不会，已加入复习') if explicit_unable else '自评：会做' if latest and latest.code_self_result == 'can_solve' else ('自评：不会做。复习库保留另一个版本，请到复习库核对。' if review_basis_conflict else '自评：不会做，已加入复习') if latest and latest.code_self_result else '评价：' + {'aligned':'通过','needs_review':'需要复习','unable_to_assess':'依据不足'}.get(adopted.verdict,'待评价') if adopted else '回答已保存，等待评价。' }}</p>
     {% if latest and latest.review_round_id %}<p id="review-credit" class="muted">{{ '本次已计入有效通过。' if counted else '本次未增加有效通过：需采用通过评价、独立作答，同一天只记一次；查看答案后需间隔24小时。' }}</p>{% endif %}
     {% if latest and not latest.review_round_id and active_review_round %}<p id="review-credit" class="muted">本次开始作答时尚未关联这轮复习，因此不计入本轮通过。下一次从复习库开始练习，符合独立作答条件后才计数；本次回答与备注已保留。</p>{% endif %}
-    <button id="show-saved">查看本次回答、备注与评价</button>
-    <p class="muted practice-save-hint">查看已存回答会记录答案暴露，影响24小时内的独立通过计数。</p>
+    <button id="show-saved">{{ '查看本次备注与自评' if task.question_type == 'code' and not (latest and latest.answer_text) else '查看本次回答、备注与评价' }}</button>
+    <p class="muted practice-save-hint">查看已存记录会记录提示曝光，影响24小时内的独立通过计数。</p>
     {% if task.status == 'completed' %}</section>{% endif %}
     {% if task.question_type == 'theory' and latest and latest.answer_text %}
     <section class="practice-evaluation" aria-label="回答评价">
