@@ -28,6 +28,7 @@ class PlanRequest(BaseModel):
     fresh_batch: bool = False
     adopt_legacy: bool = False
     expected_batch: str | None = Field(None, max_length=200)
+    old_percent: int | None = Field(None, ge=0, le=100, strict=True)
 
 
 class FillRequest(BaseModel):
@@ -54,7 +55,7 @@ def edit_plan(plan_id: str, body: PlanRequest, database: Database,
                 raise ValueError('新题单需要请求标识，请刷新后重试')
             return draw_daily_batch(database, body.plan_date, body.code_target, body.theory_target,
                                     body.module_quotas, idempotency_key, body.expected_batch,
-                                    body.theory_scope, body.theory_catalog_version)
+                                    body.theory_scope, body.theory_catalog_version, body.old_percent)
         return update_daily_plan(database, plan_id, body.code_target, body.theory_target, body.module_quotas,
                                  idempotency_key, body.expected_state, local_today(),
                                  body.theory_scope, body.theory_catalog_version)
@@ -84,7 +85,7 @@ def create_plan(
             from app.plugins.today.current_practice import draw_daily_batch
             return draw_daily_batch(database, body.plan_date, body.code_target, body.theory_target,
                                     body.module_quotas, idempotency_key, body.expected_batch,
-                                    body.theory_scope, body.theory_catalog_version)
+                                    body.theory_scope, body.theory_catalog_version, body.old_percent)
         result = create_daily_plan(
             database,
             body.plan_date,

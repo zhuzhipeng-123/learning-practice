@@ -3,6 +3,9 @@ from itertools import combinations
 
 import pytest
 
+from app.core.idempotency import IdempotencyConflictError
+from app.learning.learning_clock import local_today
+from app.plugins.today.current_practice import confirmed_daily_preference_plan, draw_daily_batch
 from app.plugins.today.tasks import _balance_mix, _select_questions
 from tests.test_student_workflow import pool
 
@@ -84,3 +87,40 @@ def test_mix_matches_exhaustive_feasibility_oracle():
             assert abs(sum(row['is_new'] for row in selected)-4)==best
             assert sum(row['question_type']=='code' for row in selected)==2
             assert all(sum(row['question_type']=='theory' and row['category_path']==path for row in selected)>=n for path,n in minima.items())
+
+
+@pytest.mark.parametrize('percent,old', [(0,0),(25,2),(40,3),(50,4),(75,6),(100,8)])
+def test_eight_questions_configurable_old_percentage(database,percent,old):
+    seed_pool(database,30,'code',15)
+    batch=draw_daily_batch(database,local_today(),8,0,{},'ratio','',old_percent=percent)
+    assert batch['composition']['old']==old
+    assert batch['composition']['new']==8-old
+    assert batch['old_percent']==percent
+    assert confirmed_daily_preference_plan(database,local_today())['old_percent']==percent
+    assert draw_daily_batch(database,local_today(),8,0,{},'ratio','',old_percent=percent)==batch
+    with pytest.raises(IdempotencyConflictError):
+        draw_daily_batch(database,local_today(),8,0,{},'ratio','',old_percent=(percent+1)%101)
+
+
+@pytest.mark.parametrize('percent', [-1,101,1.5,True])
+def test_invalid_ratio_cannot_retire_current_tasks(database,percent):
+    seed_pool(database,10,'code',5)
+    batch=draw_daily_batch(database,local_today(),8,0,{},'original','')
+    with pytest.raises(ValueError):
+        draw_daily_batch(database,local_today(),8,0,{},'invalid','original',old_percent=percent)
+    assert database.execute("SELECT COUNT(*) FROM task WHERE status='pending'").fetchone()[0]==8
+    assert batch['old_percent']==40
+
+
+def test_configurable_ratio_respects_types_and_fixed_quotas(database):
+    seed_pool(database,10,'code',5)
+    theory=seed_pool(database,20,'theory',10)
+    for index,row in enumerate(theory):
+        database.execute('UPDATE question_version SET category_path=? WHERE id=?',
+                         ('Alpha' if index%2 else 'Beta',row['current_version_id']))
+    for percent in (0,20,50,80,100):
+        rows,_=_select_questions(database,2,8,{'Alpha':4,'Beta':4},random.Random(7),old_percent=percent)
+        assert sum(not row['is_new'] for row in rows)==percent//10
+        assert sum(row['question_type']=='code' for row in rows)==2
+        assert sum(row['category_path']=='Alpha' for row in rows)==4
+        assert sum(row['category_path']=='Beta' for row in rows)==4

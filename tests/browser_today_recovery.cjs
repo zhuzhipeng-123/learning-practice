@@ -23,7 +23,7 @@ function mount(mode) {
     setItem:(key,value)=>persisted.set(key,value), removeItem:key=>persisted.delete(key)};
   const server = {writes:0, requests:[], requestResults:new Map(), batch:{batch_key:'prior',
     plan_id:'plan', code_target:1, theory_target:1, theory_scope:['doc-one']}};
-  const code=node('code-target','2'), theory=node('theory-target','3');
+  const code=node('code-target','2'), theory=node('theory-target','3'), oldPercent=node('old-percent','40');
   const one=node('doc-one'), two=node('doc-two');
   one.type=two.type='checkbox'; one.dataset.moduleId='doc-one'; two.dataset.moduleId='doc-two';
   one.checked=true;
@@ -37,7 +37,7 @@ function mount(mode) {
   let replaced=0;
   daily.onreplace=progress.onreplace=()=>{replaced++;};
   const elements = {'#create-plan':generate,'#plan-result':feedback,'#adopt-legacy':null,
-    '#saved-theory-scope':{textContent:'["doc-one"]'},'#code-target':code,'#theory-target':theory,
+    '#old-percent':oldPercent,'#saved-theory-scope':{textContent:'["doc-one"]'},'#code-target':code,'#theory-target':theory,
     '#unapplied-selection':unapplied,'#daily-task-list':taskList,'#saved-task-count':count,
     '#quota-summary':scopeSummary,'#document-scope-count':scopeCount,
     '#select-all-documents':null};
@@ -50,7 +50,7 @@ function mount(mode) {
     : selector==='#saved-theory-scope' ? {textContent:JSON.stringify(server.batch.theory_scope)} : null,
   getElementById:id=>({'daily-practice':node('daily-practice'),
     'plan-progress':node('plan-progress'), 'code-target':node('code-target',String(server.batch.code_target)),
-    'theory-target':node('theory-target',String(server.batch.theory_target))})[id]});
+    'old-percent':node('old-percent',String(server.batch.old_percent ?? 40)), 'theory-target':node('theory-target',String(server.batch.theory_target))})[id]});
   const context={document, localStorage:storage, sessionStorage:storage,
     crypto:{randomUUID}, AbortController, setTimeout, clearTimeout,
     DOMParser:class {parseFromString(){return copy();}},
@@ -66,7 +66,7 @@ function mount(mode) {
     if (!server.requestResults.has(key)) {
       const body=JSON.parse(options.body);
       server.batch={batch_key:key,plan_id:'plan',code_target:body.code_target,
-        theory_target:body.theory_target,theory_scope:body.theory_scope};
+        theory_target:body.theory_target,theory_scope:body.theory_scope,old_percent:body.old_percent ?? 40};
       server.requestResults.set(key, {...server.batch, shortages:{}});
       server.writes++;
       if (firstWrite && mode==='lost') {firstWrite=false;throw Error('Response lost after save');}
@@ -79,7 +79,7 @@ function mount(mode) {
     firstRead=false;return '<main>saved page</main>';
   };
   vm.runInContext(today,context);
-  return {server,context,generate,feedback,unapplied,code,theory,one,two,reflection,
+  return {server,context,generate,feedback,unapplied,code,theory,oldPercent,one,two,reflection,
     replaced:()=>replaced};
 }
 
@@ -91,14 +91,18 @@ function setChoice(page, code, theory, documentId) {
 
 async function checkRecovery(mode) {
   const page=mount(mode);
+  page.oldPercent.value='25';page.oldPercent.oninput();
   page.generate.onclick(); await settle();
   assert.equal(page.server.writes,1);
   const retry=page.feedback.children.find(item=>item.textContent.includes(
     mode==='lost' ? '恢复上次保存' : '重新读取已保存的题单'));
   assert.ok(retry, `${mode}: recovery entry missing`);
   setChoice(page,7,9,'doc-two');
+  page.oldPercent.value='95';page.oldPercent.oninput();
   assert.equal(page.feedback.hidden,false,`${mode}: editing preferences hid the recovery entry`);
   await retry.onclick(); await settle();
+  assert.equal(page.oldPercent.value,'95','Newer ratio choice must survive recovery');
+  assert.equal(JSON.parse(page.server.requests[0].options.body).old_percent,25,'Frozen request retains the sent ratio');
   assert.equal(page.code.value,'7',`${mode}: new code draft overwritten`);
   assert.equal(page.theory.value,'9',`${mode}: new theory draft overwritten`);
   assert.equal(page.two.checked,true,`${mode}: new document draft overwritten`);
@@ -114,6 +118,7 @@ async function checkRecovery(mode) {
   }
   assert.equal(page.reflection.value,'new personal draft');
   setChoice(page,2,3,'doc-one');
+  page.oldPercent.value='25';page.oldPercent.oninput();
   assert.equal(page.unapplied.hidden,true,`${mode}: saved baseline was not updated`);
 }
 

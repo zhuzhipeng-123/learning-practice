@@ -1,5 +1,6 @@
 const generate = document.querySelector('#create-plan');
 const feedback = document.querySelector('#plan-result');
+const oldPercent = document.querySelector('#old-percent');
 const adoptLegacy = document.querySelector('#adopt-legacy');
 const scopeInputs = [...document.querySelectorAll('.module-scope')];
 const savedScope = JSON.parse(document.querySelector('#saved-theory-scope').textContent);
@@ -28,7 +29,16 @@ document.querySelector('#select-all-documents')?.addEventListener('click', () =>
   updateSummary(); showSavedTasks(); hideSettledPlanFeedback();
 });
 updateSummary();
-const choices = [...scopeInputs, document.querySelector('#code-target'), document.querySelector('#theory-target')];
+const choices = [...scopeInputs, document.querySelector('#code-target'), document.querySelector('#theory-target'), oldPercent].filter(Boolean);
+function updateRatioPreview() {
+  const preview = document.querySelector('#old-percent-preview');
+  if (!preview) return;
+  const total = Number(document.querySelector('#code-target').value) + Number(document.querySelector('#theory-target').value);
+  const percent = Number(oldPercent.value);
+  const old = Math.floor((total * percent + 50) / 100);
+  preview.textContent = oldPercent.checkValidity() ? `本批 ${total} 题，预计新题 ${total-old} / 旧题 ${old}（旧题 ${percent}%）。` : '请输入0–100的整数。';
+}
+updateRatioPreview();
 const selectionState = () => JSON.stringify(choices.map(input => input.type === 'checkbox' ? input.checked : input.value));
 let originalSelection = selectionState();
 let ready = Boolean(generate.dataset.batchKey);
@@ -44,17 +54,18 @@ function showSavedTasks() {
 }
 choices.forEach(input => input.addEventListener('input', () => {
   showSavedTasks();
+  updateRatioPreview();
   hideSettledPlanFeedback();
 }));
-function selectionFor(codeTarget, theoryTarget, selectedScope) {
+function selectionFor(codeTarget, theoryTarget, selectedScope, percent=40) {
   const selected = new Set(selectedScope);
   return JSON.stringify(choices.map(input => input.type === 'checkbox'
     ? selected.has(input.dataset.moduleId)
-    : String(input.id === 'code-target' ? codeTarget : theoryTarget)));
+    : String(input.id === 'old-percent' ? percent : input.id === 'code-target' ? codeTarget : theoryTarget)));
 }
 async function applyPlan(data, body) {
   const sentSelection = body
-    ? selectionFor(body.code_target, body.theory_target, body.theory_scope ?? savedScope)
+    ? selectionFor(body.code_target, body.theory_target, body.theory_scope ?? savedScope, body.old_percent ?? 40)
     : originalSelection;
   const preserveSelection = selectionState() !== sentSelection;
   const html = await requestText('/', {cache:'no-store'});
@@ -76,10 +87,12 @@ async function applyPlan(data, body) {
   if (!preserveSelection) {
     document.querySelector('#code-target').value = savedCode.value;
     document.querySelector('#theory-target').value = savedTheory.value;
+    if (oldPercent) oldPercent.value = documentCopy.getElementById('old-percent')?.value ?? String(data.old_percent ?? 40);
     applyScope(selectedScope);
+    updateRatioPreview();
     updateSummary();
   }
-  originalSelection = selectionFor(savedCode.value, savedTheory.value, selectedScope);
+  originalSelection = selectionFor(savedCode.value, savedTheory.value, selectedScope, documentCopy.getElementById('old-percent')?.value ?? data.old_percent ?? 40);
   generate.dataset.planId = data.plan_id;
   generate.dataset.batchKey = documentCopy.querySelector('#create-plan').dataset.batchKey;
   ready = true; generate.textContent = '替换今天的题单'; showSavedTasks();
@@ -117,8 +130,8 @@ async function savePlan(body, path, method) {
 generate.addEventListener('click', () => {
   try {
     const code = document.querySelector('#code-target'), theory = document.querySelector('#theory-target');
-    if (!code.checkValidity() || !theory.checkValidity()) throw Error('题量必须是 0–100 的整数。');
-    const body = {plan_date:generate.dataset.date,code_target:Number(code.value),theory_target:Number(theory.value),module_quotas:{},theory_scope:scopes(),theory_catalog_version:generate.dataset.catalogVersion,fresh_batch:true,expected_batch:generate.dataset.batchKey || ''};
+    if (!code.checkValidity() || !theory.checkValidity() || (oldPercent && !oldPercent.checkValidity())) throw Error('题量和旧题比例必须是0–100的整数。');
+    const body = {plan_date:generate.dataset.date,code_target:Number(code.value),theory_target:Number(theory.value),module_quotas:{},theory_scope:scopes(),theory_catalog_version:generate.dataset.catalogVersion,fresh_batch:true,old_percent:Number(oldPercent?.value ?? 40),expected_batch:generate.dataset.batchKey || ''};
     if (body.theory_target > 0 && !body.theory_scope.length) throw Error('八股题量大于 0 时至少选择一份文档。');
     const path = generate.dataset.planId ? `/api/plans/${generate.dataset.planId}` : '/api/plans';
     savePlan(body, path, generate.dataset.planId ? 'PUT' : 'POST');

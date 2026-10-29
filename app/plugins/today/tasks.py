@@ -130,6 +130,7 @@ def _select_questions(
     generator: random.Random,
     exclude_ids: set[str] | None = None,
     scope=None,
+    old_percent=40,
 ) -> tuple[list[sqlite3.Row], dict[str, int]]:
     rows = connection.execute(
         "SELECT q.id, q.question_type, q.current_version_id, v.category_path,b.source_id,b.main_anchor_block_id, "
@@ -169,17 +170,19 @@ def _select_questions(
     actual_theory = sum(row["question_type"] == "theory" for row in selected)
     if actual_theory < theory_target:
         shortages["unallocated"] = theory_target - actual_theory
-    _balance_mix(selected, code_rows + theory_rows, quotas, scope, generator)
+    _balance_mix(selected, code_rows + theory_rows, quotas, scope, generator, old_percent)
     return selected, shortages
 
 
-def _balance_mix(selected, candidates, quotas, scope, generator):
+def _balance_mix(selected, candidates, quotas, scope, generator, old_percent=40):
     """Exchange within type/quota constraints until the closest feasible 60/40 mix."""
     groups = {row['id']: next((path for path in quotas if row['question_type'] == 'theory'
         and _question_matches_quota(row, path, scope)), None) for row in candidates}
     minimums = {path: min(target, sum(groups[row['id']] == path for row in candidates))
                 for path, target in quotas.items()}
-    target = (3 * len(selected) + 2) // 5
+    if type(old_percent) is not int or not 0 <= old_percent <= 100:
+        raise ValueError('旧题比例必须是0–100的整数')
+    target = len(selected) - (len(selected) * old_percent + 50) // 100
     while True:
         current = sum(row['is_new'] for row in selected)
         if current == target:

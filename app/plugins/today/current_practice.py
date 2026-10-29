@@ -32,7 +32,7 @@ def current_daily_batch(connection, plan_id):
 
 def confirmed_daily_preference_plan(connection, day):
     row = connection.execute(
-        "SELECT p.* FROM idempotency_record r JOIN daily_plan p "
+        "SELECT p.*,COALESCE(json_extract(r.result_json,'$.old_percent'),40) old_percent FROM idempotency_record r JOIN daily_plan p "
         "ON p.id=json_extract(r.result_json,'$.plan_id') "
         "WHERE r.operation='daily_batch' AND p.plan_date<=? "
         "AND json_extract(r.result_json,'$.batch_key') NOT LIKE 'daily-auto:%' "
@@ -90,14 +90,19 @@ def adopt_legacy_daily_batch(connection, day, request_key, expected_batch):
 
 @atomic
 def draw_daily_batch(connection, day, code_target, theory_target, quotas, request_key, expected_batch=None,
-                     theory_scope=None, theory_catalog_version=None):
+                     theory_scope=None, theory_catalog_version=None, old_percent=None):
     payload = {'day': day.isoformat(), 'code_target': code_target, 'theory_target': theory_target,
                'quotas': quotas, 'expected_batch': expected_batch}
     if theory_scope is not None or theory_catalog_version is not None:
         payload.update(theory_scope=theory_scope, theory_catalog_version=theory_catalog_version)
+    if old_percent is not None:
+        payload['old_percent'] = old_percent
     previous = _load_idempotent(connection, request_key, 'daily_batch', payload)
     if previous:
         return previous
+    old_percent = 40 if old_percent is None else old_percent
+    if type(old_percent) is not int or not 0 <= old_percent <= 100:
+        raise ValueError('旧题比例必须是0–100的整数')
     if day != local_today():
         raise ValueError('日期已变化，请回到今天重新出题')
     plan = connection.execute('SELECT id FROM daily_plan WHERE plan_date=?', (day.isoformat(),)).fetchone()
@@ -112,7 +117,8 @@ def draw_daily_batch(connection, day, code_target, theory_target, quotas, reques
     retire_expired(connection)
     old = connection.execute("SELECT id FROM task WHERE origin='daily' AND status IN ('pending','in_progress')").fetchall()
     retire_tasks(connection, [row[0] for row in old])
-    selected, shortages = _select_questions(connection, code_target, theory_target, quotas, random.Random(), scope=scope)
+    selected, shortages = _select_questions(connection, code_target, theory_target, quotas, random.Random(), scope=scope,
+                                            old_percent=old_percent)
     if (code_target or theory_target) and not selected:
         raise ValueError('当前范围没有可安排的题目；原题单已保留，请调整范围或先更新题库')
     plan_id, now = plan[0] if plan else new_id('plan'), datetime.now(UTC).isoformat()
@@ -144,6 +150,7 @@ def draw_daily_batch(connection, day, code_target, theory_target, quotas, reques
     result = {'plan_id': plan_id, 'batch_key': request_key, 'task_ids': task_ids, 'shortages': shortages,
               'theory_scope': scope}
     result['daily_contexts'] = freeze_daily_contexts(connection, task_ids)
-    result['composition'] = composition(result['daily_contexts'])
+    result['old_percent'] = old_percent
+    result['composition'] = composition(result['daily_contexts'], old_percent)
     _save_idempotent(connection, request_key, 'daily_batch', payload, result, now)
     return result

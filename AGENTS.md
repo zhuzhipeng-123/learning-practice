@@ -2,6 +2,19 @@
 
 ## Summary
 
+October 29 daily ratio revision: expose an integer old-question percentage from
+0 through 100 in Today settings, defaulting to 40 for historical requests. Freeze
+the requested percentage with each new batch and reuse it as the next preference.
+Round old counts to the nearest integer (half up); report requested and actual
+counts when scope/type/quota constraints require supplementation. Changing the
+control never redraws a confirmed batch. Preserve old receipt payloads, retries,
+newer unsaved selections, note exposure and code-note-only behavior.
+Isolated acceptance passed 941 full Python tests plus eight added API cases,
+all 14 Node groups, Ruff and a 219-file independent installation. Actual browser
+draws verified eight-question 0/25/100% settings, saved preference reload and
+320/390/1024/1280 widths. Schema stays v30; this revision is not yet loaded into
+the official service. Do not replace the user's existing confirmed batch.
+
 October 27 code composer clarification: new code practice submissions use personal
 notes, self-assessment and optional proficiency only; no answer input or newly
 collected answer_text. Keep historical code answers and the resident API for frozen

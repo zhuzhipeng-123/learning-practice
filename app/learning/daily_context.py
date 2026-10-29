@@ -62,12 +62,12 @@ def freeze_daily_contexts(connection, task_ids):
     return daily_contexts(connection, tasks, use_receipts=False)
 
 
-def composition(contexts):
+def composition(contexts, old_percent=40):
     fresh = sum(value['kind'] == 'new' for value in contexts.values())
     total = len(contexts)
     return {'new': fresh, 'old': sum(value['kind'] == 'old' for value in contexts.values()),
             'unavailable': sum(value['kind'] == 'unavailable' for value in contexts.values()),
-            'target_new': (3 * total + 2) // 5}
+            'target_new': total - (total * old_percent + 50) // 100}
 
 
 @atomic
