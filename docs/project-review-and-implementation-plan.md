@@ -1041,12 +1041,17 @@ git diff --check
 - 沿用用户本次明确授权，正式目录从2488a54快进到9e9c140，官方`service.ps1`停启8000成功。15个HTTP入口、26份静态资源逐字节核对通过；65表全部行及rowid与本次冻结备份相同，包含647题、926版本、599素材和全部历史答文/备注/复习事实，未重抽已有题单或写入学习记录，schema仍v30。正式库当前无待答代码任务，未为表单验收创建真实任务；代码仅备注输入/保存/读回在隔离浏览器与独立安装完成，正式页面和资源以HTTP只读核对。
 - 重启后完整备份`loaded-v30.zip`保存于同一备份目录，SHA-256=`2f29ec59fdd1d07bf5d7b52f093eb70790ea7ed52d26ce10d19434843951da16`；核验及全新目录恢复后65表与rowid一致。正式目录重新构建wheel SHA-256=`10646703ba06f821cf800c27a488fa3ab0ac4f40b58696d9e440ed7ca39219d2`，219文件与源码/独立target一致，10个安装入口和资源通过；见正式目录`.runtime/daily-note-main-installed-result.json`。没有真实Feishu/Agnes调用、在线评测或push。
 
-**2026-10-29 用户修订：每日旧题比例0–100%（隔离验收通过，待正式加载）。**
+**2026-10-29 用户修订：每日旧题比例0–100%（隔离验收与授权正式加载通过）。**
 
 - 用户反馈8题4新4旧，并要求自己配置旧题比例。只读核对近期回执发现8题记录为未保存composition的旧格式；最近新格式12题记录为7新5旧，不能据旧格式回执精确重建当时所有候选限制，未改动正式题单。
 - Today增加可展开比例控件和即时目标预览，默认40，0/100可选。新批冻结old_percent和实际composition；按整批计算旧题最近整数目标，保留现有类型、模块、范围与待办过滤。比例偏好取确认批次回执，无新表或迁移；旧请求不补写payload，重放优先于新校验。重试恢复原比例，较新未确认比例仍保留。已确认题单不因修改控件或GET重抽，代码仅备注与历史曝光规则不变。
 - `.runtime/ratio-full.log`为941项全量Python（169.30秒），之后增加的8项严格API范围/类型/回执/刷新用例全部通过（`.runtime/ratio-api.log`）；75项定向回归、14组Node、Ruff和diff检查通过。实际18127合成浏览器验证8题25%为6新2旧且刷新记住25%，0%为8新0旧、100%为0新8旧；320/390/1024/1280四宽度无整页溢出。旧题比例更改后未确认的值不自动改已有题单；截图与结果留在ignored的`.runtime/ratio-*`。
-- wheel SHA-256=`722813ba1360dd18f7c3ff20b294a7dcc0592e344d6886420d2afe12ffdae1ab`；219文件与源码和独立target字节一致，10个安装入口及资源通过（`.runtime/ratio-installed-result.json`）。schema仍v30，未加载正式8000、未修改正式学习事实、未执行Feishu/Agnes或push。
+- wheel SHA-256=`722813ba1360dd18f7c3ff20b294a7dcc0592e344d6886420d2afe12ffdae1ab`；219文件与源码和独立target字节一致，10个安装入口及资源通过（`.runtime/ratio-installed-result.json`）。schema仍v30；该次隔离验收时未加载正式8000，未修改正式学习事实、未执行Feishu/Agnes或push。
+
+
+- 用户另行授权正式加载，并明确要求今天题单不变。先以只读连接冻结2026-10-29的daily_plan、全部task行及版本/状态、稳定顺序和daily_batch原始回执字节；新备份`backups/pre-ratio-20261029T022431Z/learning-v30.zip` SHA-256=`4e00d39574c6e9656d1a8a9beb8286b53a2d7a7223d92c3cc0c16076a4bbf363`，核验647题、599素材，新目录恢复及拟加载源码11入口演练后65表和rowid一致。
+- 正式目录从74a676c快进到7e5281c，官方启动器停启8000完成；15个HTTP入口、26份资源逐字节核对通过，65表和rowid与切换前完全相同。today guard再次逐项核验今天题单：12个既有任务、题目/版本、顺序、完成状态和唯一原批次回执全部未变。没有调用抽题接口，没有运行正式浏览器脚本或清理草稿；新的比例控件只有明确确认新题单时才会抽题。证据为正式目录ignored的`.runtime/ratio-today-state.json`、`ratio_today_guard.py`与`ratio-production-state.json`。
+- 加载后备份`loaded-v30.zip` SHA-256=`03fe16ddafff771fed0a258b36b55790b91538f19726681dc8a9256ec3559064`，新目录恢复65表及rowid一致。正式目录wheel SHA-256=`8318a4b2755dd7920bed505973249d1048a3914e03a96348e930b385fc3dacac`，219文件与源码和独立target一致，10入口与资源通过。schema仍v30；无真实Feishu/Agnes或push。
 
 ## 11. 2026-09-28 综合评审与执行契约
 

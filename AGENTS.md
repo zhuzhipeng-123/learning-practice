@@ -12,8 +12,12 @@ newer unsaved selections, note exposure and code-note-only behavior.
 Isolated acceptance passed 941 full Python tests plus eight added API cases,
 all 14 Node groups, Ruff and a 219-file independent installation. Actual browser
 draws verified eight-question 0/25/100% settings, saved preference reload and
-320/390/1024/1280 widths. Schema stays v30; this revision is not yet loaded into
-the official service. Do not replace the user's existing confirmed batch.
+320/390/1024/1280 widths. Schema stays v30. The user authorized loading with
+today's batch unchanged: the official restart passed 15 HTTP entries and 26
+byte-matched assets, all 65 tables and rowids stayed identical, and today's
+plans, tasks, versions, ordering, progress and original batch receipt were
+checked unchanged. Post-load backup restore and a 219-file main installation
+also passed. Do not replace the user's existing confirmed batch.
 
 October 27 code composer clarification: new code practice submissions use personal
 notes, self-assessment and optional proficiency only; no answer input or newly
