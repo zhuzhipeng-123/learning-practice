@@ -1,6 +1,5 @@
 import json
 import sqlite3
-from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,10 +15,6 @@ def isolated_app_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("LEARNING_DATA_DIR", str(tmp_path / "app-data"))
     monkeypatch.setenv("AGNES_API_KEY", "")
     monkeypatch.setenv('LEARNING_CAREER_CONFIG',str(tmp_path/'missing-career-config.json'))
-    # Most service tests use synthetic September 2026 plans. Freeze the
-    # submission guard so the suite stays deterministic after those dates;
-    # rollover/expiry tests override this clock explicitly.
-    monkeypatch.setattr("app.learning.practice.local_today", lambda: date(2026, 9, 1))
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', lambda: [
         ('source-code', 'demo-code-document', 'https://example.feishu.cn/wiki/demo-code', 'code'),
         ('source-theory', 'demo-theory-document', 'https://example.feishu.cn/wiki/demo-theory', 'theory'),

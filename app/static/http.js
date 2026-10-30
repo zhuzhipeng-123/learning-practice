@@ -69,6 +69,13 @@ function createLearningStore(storageName) {
 window.learningStore = createLearningStore('localStorage');
 window.tabLearningStore = createLearningStore('sessionStorage');
 
+// The head script is ready before practice inputs render, even if their page script is delayed.
+document.addEventListener('input', event => {
+  const input = event.target;
+  if (input.dataset?.draftKey && input.dataset.draftBound !== 'true')
+    learningStore.set(input.dataset.draftKey, input.value);
+});
+
 window.appendReferenceSource = function(target, source) {
   let href = null;
   if (typeof source === 'string' && !/[\p{White_Space}\\\x00-\x1f]/u.test(source)) {
@@ -92,7 +99,9 @@ window.appendReferenceSource = function(target, source) {
 window.bindDraft = function(input, key, store=learningStore) {
   if (!input) return {clear() {}};
   const restored = store.get(key);
-  if (typeof restored === 'string') input.value = restored;
+  const typedBeforeBinding = typeof input.defaultValue === 'string' && input.value !== input.defaultValue;
+  if (typedBeforeBinding) store.set(key, input.value);
+  else if (typeof restored === 'string') input.value = restored;
   const sharedStatus = input.closest?.('[data-draft-group]')?.querySelector('[data-draft-status]');
   const status = sharedStatus || document.createElement('small');
   status.className = 'muted draft-status'; status.setAttribute('role', 'status');
@@ -101,6 +110,7 @@ window.bindDraft = function(input, key, store=learningStore) {
     status.textContent = store.available ? '草稿保存在当前浏览器，未提交不计完成。' : '浏览器禁止存储：可正常提交，但关闭或刷新会丢失草稿。';
   };
   input.addEventListener('input', () => { store.set(key, input.value); announce(); });
+  if (input.dataset) input.dataset.draftBound = 'true';
   announce();
   return {clear(savedValue) {
     if (savedValue === undefined || (input.value === savedValue && store.get(key) === savedValue)) store.remove(key);

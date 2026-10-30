@@ -1,6 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -200,7 +200,6 @@ def test_explicit_theory_unable_is_interview_evidence(database, monkeypatch, lev
     from app.learning.practice import set_mastery_level, start_attempt, submit_unable
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question_id = seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', submitted_at)
@@ -237,7 +236,6 @@ def test_later_submitted_answer_supersedes_old_explicit_unable(database, monkeyp
     from app.learning.task_allocation import add_tasks
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question_id = seed_question(database, 'theory')
     first = make_plan(database, 'theory')
     start_attempt(database, first['id'], 'daily', submitted_at)
@@ -258,7 +256,6 @@ def test_latest_submitted_unable_is_the_only_weak_evidence(database, monkeypatch
     from app.learning.task_allocation import add_tasks
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question_id = seed_question(database, 'theory')
     first = make_plan(database, 'theory')
     start_attempt(database, first['id'], 'daily', submitted_at)
@@ -278,7 +275,6 @@ def test_code_self_assessed_error_remains_interview_evidence(database, monkeypat
     from app.learning.practice import start_attempt, submit_code
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question_id = seed_question(database, 'code')
     task = make_plan(database, 'code')
     start_attempt(database, task['id'], 'daily', submitted_at)
@@ -295,7 +291,6 @@ def test_direction_and_followup_snapshots_include_explicit_unable_evidence(datab
     from app.plugins.knowledge_interview.interview_setup import prepare_direction, prepare_interview
 
     submitted_at = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', submitted_at)

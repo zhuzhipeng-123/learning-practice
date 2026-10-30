@@ -7,12 +7,13 @@ from fastapi.responses import HTMLResponse
 
 from app.core.pages import page_context
 from app.learning.daily_context import composition, daily_contexts
-from app.learning.dashboard import heatmap, theory_document_options
+from app.learning.dashboard import activity_counts, heatmap, theory_document_options
 from app.learning.learning_clock import local_today
+from app.learning.practice_queue import pending_batches
 from app.learning.source_status import saved_source_status as source_status
-from app.storage.dependencies import get_database
+from app.storage.dependencies import get_readonly_database
 
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
+Database = Annotated[sqlite3.Connection, Depends(get_readonly_database)]
 
 
 def configure_pages(templates):
@@ -28,11 +29,14 @@ def configure_pages(templates):
             "GROUP BY p.id ORDER BY p.plan_date DESC LIMIT 7"
         ).fetchall()
         tasks = database.execute(
-            "SELECT t.*, v.prompt, q.question_type, (SELECT s.id FROM interview_session s WHERE s.task_id=t.id ORDER BY s.rowid DESC LIMIT 1) session_id FROM task t "
+            "SELECT t.*, v.prompt, q.question_type, (SELECT s.id FROM interview_session s WHERE s.task_id=t.id "
+            "AND (s.status='active' OR t.status='completed') AND (t.status='completed' OR NOT EXISTS "
+            "(SELECT 1 FROM attempt a WHERE a.task_id=t.id AND a.submitted_at IS NULL)) "
+            "ORDER BY s.rowid DESC LIMIT 1) session_id FROM task t "
             "JOIN question q ON q.id=t.question_id "
             "JOIN question_version v ON v.id=t.question_version_id "
             "WHERE t.plan_id=(SELECT id FROM daily_plan WHERE plan_date=?) "
-            "AND t.status!='cancelled' AND t.target_kind='base' "
+            "AND t.target_kind='base' "
             "ORDER BY t.created_at, t.id",
             (today.isoformat(),),
         ).fetchall()
@@ -50,7 +54,13 @@ def configure_pages(templates):
         legacy_tasks = [task for task in tasks if task['id'] in legacy_batch['task_ids']] if legacy_batch else []
         tasks = [task for task in tasks if task['id'] in current_batch['task_ids']] if batch_visible else []
         base_tasks = tasks
-        contexts = daily_contexts(database, [*tasks, *legacy_tasks])
+        queue = pending_batches(database, origin='daily',
+                                exclude_ids=[task['id'] for task in [*tasks, *legacy_tasks]])
+        queued_tasks = [task for batch in queue for task in batch['tasks']]
+        remaining = [task for task in [*queued_tasks, *tasks] if task['status'] in {'pending', 'in_progress'}]
+        next_practice = min(remaining, key=lambda task: (task['status'] != 'in_progress',
+            task['started_at'] or task['created_at'], task['id']), default=None)
+        contexts = daily_contexts(database, [*tasks, *legacy_tasks, *queued_tasks])
         base_counts = {kind: sum(task['question_type'] == kind for task in base_tasks) for kind in ('code', 'theory')}
         catalog = theory_catalog(database)
         saved_scope = json.loads(preference_plan['theory_scope_json'] or '{}') if preference_plan else {}
@@ -66,6 +76,9 @@ def configure_pages(templates):
             name="today/today.html",
             context=page_context(request, plans=plans, tasks=tasks, today=today,
                                  base_tasks=base_tasks,
+                                 queue_batches=queue, queue_count=len(queued_tasks), pending_total=len(remaining),
+                                 next_practice=next_practice,
+                                 today_completed=activity_counts(database, today, today, 'daily').get(today.isoformat(), {}).get('total', 0),
                                  daily_contexts=contexts, composition=composition({task['id']: contexts[task['id']] for task in tasks},
                                      (current_batch or {}).get('old_percent',40)),
                                  base_counts=base_counts, base_completed=sum(task['status'] == 'completed' for task in base_tasks),

@@ -12,8 +12,8 @@ from app.domain import Submission
 from app.learning.interview import InterviewError, add_turn, start_session
 from app.learning.interview_assessment import assess_code
 from app.learning.learning_clock import local_today
-from app.learning.lifecycle import retire_expired
-from app.learning.practice import PracticeError, start_attempt, submit_code
+from app.learning.lifecycle import retire_tasks
+from app.learning.practice import start_attempt, submit_code
 from app.learning.review import enter_review
 from app.main import app
 from app.plugins.free_practice.free_batches import (
@@ -34,7 +34,7 @@ from tests.test_free_batches import spec
 from tests.test_student_workflow import pool
 
 
-def test_daily_replacement_retires_started_work_keeps_submissions_and_review(database):
+def test_daily_new_batch_preserves_started_work_submissions_and_review(database):
     pool(database, 8, 'code')
     first = draw_daily_batch(database, local_today(), 3, 0, {}, 'first', '')
     done, started, unused = first['task_ids']
@@ -47,12 +47,11 @@ def test_daily_replacement_retires_started_work_keeps_submissions_and_review(dat
     second = draw_daily_batch(database, local_today(), 2, 0, {}, 'second', 'first')
     assert set(first['task_ids']).isdisjoint(second['task_ids'])
     assert [database.execute('SELECT status FROM task WHERE id=?', (t,)).fetchone()[0]
-            for t in first['task_ids']] == ['completed', 'cancelled', 'cancelled']
-    assert database.execute('SELECT status FROM interview_session WHERE id=?', (session,)).fetchone()[0] == 'ended'
+            for t in first['task_ids']] == ['completed', 'in_progress', 'pending']
+    assert database.execute('SELECT status FROM interview_session WHERE id=?', (session,)).fetchone()[0] == 'active'
     assert [tuple(r) for r in database.execute('SELECT * FROM review_round')] == reviews
     assert database.execute('SELECT COUNT(*) FROM attempt WHERE submitted_at IS NOT NULL').fetchone()[0] == 1
-    with pytest.raises(PracticeError):
-        submit_code(database, Submission(started, 'stale-answer', now, 'daily', code_self_result='can_solve'))
+    submit_code(database, Submission(started, 'continued-answer', now, 'daily', code_self_result='can_solve'))
     assert draw_daily_batch(database, local_today(), 3, 0, {}, 'first', '') == first
     assert current_daily_batch(database, first['plan_id']) == second
     with pytest.raises(IdempotencyConflictError):
@@ -82,7 +81,7 @@ def test_empty_replacement_pool_keeps_the_confirmed_batch(database):
 
 
 def test_legacy_automatic_batch_is_not_treated_as_confirmation(database):
-    pool(database, 1, 'code')
+    pool(database, 2, 'code')
     legacy = draw_daily_batch(
         database, local_today(), 1, 0, {}, 'daily-auto:' + local_today().isoformat(), ''
     )
@@ -152,7 +151,7 @@ def test_adopt_legacy_batch_api_is_replayable_and_rejects_changed_payload(monkey
         db.close()
 
 
-def test_rollover_retires_daily_and_free_but_preserves_review_work(database):
+def test_rollover_keeps_daily_free_and_review_work(database):
     pool(database, 5, 'code')
     yesterday = local_today() - timedelta(days=1)
     plan = create_daily_plan(database, yesterday, 3, 0, {}, 'yesterday')
@@ -163,21 +162,20 @@ def test_rollover_retires_daily_and_free_but_preserves_review_work(database):
     enter_review(database, tasks[2]['question_id'], basis, 'user', datetime.now(UTC))
     database.commit()
     before = [tuple(r) for r in database.execute('SELECT * FROM review_round')]
-    retire_expired(database)
     assert [database.execute('SELECT status FROM task WHERE id=?', (t['id'],)).fetchone()[0]
-            for t in tasks] == ['cancelled', 'cancelled', 'pending']
+            for t in tasks] == ['pending', 'pending', 'pending']
     assert [tuple(r) for r in database.execute('SELECT * FROM review_round')] == before
 
 
 @pytest.mark.parametrize('origin', ['daily', 'free_practice'])
-def test_expired_practice_task_keeps_its_already_open_interview(database, origin):
+def test_historically_retired_task_keeps_its_already_open_interview(database, origin):
     pool(database, 1, 'theory')
     yesterday = local_today() - timedelta(days=1)
     task = create_daily_plan(database, yesterday, 0, 1, {}, 'interview-yesterday')['tasks'][0]
     database.execute('UPDATE task SET origin=? WHERE id=?', (origin, task['id']))
     session = start_session(database, task['id'], datetime.now(UTC) - timedelta(days=1))
 
-    retire_expired(database)
+    retire_tasks(database, [task['id']], end_interviews=False)
     assert database.execute('SELECT status FROM task WHERE id=?', (task['id'],)).fetchone()[0] == 'cancelled'
     assert database.execute('SELECT status FROM interview_session WHERE id=?', (session,)).fetchone()[0] == 'active'
 
@@ -186,8 +184,8 @@ def test_expired_practice_task_keeps_its_already_open_interview(database, origin
     assert database.execute('SELECT COUNT(*) FROM interview_turn WHERE session_id=?', (session,)).fetchone()[0] == 1
 
 
-@pytest.mark.parametrize('days_ago,expected_session', [(1, 'active'), (0, 'ended')])
-def test_free_batch_replacement_respects_interview_date(database, monkeypatch, days_ago, expected_session):
+@pytest.mark.parametrize('days_ago,expected_added', [(1, 0), (0, 1)])
+def test_free_new_batch_keeps_existing_interview_and_avoids_pending_question(database, monkeypatch, days_ago, expected_added):
     monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *args, **kwargs: None)
     pool(database, 1 if days_ago else 3, 'theory')
     old_day = local_today() - timedelta(days=days_ago)
@@ -202,15 +200,14 @@ def test_free_batch_replacement_respects_interview_date(database, monkeypatch, d
 
     state = batch_state(database, new_batch['id'])
     assert state['status'] == 'complete'
-    assert state['result']['added'] == 1
-    assert database.execute('SELECT status FROM task WHERE id=?', (old_task['id'],)).fetchone()[0] == 'cancelled'
-    assert database.execute('SELECT status FROM interview_session WHERE id=?', (session,)).fetchone()[0] == expected_session
-    if expected_session == 'active':
-        add_turn(database, session, 'user', 'Answer after confirming a new free batch', datetime.now(UTC))
+    assert state['result']['added'] == expected_added
+    assert database.execute('SELECT status FROM task WHERE id=?', (old_task['id'],)).fetchone()[0] == 'pending'
+    assert database.execute('SELECT status FROM interview_session WHERE id=?', (session,)).fetchone()[0] == 'active'
+    add_turn(database, session, 'user', 'Answer after confirming a new free batch', datetime.now(UTC))
 
 
 @pytest.mark.parametrize('kind', ['theory', 'code'])
-def test_interview_page_request_continues_after_daily_task_expires(monkeypatch, kind):
+def test_interview_page_preserves_historically_retired_task(monkeypatch, kind):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         with connect_database(app.state.database_path) as database:
@@ -218,6 +215,7 @@ def test_interview_page_request_continues_after_daily_task_expires(monkeypatch, 
             yesterday = local_today() - timedelta(days=1)
             task = create_daily_plan(database, yesterday, int(kind == 'code'), int(kind == 'theory'), {}, 'api-interview-yesterday')['tasks'][0]
             session = start_session(database, task['id'], datetime.now(UTC) - timedelta(days=1))
+            retire_tasks(database, [task['id']], end_interviews=False)
         conversation = client.get(f'/api/interviews/{session}/conversation')
         assert conversation.status_code == 200
         assert conversation.json()['status'] == 'active'
@@ -241,12 +239,12 @@ def test_interview_page_request_continues_after_daily_task_expires(monkeypatch, 
             assert database.execute('SELECT status FROM task WHERE id=?', (task['id'],)).fetchone()[0] == 'cancelled'
 
 
-def test_expired_code_interview_assessment_keeps_task_retired(database):
+def test_historical_code_interview_assessment_keeps_task_retired(database):
     pool(database, 1, 'code')
     yesterday = local_today() - timedelta(days=1)
     task = create_daily_plan(database, yesterday, 1, 0, {}, 'code-interview-yesterday')['tasks'][0]
     session = start_session(database, task['id'], datetime.now(UTC) - timedelta(days=1))
-    retire_expired(database)
+    retire_tasks(database, [task['id']], end_interviews=False)
     add_turn(database, session, 'user', 'Here is my explanation', datetime.now(UTC))
 
     result = assess_code(database, session, 'can_solve', 'Worked through the example', 'code-after-midnight')
@@ -256,12 +254,11 @@ def test_expired_code_interview_assessment_keeps_task_retired(database):
 
 @pytest.mark.parametrize('origin', ['daily', 'free_practice'])
 @pytest.mark.parametrize('kind', ['theory', 'code'])
-def test_rollover_interview_preserves_retired_practice_draft(monkeypatch, origin, kind):
+def test_historically_retired_interview_preserves_practice_draft(monkeypatch, origin, kind):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     day = date(2026, 10, 18)
     now = datetime(2026, 10, 18, 15, 59, tzinfo=UTC)
     monkeypatch.setattr('app.learning.learning_clock.local_now', lambda: now.astimezone(ZoneInfo('Asia/Shanghai')))
-    monkeypatch.setattr('app.learning.practice.local_today', local_today)
     with TestClient(app) as client:
         with connect_database(app.state.database_path) as db:
             pool(db, 1, kind)
@@ -273,6 +270,7 @@ def test_rollover_interview_preserves_retired_practice_draft(monkeypatch, origin
             db.execute('UPDATE attempt SET answer_text=?,note=? WHERE id=?',
                        ('  Unsubmitted draft\n逐字保留  ', 'Original practice note', attempt))
             before = dict(db.execute('SELECT * FROM attempt WHERE id=?', (attempt,)).fetchone())
+            retire_tasks(db, [task['id']], end_interviews=False)
 
         now += timedelta(minutes=2)  # Shanghai midnight, while UTC is still October 18.
         conversation = client.get(f'/api/interviews/{session}/conversation')
@@ -315,8 +313,8 @@ def test_rollover_interview_preserves_retired_practice_draft(monkeypatch, origin
 
 
 @pytest.mark.parametrize('origin', ['daily', 'free_practice'])
-def test_explicit_replacement_ended_interview_stays_closed_with_draft(database, origin):
-    from app.learning.lifecycle import replace_free_tasks
+def test_explicit_abandonment_ended_interview_stays_closed_with_draft(database, origin):
+    from app.learning.task_management import abandon_practice
 
     pool(database, 3, 'theory')
     batch = draw_daily_batch(database, local_today(), 0, 1, {}, 'before-replacement', '')
@@ -325,10 +323,7 @@ def test_explicit_replacement_ended_interview_stays_closed_with_draft(database, 
     session = start_session(database, task_id, datetime.now(UTC))
     attempt = start_attempt(database, task_id, origin, datetime.now(UTC))
     before = dict(database.execute('SELECT * FROM attempt WHERE id=?', (attempt,)).fetchone())
-    if origin == 'daily':
-        draw_daily_batch(database, local_today(), 0, 1, {}, 'after-replacement', batch['batch_key'])
-    else:
-        replace_free_tasks(database, 'theory', [])
+    abandon_practice(database, [{'id': task_id, 'status': 'in_progress'}], 'abandon-open-interview')
     with pytest.raises(InterviewError, match='not active'):
         add_turn(database, session, 'user', 'Must not reopen', datetime.now(UTC), 'ended-answer')
     assert database.execute('SELECT status FROM interview_session WHERE id=?', (session,)).fetchone()[0] == 'ended'
@@ -355,11 +350,11 @@ def test_new_daily_api_progress_and_stale_page_are_current_batch_only(monkeypatc
         assert all(t in client.get('/').text for t in second['task_ids'])
         html = client.get('/?batch=second').text
         assert all(t in html for t in second['task_ids'])
-        assert all(t not in html for t in first['task_ids'])
+        assert all(t in html for t in first['task_ids'])
         assert all(t not in client.get('/history').text for t in first['task_ids'])
         result = client.post('/api/tasks/' + first['task_ids'][0] + '/attempts', headers=headers,
                              json={'entry_mode': 'daily', 'started_at': datetime.now(UTC).isoformat()})
-        assert result.status_code == 409
+        assert result.status_code == 200
         db.close()
 
 
@@ -375,9 +370,9 @@ def test_free_replacement_is_per_kind_and_failed_new_request_keeps_current(datab
     run_batch(location, theory['id'])
     code_next = queue_batch(database, {**spec(), 'question_source': 'original'}, 'code-next')
     run_batch(location, code_next['id'])
-    assert batch_state(database, code['id'])['result']['tasks'][0]['status'] == 'cancelled'
+    assert batch_state(database, code['id'])['result']['tasks'][0]['status'] == 'pending'
     assert batch_state(database, theory['id'])['result']['tasks'][0]['status'] == 'pending'
-    with pytest.raises(ValueError, match='替换'):
+    with pytest.raises(ValueError, match='更新'):
         retry_batch(database, code['id'])
     monkeypatch.setattr('app.plugins.free_practice.free_batches.execute_free_request', lambda *a, **kwargs: (_ for _ in ()).throw(RuntimeError('synthetic outage')))
     failed = queue_batch(database, spec(), 'failed')
@@ -386,7 +381,7 @@ def test_free_replacement_is_per_kind_and_failed_new_request_keeps_current(datab
     assert batch_state(database, code_next['id'])['result']['tasks'][0]['status'] == 'pending'
 
 
-def test_late_free_result_after_midnight_cannot_become_current(database, monkeypatch):
+def test_confirmed_free_result_finishes_across_midnight(database, monkeypatch):
     from app.plugins.free_practice.free_requests import execute_free_request
     monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     pool(database, 4, 'code')
@@ -400,9 +395,9 @@ def test_late_free_result_after_midnight_cannot_become_current(database, monkeyp
         return result
     monkeypatch.setattr('app.plugins.free_practice.free_batches.execute_free_request', midnight)
     run_batch(location, batch['id'])
-    assert batch_state(database, batch['id'])['status'] == 'interrupted'
-    assert practice_state(database)['code']['result_batch'] is None
-    assert database.execute('SELECT status FROM task').fetchone()[0] == 'cancelled'
+    assert batch_state(database, batch['id'])['status'] == 'complete'
+    assert practice_state(database)['code']['result_batch']['id'] == batch['id']
+    assert database.execute('SELECT status FROM task').fetchone()[0] == 'pending'
 
 
 def test_review_page_has_separate_code_and_theory_collections(monkeypatch):

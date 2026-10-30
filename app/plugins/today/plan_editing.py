@@ -72,8 +72,8 @@ def update_daily_plan(connection, plan_id, code_target, theory_target, module_qu
         )][:flexible]
         keep.update(r['id'] for r in extras)
     cancelled = [r['id'] for r in rows if r['id'] not in keep]
-    for task_id in cancelled:
-        connection.execute("UPDATE task SET status='cancelled' WHERE id=?", (task_id,))
+    if cancelled:
+        raise ValueError('修改题量不会自动放弃已有题目；请先明确放弃不再练的题，再调整数量或安排新题')
     connection.execute('UPDATE daily_plan SET code_target=?,theory_target=?,allocation_json=?,theory_scope_json=? WHERE id=?',
                        (code_target, theory_target, json.dumps(module_quotas, ensure_ascii=False),
                         json.dumps(scope, ensure_ascii=False, sort_keys=True), plan_id))

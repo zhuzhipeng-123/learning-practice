@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}已移出的练习 · 学习练习{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h2>已移出的练习</h2><p class="muted">共 {{ total }} 题 · 放弃和历史移出的安排都在这里。</p></div><a class="button-link" href="/">返回今天 →</a></div>
+<p class="notice">以前的跨天过期和主动换批没有分别记录原因，这里不会自动恢复。确认需要继续后，可以逐题找回原任务、原题目版本和进度；没有提交的任务不算练习。浏览器草稿只能在原浏览器找回。</p>
+<section class="panel">
+{% for task in tasks %}<div class="task-row" data-task-id="{{ task.id }}" data-task-status="{{ task.status }}" data-cancelled-at="{{ task.cancelled_at or '' }}">
+  <div><span class="tag">{{ '代码' if task.question_type == 'code' else '八股' }}</span><h3>{{ task.prompt.replace('**','').replace('`','').replace('\n',' ')|truncate(200) }}</h3><p class="muted">{{ task.plan_date }} 安排 · {{ '每日练习' if task.origin == 'daily' else '自由练习' }}{% if task.has_submission %} · 已有提交记录{% else %} · 本次未提交{% endif %}</p></div>
+  <a class="button-link" href="/practice/{{ task.id }}">草稿与记录 →</a>
+  {% if not task.has_submission %}<button data-recover-task="{{ task.id }}">找回待练</button>{% endif %}
+</div>{% else %}<p class="empty-state">没有已移出的练习。</p>{% endfor %}
+</section>
+<nav class="today-links" aria-label="已移出练习分页">{% if page > 1 %}<a href="?page={{ page-1 }}">上一页</a>{% endif %}{% if page*40 < total %}<a href="?page={{ page+1 }}">下一页</a>{% endif %}</nav>
+{% endblock %}

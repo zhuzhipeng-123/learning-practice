@@ -122,7 +122,6 @@ def test_default_prompts_are_structured_and_freeze_with_their_contracts(database
 
 def test_interview_dialogue_requires_explicit_view_and_answer_retry_is_idempotent(monkeypatch):
     monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     from app.storage.database import connect_database
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)

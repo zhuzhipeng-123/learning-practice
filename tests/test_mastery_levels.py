@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -21,7 +21,6 @@ NOW = datetime(2026, 9, 11, 8, tzinfo=UTC)
 
 @pytest.mark.parametrize('level', ['unknown', 'vague', 'partial'])
 def test_theory_unable_is_atomic_without_model_or_fake_answer(database, monkeypatch, level):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', NOW)
@@ -44,7 +43,6 @@ def test_theory_unable_is_atomic_without_model_or_fake_answer(database, monkeypa
 
 
 def test_code_unable_level_does_not_create_a_valid_pass(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     seed_question(database, 'code')
     task = make_plan(database, 'code')
     start_attempt(database, task['id'], 'daily', NOW)
@@ -60,7 +58,6 @@ def test_code_unable_level_does_not_create_a_valid_pass(database, monkeypatch):
 
 
 def test_review_basis_conflict_rolls_back_entire_code_submission(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question = seed_question(database, 'code')
     task = make_plan(database, 'code')
     start_attempt(database, task['id'], 'daily', NOW)
@@ -82,7 +79,6 @@ def test_review_basis_conflict_rolls_back_entire_code_submission(database, monke
 
 
 def test_review_basis_conflict_rolls_back_entire_theory_unable(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question = seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', NOW)
@@ -103,7 +99,6 @@ def test_review_basis_conflict_rolls_back_entire_theory_unable(database, monkeyp
 
 
 def test_old_submission_retry_does_not_replace_newer_mastery(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', NOW)
@@ -119,7 +114,6 @@ def test_old_submission_retry_does_not_replace_newer_mastery(database, monkeypat
 
 
 def test_level_only_change_is_idempotent_and_does_not_add_activity(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', NOW)
@@ -141,7 +135,6 @@ def test_level_only_change_is_idempotent_and_does_not_add_activity(database, mon
 
 
 def test_old_mastery_save_replay_cannot_replace_newer_tab_choice(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', NOW)
@@ -161,7 +154,6 @@ def test_old_mastery_save_replay_cannot_replace_newer_tab_choice(database, monke
 
 
 def test_model_evaluation_does_not_change_mastery(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', NOW)

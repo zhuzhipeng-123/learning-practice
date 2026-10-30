@@ -89,17 +89,21 @@ def test_reparse_preview_is_read_only_and_stale_preview_cannot_apply(database):
     assert database.execute('SELECT COUNT(*) FROM question').fetchone()[0] == 0
 
 
-def test_edit_replaces_excluded_untouched_task(database):
+def test_edit_requires_explicit_abandonment_before_replacing_excluded_task(database):
     pool(database, count=3)
     plan = create_daily_plan(database, local_today(), 0, 1, {}, 'plan')
     task = plan['tasks'][0]
     database.execute("UPDATE question SET source_status='excluded_by_rule' WHERE id=?", (task['question_id'],))
+    with pytest.raises(ValueError, match='明确放弃'):
+        update_daily_plan(database, plan['plan_id'], 0, 1, {})
+    from app.learning.task_management import abandon_practice
+    abandon_practice(database, [{'id': task['id'], 'status': 'pending'}], 'abandon-excluded')
     updated = update_daily_plan(database, plan['plan_id'], 0, 1, {})
     assert updated['tasks'][0]['id'] != task['id']
     assert database.execute('SELECT status FROM task WHERE id=?', (task['id'],)).fetchone()[0] == 'cancelled'
 
 
-def test_home_does_not_restore_saved_base_extra_or_older_tasks(monkeypatch):
+def test_home_keeps_unconfirmed_and_older_work_without_auto_confirming_a_new_batch(monkeypatch):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         db = connect_database(app.state.database_path)
@@ -117,20 +121,20 @@ def test_home_does_not_restore_saved_base_extra_or_older_tasks(monkeypatch):
             assert 'id="daily-reflection"' not in html
             base = html.split('id="daily-task-list"')[1].split('id="older-practice"')[0]
             assert base.count('class="task-row"') == 0
-            assert all(t['id'] not in html for t in plan['tasks'])
+            assert all(t['id'] in html for t in plan['tasks'])
             assert 'id="added-practice"' not in html and 'id="older-practice"' not in html
             old_task = db.execute('SELECT id FROM task WHERE plan_id=?', (old['plan_id'],)).fetchone()[0]
-            assert f'/practice/{old_task}' not in html
+            assert f'/practice/{old_task}' in html
             assert f'/practice/{old_task}' not in client.get('/history').text
-            assert db.execute('SELECT status FROM task WHERE id=?', (old_task,)).fetchone()[0] == 'cancelled'
+            assert db.execute('SELECT status FROM task WHERE id=?', (old_task,)).fetchone()[0] == 'pending'
             headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'edit'}
             result = client.put('/api/plans/' + plan['plan_id'], headers=headers,
                                 json={'plan_date': local_today().isoformat(), 'code_target': 1, 'theory_target': 1, 'module_quotas': {}})
-            assert result.status_code == 200
+            assert result.status_code == 409 and '明确放弃' in result.text
             html = client.get('/').text
             base = html.split('id="daily-task-list"')[1].split('id="older-practice"')[0]
             assert base.count('class="task-row"') == 0
-            assert 'id="added-practice"' not in html and old['tasks'][0]['id'] not in html
+            assert 'id="added-practice"' not in html and old['tasks'][0]['id'] in html
             assert old['tasks'][0]['id'] not in client.get('/history').text
             assert 'earlier-count' not in client.get('/free-practice').text
             assert '从题库选' not in client.get('/interview').text

@@ -97,6 +97,6 @@ def test_next_day_inherits_only_confirmed_settings(database, monkeypatch, confir
         assert restore_free(database)['code']['batch']['id'] == state['code']['batch']['id']
     else:
         assert state['code']['batch'] is None
-    assert database.execute('SELECT COUNT(*) FROM free_practice_batch').fetchone()[0] == before + int(confirmed)
+    assert database.execute('SELECT COUNT(*) FROM free_practice_batch').fetchone()[0] == before
     assert all(json.loads(row[0])['question_source'] == 'original' for row in database.execute(
         "SELECT payload_json FROM free_practice_batch WHERE request_key LIKE 'free-auto:%'"))

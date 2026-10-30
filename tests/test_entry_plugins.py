@@ -38,7 +38,6 @@ def disable(connection, plugin_id):
 def test_entry_can_disable_without_losing_existing_practice(tmp_path, monkeypatch, plugin_id, page, endpoint):
     root = tmp_path / 'app-data'
     root.mkdir()
-    monkeypatch.setattr('app.learning.practice.local_today', local_today)
     with closing(connect_database(root / 'learning.db')) as saved:
         initialize_database(saved)
         seed_question(saved, 'code')

@@ -37,11 +37,15 @@ function updateRatioPreview() {
   const percent = Number(oldPercent.value);
   const old = Math.floor((total * percent + 50) / 100);
   preview.textContent = oldPercent.checkValidity() ? `本批 ${total} 题，预计新题 ${total-old} / 旧题 ${old}（旧题 ${percent}%）。` : '请输入0–100的整数。';
+  const workload = document.querySelector('#pending-workload');
+  const pending = Number(generate.dataset.pendingCount || 0);
+  if (workload) workload.textContent = `已有 ${pending} 题待练，本次新增 ${total} 题，确认后预计共待练 ${pending + total} 题。候选不足时按实际数量安排。`;
 }
 updateRatioPreview();
 const selectionState = () => JSON.stringify(choices.map(input => input.type === 'checkbox' ? input.checked : input.value));
 let originalSelection = selectionState();
 let ready = Boolean(generate.dataset.batchKey);
+let viewRevision = 0;
 function showSavedTasks() {
   const changed = selectionState() !== originalSelection;
   document.querySelector('#unapplied-selection').hidden = ready && !changed;
@@ -64,18 +68,21 @@ function selectionFor(codeTarget, theoryTarget, selectedScope, percent=40) {
     : String(input.id === 'old-percent' ? percent : input.id === 'code-target' ? codeTarget : theoryTarget)));
 }
 async function applyPlan(data, body) {
+  const revision = ++viewRevision;
   const sentSelection = body
     ? selectionFor(body.code_target, body.theory_target, body.theory_scope ?? savedScope, body.old_percent ?? 40)
     : originalSelection;
   const preserveSelection = selectionState() !== sentSelection;
   const html = await requestText('/', {cache:'no-store'});
+  if (revision !== viewRevision) return;
   const documentCopy = new DOMParser().parseFromString(html, 'text/html');
-  if (documentCopy.querySelector('#create-plan').dataset.batchKey !== data.batch_key) {
+  const savedButton = documentCopy.querySelector('#create-plan');
+  if (data && savedButton.dataset.batchKey !== data.batch_key) {
     const error = Error('题单已在其他页面更新，请读取最新题单后再决定。');
     error.staleBatch = true;
     throw error;
   }
-  const regions = ['daily-practice','plan-progress'].map(id => [id,documentCopy.getElementById(id)]);
+  const regions = ['daily-practice','plan-progress','practice-queue'].map(id => [id,documentCopy.getElementById(id)]);
   const savedCode = documentCopy.getElementById('code-target');
   const savedTheory = documentCopy.getElementById('theory-target');
   const scopeText = documentCopy.querySelector('#saved-theory-scope')?.textContent;
@@ -87,18 +94,23 @@ async function applyPlan(data, body) {
   if (!preserveSelection) {
     document.querySelector('#code-target').value = savedCode.value;
     document.querySelector('#theory-target').value = savedTheory.value;
-    if (oldPercent) oldPercent.value = documentCopy.getElementById('old-percent')?.value ?? String(data.old_percent ?? 40);
+    if (oldPercent) oldPercent.value = documentCopy.getElementById('old-percent')?.value ?? String(data?.old_percent ?? 40);
     applyScope(selectedScope);
     updateRatioPreview();
     updateSummary();
   }
-  originalSelection = selectionFor(savedCode.value, savedTheory.value, selectedScope, documentCopy.getElementById('old-percent')?.value ?? data.old_percent ?? 40);
-  generate.dataset.planId = data.plan_id;
-  generate.dataset.batchKey = documentCopy.querySelector('#create-plan').dataset.batchKey;
-  ready = true; generate.textContent = '替换今天的题单'; showSavedTasks();
-  const shortages = Object.entries(data.shortages || {}).map(([kind,n])=>`${kind==='code'?'代码':kind==='unallocated'?'八股总计':kind}缺 ${n} 题`).join('；');
-  feedback.textContent = (shortages ? `题量已保存。${shortages}。可调整范围或更新题库后再次保存。` : '题量已保存，下面的题单已更新。')
-    + (preserveSelection ? ' 当前新选择尚未应用。' : '');
+  originalSelection = selectionFor(savedCode.value, savedTheory.value, selectedScope, documentCopy.getElementById('old-percent')?.value ?? data?.old_percent ?? 40);
+  generate.dataset.planId = savedButton.dataset.planId || data?.plan_id || '';
+  generate.dataset.batchKey = savedButton.dataset.batchKey;
+  generate.dataset.pendingCount = savedButton.dataset.pendingCount || '0';
+  ready = Boolean(generate.dataset.batchKey);
+  generate.textContent = ready || Number(generate.dataset.pendingCount) ? '确认并新增题单' : '确认今日题单';
+  showSavedTasks(); updateRatioPreview();
+  if (body) {
+    const shortages = Object.entries(data.shortages || {}).map(([kind,n])=>`${kind==='code'?'代码':kind==='unallocated'?'八股总计':kind}缺 ${n} 题`).join('；');
+    feedback.textContent = (shortages ? `新题单已保存。${shortages}。` : '新题单已保存，此前未完成练习仍保留。')
+      + (preserveSelection ? ' 当前新选择尚未应用。' : '');
+  }
 }
 async function savePlan(body, path, method) {
   const unlock = lockControls([generate, adoptLegacy, ...choices].filter(Boolean));
@@ -166,7 +178,7 @@ restoreToday();
 async function refreshToday() {
   try {
     const data = await requestJSON('/api/practice/current', {cache:'no-store'});
-    if (data.batch) await applyPlan(data.batch);
+    await applyPlan(data.batch);
   } catch (error) {
     feedback.hidden = false;
     feedback.textContent = `重新读取今日题单失败：${error.message}`;
@@ -174,3 +186,4 @@ async function refreshToday() {
 }
 window.addEventListener('pageshow', event => { if (event.persisted) refreshToday(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshToday(); });
+window.addEventListener('learning-practice-queue-changed', refreshToday);

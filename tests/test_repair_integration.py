@@ -28,7 +28,6 @@ HEADERS = {"X-Requested-With": "learning-practice"}
 
 def test_direct_reference_material_fetch_records_a_fresh_exposure(monkeypatch):
     monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:
@@ -67,7 +66,6 @@ def test_direct_reference_material_fetch_records_a_fresh_exposure(monkeypatch):
 
 def test_completed_answer_and_correction_across_requests(monkeypatch):
     monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:

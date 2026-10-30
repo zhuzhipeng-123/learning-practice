@@ -62,10 +62,9 @@ def _suggestions(connection, now):
         'JOIN daily_plan p ON p.id=t.plan_id LEFT JOIN interview_session s ON s.task_id=t.id AND s.status=\'active\' '
         'LEFT JOIN attempt a ON a.task_id=t.id AND a.submitted_at IS NULL '
         "WHERE s.id IS NOT NULL OR (a.id IS NOT NULL AND t.status IN ('pending','in_progress') "
-        "AND (t.origin NOT IN ('daily','free_practice') OR p.plan_date=?))", (local_date(now).isoformat(),)):
+        "AND p.plan_date<=?)", (local_date(now).isoformat(),)):
         item = dict(row)
-        if item['task_status'] not in {'pending','in_progress'} or (
-                item['origin'] in {'daily','free_practice'} and item['plan_date']!=local_date(now).isoformat()):
+        if item['task_status'] not in {'pending','in_progress'} or item['plan_date']>local_date(now).isoformat():
             item['draft_id'] = None
         conflicts[row['question_id']].append(item)
     result = [_one(connection, dict(row), by_round[row['id']], passes[row['id']],

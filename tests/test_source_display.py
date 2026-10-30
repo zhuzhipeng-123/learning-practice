@@ -35,7 +35,6 @@ def test_alias_is_pure_text_and_does_not_change_scope_or_confirmed_batch(monkeyp
         before = theory_catalog(db)
         day = date(2026, 9, 20)
         monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: day)
-        monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: day)
         draw_daily_batch(db, day, 0, 1, {}, 'frozen-before-name', '', None, before['version'])
         facts = {table: [tuple(row) for row in db.execute(f'SELECT * FROM {table} ORDER BY rowid')]
                  for table in ('source','source_binding','question','question_version','daily_plan','task','attempt','review_round')}

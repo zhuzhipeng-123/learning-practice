@@ -155,6 +155,10 @@ header>nav>a,.navigation-more>summary{display:inline-flex;align-items:center;min
 .today-utilities>.panel{margin:0;align-self:start}
 .today-utilities summary{cursor:pointer;font-size:14px}
 .today-links{display:flex;flex-wrap:wrap;gap:24px;font-size:14px}
+.queued-batch{border-top:1px solid var(--line);padding:14px 0}.queued-batch>summary{cursor:pointer;font-weight:600}
+.quiet-action{background:transparent;color:var(--muted,#52655b);font-size:13px;border:1px solid var(--line);white-space:nowrap}
+.queue-operation{max-width:1080px;margin:12px auto;box-sizing:border-box;overflow-wrap:anywhere}.queue-operation button{margin:8px 12px 0 0}
+.secondary-action{display:inline-block;margin-top:12px;font-size:14px}.practice-queue .section-heading{flex-wrap:wrap;gap:8px}
 .plan-panel>.batch-settings>summary{padding:0;font-weight:600}
 .plan-panel>.batch-settings[open]>summary{padding-bottom:14px}
 .practice-outcome{padding:20px 0;border-top:1px solid var(--line)}

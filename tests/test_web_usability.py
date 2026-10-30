@@ -288,7 +288,7 @@ def test_narrow_layout_and_rich_content_have_local_overflow_guards():
 
 def test_today_plan_refresh_does_not_replace_reflection_region():
     script = Path('app/plugins/today/static/today.js').read_text(encoding='utf-8')
-    assert "['daily-practice','plan-progress']" in script
+    assert "['daily-practice','plan-progress','practice-queue']" in script
     assert "window.addEventListener('pageshow'" in script
     assert "document.addEventListener('visibilitychange'" in script
     assert "'daily-reflection'" not in script

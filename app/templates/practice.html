@@ -4,7 +4,7 @@
 {% block content %}
 <article class="practice-sheet" data-task-id="{{ task.id }}" data-question-id="{{ task.question_id }}" data-question-version="{{ task.question_version_id }}" data-task-status="{{ task.status }}" data-question-type="{{ task.question_type }}" data-variant="{{ 'true' if derivation else 'false' }}">
   {{ label(daily_context) }}
-  <p class="muted">{{ '面试练习' if latest and latest.entry_mode == 'interview' else {'daily':'今日练习','free_practice':'自由练习','review':'复习','interview':'面试练习'}.get(task.origin,'练习') }} · {{ {'pending':'待练习','in_progress':'进行中','completed':'已完成','cancelled':'已从计划移出'}.get(task.status,task.status) }}</p>
+  <p class="muted">{{ '面试练习' if latest and latest.entry_mode == 'interview' else {'daily':'每日练习','free_practice':'自由练习','review':'复习','interview':'面试练习'}.get(task.origin,'练习') }} · {{ {'pending':'待练习','in_progress':'进行中','completed':'已完成','cancelled':'已从计划移出'}.get(task.status,task.status) }} · {{ task.plan_date }} 安排</p>
   {% if has_correction %}<p class="notice">本版本有已核对的内容校正，原题或参考不能直接作为完整依据。请点击“查看参考材料”，先核对校正说明，再练习。</p>{% endif %}
   <p class="muted">{{ task.category_path }}</p><h2>{{ ('代码' if task.question_type == 'code' else '八股') + ('变种练习' if derivation else '练习') }}</h2>
 {% include 'source_context.html' %}
@@ -21,15 +21,16 @@
       <label><input type="radio" name="review-choice" value="keep_existing">保留已有复习版本；本次作答不计入旧版本复习</label>
       <label><input type="radio" name="review-choice" value="use_current">改用本次题目版本；旧轮次和通过记录保留为历史，新建当前版本复习</label>
       <p class="muted">未选择时不会提交或改动复习库。可直接离开，已写的草稿仍留在当前浏览器。</p></fieldset>{% endif %}
+  {% if task.status == 'cancelled' %}<p class="notice">这次安排已移出，已有记录与浏览器草稿仍保留。<a href="/practice/archive">查看已移出的练习与草稿 →</a></p>{% endif %}
   {% if task.status != 'completed' and task.status != 'cancelled' %}
     <section class="practice-composer" aria-labelledby="practice-composer-title" data-draft-group>
       <h3 id="practice-composer-title">{{ '我的备注' if task.question_type == 'code' else '我的作答' }}</h3>
       <div class="practice-writing">
         {% if task.question_type == 'theory' %}<label for="answer">回答</label>
-        <textarea id="answer" rows="8" maxlength="30000" aria-describedby="practice-draft-status"></textarea>
+        <textarea id="answer" rows="8" maxlength="30000" data-draft-key="learning-draft-{{ task.id }}" aria-describedby="practice-draft-status"></textarea>
         {% endif %}
         <div class="practice-note"><label for="note">备注、不会原因或补充说明（可选）</label>
-          <textarea id="note" rows="3" maxlength="20000" placeholder="补充思路、卡住的地方，或留给下次复习的提醒。" aria-describedby="practice-draft-status"></textarea>
+          <textarea id="note" rows="3" maxlength="20000" data-draft-key="{{ 'learning-draft-' if task.question_type == 'code' else 'learning-note-draft-' }}{{ task.id }}" placeholder="补充思路、卡住的地方，或留给下次复习的提醒。" aria-describedby="practice-draft-status"></textarea>
         </div>
       </div>
       <p id="practice-draft-status" class="muted draft-status" role="status" data-draft-status></p>

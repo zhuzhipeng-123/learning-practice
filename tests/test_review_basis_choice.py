@@ -69,7 +69,6 @@ def changed_task(database, kind, prior_pass=False):
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 @pytest.mark.parametrize('choice', ['keep_existing', 'use_current'])
 def test_unable_conflict_choice_completes_without_changing_history(database, monkeypatch, kind, choice):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     question, task_id, old_round = changed_task(database, kind)
     submission = Submission(task_id, 'chosen-unable', NOW, 'review',
                             code_self_result='cannot_solve' if kind == 'code' else None,
@@ -104,7 +103,6 @@ def test_unable_conflict_choice_completes_without_changing_history(database, mon
 
 
 def test_stale_choice_rejected_without_partial_submission(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     _, task_id, old_round = changed_task(database, 'code')
     with pytest.raises(PracticeError):
         submit_code(database, Submission(task_id, 'stale', NOW, 'review',
@@ -127,7 +125,6 @@ def test_stale_choice_rejected_without_partial_submission(database, monkeypatch)
 
 @pytest.mark.parametrize('choice', ['keep_existing', 'use_current'])
 def test_conflict_choice_preserves_old_valid_pass(database, monkeypatch, choice):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     _, task_id, old_round = changed_task(database, 'code', prior_pass=True)
     before = database.execute('SELECT attempt_id FROM valid_review_pass WHERE review_round_id=?',
                               (old_round,)).fetchone()[0]
@@ -145,7 +142,6 @@ def test_conflict_choice_preserves_old_valid_pass(database, monkeypatch, choice)
 
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 def test_conflict_choice_is_reachable_from_practice_page_and_api(monkeypatch, kind):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     with TestClient(app) as client, connect_database(app.state.database_path) as database:
         question, task_id, old_round = changed_task(database, kind)
         page = client.get(f'/practice/{task_id}')

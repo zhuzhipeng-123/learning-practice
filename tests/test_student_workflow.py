@@ -45,9 +45,13 @@ def test_edit_targets_increase_reduce_and_keep_started_answer(database):
     plan = create_daily_plan(database, date(2026, 9, 12), 3, 0, {}, 'plan')
     fixed = plan['tasks'][0]
     start_attempt(database, fixed['id'], 'daily', datetime.now(UTC))
+    with pytest.raises(ValueError, match='明确放弃'):
+        update_daily_plan(database, plan['plan_id'], 1, 0, {})
+    from app.learning.task_management import abandon_practice
+    abandon_practice(database, [{'id': task['id'], 'status': 'pending'} for task in plan['tasks'] if task['id'] != fixed['id']], 'explicit-reduction')
     reduced = update_daily_plan(database, plan['plan_id'], 1, 0, {})
     assert len(reduced['tasks']) == 1 and reduced['tasks'][0]['id'] == fixed['id']
-    assert reduced['cancelled'] == 2
+    assert reduced['cancelled'] == 0
     with pytest.raises(ValueError, match='不能少于'):
         update_daily_plan(database, plan['plan_id'], 0, 0, {})
     increased = update_daily_plan(database, plan['plan_id'], 4, 0, {})

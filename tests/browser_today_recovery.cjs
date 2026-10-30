@@ -33,7 +33,7 @@ function mount(mode) {
   const taskList=node('daily-task-list'), count=node('saved-task-count');
   const scopeSummary=node('quota-summary'), scopeCount=node('document-scope-count');
   const reflection=node('personal-reflection','new personal draft');
-  const daily=node('daily-practice'), progress=node('plan-progress');
+  const daily=node('daily-practice'), progress=node('plan-progress'), queue=node('practice-queue');
   let replaced=0;
   daily.onreplace=progress.onreplace=()=>{replaced++;};
   const elements = {'#create-plan':generate,'#plan-result':feedback,'#adopt-legacy':null,
@@ -43,13 +43,13 @@ function mount(mode) {
     '#select-all-documents':null};
   const document = {hidden:false, querySelector:selector=>elements[selector] ?? null,
     querySelectorAll:selector=>selector==='.module-scope' ? [one,two] : [],
-    getElementById:id=>({'daily-practice':daily,'plan-progress':progress})[id],
+    getElementById:id=>({'daily-practice':daily,'plan-progress':progress,'practice-queue':queue})[id],
     createElement:id=>node(id), addEventListener(type, handler){this[`on${type}`]=handler;}};
   const copy = () => ({querySelector:selector=>selector==='#create-plan'
     ? {dataset:{batchKey:server.batch.batch_key}}
     : selector==='#saved-theory-scope' ? {textContent:JSON.stringify(server.batch.theory_scope)} : null,
   getElementById:id=>({'daily-practice':node('daily-practice'),
-    'plan-progress':node('plan-progress'), 'code-target':node('code-target',String(server.batch.code_target)),
+    'plan-progress':node('plan-progress'), 'practice-queue':node('practice-queue'), 'code-target':node('code-target',String(server.batch.code_target)),
     'old-percent':node('old-percent',String(server.batch.old_percent ?? 40)), 'theory-target':node('theory-target',String(server.batch.theory_target))})[id]});
   const context={document, localStorage:storage, sessionStorage:storage,
     crypto:{randomUUID}, AbortController, setTimeout, clearTimeout,

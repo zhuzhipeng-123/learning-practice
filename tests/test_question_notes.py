@@ -1,5 +1,5 @@
 from contextlib import closing
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +14,6 @@ from tests.test_practice_review import make_plan, seed_question
 @pytest.mark.parametrize('kind', ['code', 'theory', 'unable'])
 def test_personal_note_survives_submission_retry_and_reopen(origin, kind, monkeypatch):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'personal-note'}
     now = datetime.now(UTC)
     note = '不会原因：边界条件没想清楚。\n补充说明：下次先画图。 <script>literal</script>'

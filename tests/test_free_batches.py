@@ -102,9 +102,8 @@ def test_batch_survives_same_day_response_loss_but_expires_after_midnight(databa
     run_batch(location, batch['id'])
     assert database.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
     monkeypatch.setattr('app.plugins.free_practice.free_batches.local_today', lambda: next_day)
-    with pytest.raises(ValueError, match='过期'):
-        retry_batch(database, batch['id'])
-    assert practice_state(database)['code']['result_batch'] is None
+    assert retry_batch(database, batch['id'])['id'] == batch['id']
+    assert practice_state(database)['code']['result_batch']['id'] == batch['id']
     new = queue_batch(database, spec(), 'next-day')
     assert new['id'] != batch['id']
     assert database.execute('SELECT plan_id FROM free_practice_batch WHERE id=?', (new['id'],)).fetchone()[0] != old_plan
@@ -245,7 +244,7 @@ def test_restart_releases_only_interrupted_batch_model_lease(database, monkeypat
     assert database.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
 
 
-def test_empty_new_draw_replaces_and_retires_previous_batch(database, manual_batches):
+def test_empty_new_draw_keeps_previous_tasks_in_unfinished_batches(database, manual_batches):
     pool(database, 1, 'code')
     database.commit()
     body = {**spec(), 'question_source':'original', 'only_new':True}
@@ -258,7 +257,8 @@ def test_empty_new_draw_replaces_and_retires_previous_batch(database, manual_bat
     assert state['batch']['result']['added'] == 0
     assert state['result_batch']['id'] == second['id']
     assert state['result_batch']['result']['tasks'] == []
-    assert batch_state(database, first['id'])['result']['tasks'][0]['status'] == 'cancelled'
+    assert batch_state(database, first['id'])['result']['tasks'][0]['status'] == 'pending'
+    assert state['earlier'][0]['tasks'][0]['id'] == batch_state(database, first['id'])['result']['task_ids'][0]
 
 
 def test_v9_migration_preserves_legacy_free_tasks_and_backup(database):
@@ -276,7 +276,7 @@ def test_v9_migration_preserves_legacy_free_tasks_and_backup(database):
     database.commit()
     initialize_database(database)
     state = practice_state(database)['code']
-    assert state['earlier'] == []
+    assert state['earlier'][0]['tasks'][0]['id'] == result.task_ids[0]
     assert database.execute('SELECT id FROM task WHERE id=?', (result.task_ids[0],)).fetchone()
     assert state['result_batch'] is None
     directory = Path(database.execute('PRAGMA database_list').fetchone()[2]).parent

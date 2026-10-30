@@ -35,7 +35,6 @@ def seed_ten_days(connection, today, monkeypatch):
     publish_snapshot(connection, 'source-code', '1', '1', blocks(), [draft()], 'v1')
     for offset in range(10):
         day = today - timedelta(days=9-offset)
-        monkeypatch.setattr('app.learning.practice.local_today', lambda current=day: current)
         plan = create_daily_plan(connection, day, 1, 0, {}, f'day-{offset}')
         task = plan['tasks'][0]['id']
         now = datetime.combine(day, datetime.min.time(), UTC) + timedelta(hours=8)
@@ -75,7 +74,6 @@ def test_heatmap_deduplicates_and_uses_actual_local_day(database, monkeypatch):
     plan = create_daily_plan(database, date(2026, 9, 11), 1, 0, {}, 'plan')
     task = plan['tasks'][0]['id']
     now = datetime(2026, 9, 10, 16, 30, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
     session = start_session(database, task, now)
     add_turn(database, session, 'assistant', 'Question', now-timedelta(days=1))
     start_attempt(database, task, 'daily', now)
@@ -172,7 +170,6 @@ def test_day_details_distinguishes_cannot_and_pending_theory(database, monkeypat
     seed_question(database, 'code')
     seed_question(database, 'theory')
     now = datetime(2026, 9, 12, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: now.date())
     plan = create_daily_plan(database, now.date(), 1, 1, {}, 'mixed')
     for task in plan['tasks']:
         start_attempt(database, task['id'], 'daily', now)
@@ -191,7 +188,6 @@ def test_day_details_uses_only_adopted_theory_verdict(database, monkeypatch):
     from tests.test_practice_review import seed_question
     seed_question(database, 'theory')
     now = datetime(2026, 9, 12, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: now.date())
     task = create_daily_plan(database, now.date(), 0, 1, {}, 'verdicts')['tasks'][0]['id']
     start_attempt(database, task, 'daily', now)
     saved = submit_theory(database, Submission(task, 'answer', now, 'daily', answer_text='Saved answer'))

@@ -103,18 +103,18 @@ def test_empty_classic_pool_requires_explicit_original_choice(database):
 
 
 @pytest.mark.parametrize('origin', ['daily', 'free_practice'])
-def test_new_interview_does_not_reuse_expired_practice_task(database, origin):
+def test_new_interview_reuses_unfinished_carried_practice_task(database, origin):
     pool(database, 1, 'theory')
     old = create_daily_plan(database, local_today() - timedelta(days=1), 0, 1, {}, 'old-plan')['tasks'][0]
     database.execute('UPDATE task SET origin=? WHERE id=?', (origin, old['id']))
     session = prepare_interview(database, old['question_id'], '', '', 'today-interview')
     new_task = database.execute('SELECT t.* FROM task t JOIN interview_session s ON s.task_id=t.id '
                                 'WHERE s.id=?', (session['session_id'],)).fetchone()
-    assert new_task['id'] != old['id']
-    assert new_task['origin'] == 'interview'
+    assert new_task['id'] == old['id']
+    assert new_task['origin'] == origin
     assert database.execute('SELECT status FROM task WHERE id=?', (old['id'],)).fetchone()[0] == 'pending'
     add_turn(database, session['session_id'], 'user', 'My answer', datetime.now(UTC))
-    assert database.execute('SELECT status FROM task WHERE id=?', (old['id'],)).fetchone()[0] == 'pending'
+    assert database.execute('SELECT status FROM task WHERE id=?', (old['id'],)).fetchone()[0] == 'completed'
     assert database.execute('SELECT status FROM task WHERE id=?', (new_task['id'],)).fetchone()[0] == 'completed'
 
 

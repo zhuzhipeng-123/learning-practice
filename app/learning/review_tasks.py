@@ -28,8 +28,7 @@ def start_review_task(
         "SELECT t.id FROM task t JOIN question_version v ON v.id=t.question_version_id "
         "JOIN daily_plan p ON p.id=t.plan_id "
         "WHERE t.question_id=? AND t.status IN ('pending', 'in_progress') "
-        "AND v.review_basis_id=? AND (t.origin NOT IN ('daily','free_practice') "
-        "OR p.plan_date=?) ORDER BY t.created_at LIMIT 1",
+        "AND v.review_basis_id=? AND p.plan_date<=? ORDER BY t.created_at LIMIT 1",
         (question_id, active["review_basis_id"], plan_date.isoformat()),
     ).fetchone()
     if pending is not None:
@@ -39,7 +38,7 @@ def start_review_task(
     conflict = connection.execute(
         "SELECT t.id FROM task t JOIN daily_plan p ON p.id=t.plan_id "
         "WHERE t.question_id=? AND t.status IN ('pending','in_progress') "
-        "AND (t.origin NOT IN ('daily','free_practice') OR p.plan_date=?) "
+        "AND p.plan_date<=? "
         "ORDER BY t.created_at LIMIT 1", (question_id, plan_date.isoformat()),
     ).fetchone()
     if conflict:

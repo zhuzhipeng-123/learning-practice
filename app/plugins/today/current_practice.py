@@ -1,4 +1,4 @@
-"""Current practice replaces abandoned tasks; review remains the durable collection."""
+"""Explicit daily batches preserve unfinished practice and frozen receipts."""
 
 import json
 import random
@@ -8,7 +8,6 @@ from app.config import local_timezone_name
 from app.core.idempotency import IdempotencyConflictError, _load_idempotent, _save_idempotent
 from app.learning.daily_context import composition, freeze_daily_contexts
 from app.learning.learning_clock import local_today
-from app.learning.lifecycle import retire_expired, retire_tasks
 from app.learning.theory_scope import canonical_quotas, resolve_scope
 from app.plugins.today.tasks import _select_questions, _validate_targets
 from app.storage.ids import new_id
@@ -114,13 +113,10 @@ def draw_daily_batch(connection, day, code_target, theory_target, quotas, reques
     current = current_daily_batch(connection, plan[0]) if plan else None
     if expected_batch is not None and expected_batch != (current['batch_key'] if current else ''):
         raise IdempotencyConflictError('题单已在其他页面更新，请刷新后再决定是否出新一批')
-    retire_expired(connection)
-    old = connection.execute("SELECT id FROM task WHERE origin='daily' AND status IN ('pending','in_progress')").fetchall()
-    retire_tasks(connection, [row[0] for row in old])
     selected, shortages = _select_questions(connection, code_target, theory_target, quotas, random.Random(), scope=scope,
                                             old_percent=old_percent)
     if (code_target or theory_target) and not selected:
-        raise ValueError('当前范围没有可安排的题目；原题单已保留，请调整范围或先更新题库')
+        raise ValueError('当前范围没有可新增的题目；原题单已保留，请先继续已有练习，或调整范围、更新题库')
     plan_id, now = plan[0] if plan else new_id('plan'), datetime.now(UTC).isoformat()
     if not plan:
         connection.execute(

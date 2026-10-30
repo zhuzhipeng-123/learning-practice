@@ -45,9 +45,11 @@ def free_cards(connection, task_ids):
     cards = []
     for task_id in task_ids:
         row = connection.execute(
-            'SELECT t.id,t.status,v.prompt,v.category_path,q.question_type,EXISTS '
+            'SELECT t.id,t.status,t.cancelled_at,v.prompt,v.category_path,q.question_type,EXISTS '
             '(SELECT 1 FROM question_derivation d WHERE d.question_id=q.id) is_variant, '
-            '(SELECT s.id FROM interview_session s WHERE s.task_id=t.id ORDER BY s.rowid DESC LIMIT 1) session_id, '
+            "(SELECT s.id FROM interview_session s WHERE s.task_id=t.id AND (s.status='active' OR t.status='completed') "
+            "AND (t.status='completed' OR NOT EXISTS(SELECT 1 FROM attempt a WHERE a.task_id=t.id AND a.submitted_at IS NULL)) "
+            'ORDER BY s.rowid DESC LIMIT 1) session_id, '
             'EXISTS(SELECT 1 FROM reference_correction c WHERE c.version_id=t.question_version_id) has_correction FROM task t '
             'JOIN question_version v ON v.id=t.question_version_id JOIN question q ON q.id=t.question_id '
             'WHERE t.id=?', (task_id,),

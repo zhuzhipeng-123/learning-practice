@@ -1,5 +1,5 @@
 from contextlib import closing
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +12,6 @@ from tests.test_practice_review import make_plan, seed_question
 @pytest.mark.parametrize('kind', ['code','theory'])
 def test_code_composer_only_collects_notes_while_theory_keeps_answer(kind,monkeypatch):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.learning.lifecycle.local_today',lambda:date(2026,9,11))
     with TestClient(app) as client:
         with closing(connect_database(app.state.database_path)) as db:
             seed_question(db,kind)
@@ -38,7 +37,6 @@ def test_code_composer_only_collects_notes_while_theory_keeps_answer(kind,monkey
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 def test_explicit_review_does_not_submit_or_duplicate_learning_records(kind, monkeypatch):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     now = datetime.now(UTC).isoformat()
     headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'review-only'}
     with TestClient(app) as client:
@@ -68,7 +66,6 @@ def test_explicit_review_does_not_submit_or_duplicate_learning_records(kind, mon
 
 def test_code_answer_and_note_are_saved_separately_and_revealed_explicitly(monkeypatch, tmp_path):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     now = datetime.now(UTC).isoformat()
     headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'code-answer'}
     answer, note = 'def solve():\n    return "<saved-code>"', '还需要复习边界条件'

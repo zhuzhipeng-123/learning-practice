@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Barrier, BrokenBarrierError
 
@@ -79,7 +79,6 @@ def test_reduced_navigation_and_reflection_location(monkeypatch):
 
 def test_admission_after_start_explains_non_counting(monkeypatch):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     now = datetime(2026, 9, 11, 8, tzinfo=UTC)
     with TestClient(app) as client, closing(connect_database(app.state.database_path)) as database:
         question = seed_question(database, 'code')

@@ -14,7 +14,6 @@ from app.learning.interview import add_turn, start_session
 from app.learning.interview_assessment import assess_code
 from app.learning.knowledge_editing import edit_knowledge
 from app.learning.learning_clock import local_today
-from app.learning.lifecycle import retire_expired
 from app.learning.practice import PracticeError, start_attempt, submit_code, submit_theory
 from app.learning.review import enter_review, get_active_round
 from app.learning.review_tasks import start_review_task
@@ -105,12 +104,11 @@ def test_deduplicated_free_key_recovers_original_after_later_batches(database, m
         queue_batch(database, body, 'b')
 
 
-def test_confirmed_daily_and_free_batches_restore_once_per_day(database, monkeypatch):
+def test_confirmed_batches_restore_without_crossday_free_redraw(database, monkeypatch):
     monkeypatch.setattr('app.plugins.free_practice.free_batches.schedule_batch', lambda *a, **kwargs: None)
     day = local_today()
     for module in ('app.plugins.today.current_practice', 'app.plugins.free_practice.free_batches'):
         monkeypatch.setattr(f'{module}.local_today', lambda: day)
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: day)
     pool(database, 30, 'code')
     pool(database, 30, 'theory')
     database.commit()
@@ -129,13 +127,12 @@ def test_confirmed_daily_and_free_batches_restore_once_per_day(database, monkeyp
             assert restore_free(reopened)['code']['batch']['id'] == free['id']
         old_ids = daily['task_ids'] + batch_state(database, free['id'])['result']['task_ids']
         day += timedelta(days=1)
-        retire_expired(database)
         daily = restore_daily(database)
         free = restore_free(database)['code']['batch']
         assert daily is None
-        assert restore_free(database)['theory']['batch'] is None
+        assert restore_free(database)['theory']['batch']['spec']['question_source'] == 'variant'
         run_batch(location, free['id'])
-        assert all(database.execute('SELECT status FROM task WHERE id=?', (t,)).fetchone()[0] == 'cancelled' for t in old_ids)
+        assert all(database.execute('SELECT status FROM task WHERE id=?', (t,)).fetchone()[0] == 'pending' for t in old_ids)
         assert database.execute('SELECT COUNT(*) FROM model_job').fetchone()[0] == 0
         daily = draw_daily_batch(database, day, 1, 1, {}, f'confirmed-{offset}', '')
         assert database.execute('SELECT COUNT(*) FROM daily_plan').fetchone()[0] == offset + 1
@@ -144,7 +141,6 @@ def test_confirmed_daily_and_free_batches_restore_once_per_day(database, monkeyp
 def test_concurrent_first_daily_open_does_not_draw(database, monkeypatch):
     day = local_today()
     monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: day)
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: day)
     pool(database, 10, 'code')
     database.commit()
     draw_daily_batch(database, day, 2, 0, {}, 'first')

@@ -82,7 +82,6 @@ def test_code_cannot_solve_completes_and_enters_review(
     seed_question(database, "code")
     task = make_plan(database, "code")
     now = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: now.date())
     start_attempt(database, task["id"], "daily", now)
     submission = Submission(
         task_id=task["id"],
@@ -109,7 +108,6 @@ def test_theory_submission_is_saved_without_auto_review(
     question_id = seed_question(database, "theory")
     task = make_plan(database, "theory")
     now = datetime(2026, 9, 11, 8, tzinfo=UTC)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: now.date())
     start_attempt(database, task["id"], "daily", now)
 
     result = submit_theory(

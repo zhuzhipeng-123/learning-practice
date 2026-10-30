@@ -132,7 +132,6 @@ def test_interview_code_chat_requires_explicit_self_assessment(database):
 
 def test_empty_answer_repair_duplicate_key_and_cross_tab_submit(monkeypatch):
     monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
         connection = connect_database(app.state.database_path)

@@ -43,6 +43,39 @@ class StartRequest(BaseModel):
     started_at: datetime
 
 
+class AbandonSelection(BaseModel):
+    id: str = Field(min_length=1, max_length=200)
+    status: Literal['pending', 'in_progress']
+    cancelled_at: str | None = Field(None, max_length=100)
+
+
+class AbandonRequest(BaseModel):
+    tasks: list[AbandonSelection] = Field(min_length=1, max_length=200)
+
+
+class RecoverRequest(BaseModel):
+    id: str = Field(min_length=1, max_length=200)
+    cancelled_at: str | None = Field(None, max_length=100)
+
+
+@router.post('/practice/recover')
+def recover_practice(body: RecoverRequest, database: WriteDatabase, idempotency_key: RequestKey):
+    from app.learning.task_management import recover_practice
+    try:
+        return recover_practice(database, body.id, body.cancelled_at, idempotency_key)
+    except (ValueError, IdempotencyConflictError) as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.post('/practice/abandon')
+def abandon_practice(body: AbandonRequest, database: WriteDatabase, idempotency_key: RequestKey):
+    from app.learning.task_management import abandon_practice
+    try:
+        return abandon_practice(database, [item.model_dump() for item in body.tasks], idempotency_key)
+    except (ValueError, IdempotencyConflictError) as error:
+        raise HTTPException(409, str(error)) from error
+
+
 class ExposureRequest(BaseModel):
     exposed_at: datetime
 

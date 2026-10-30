@@ -11,6 +11,7 @@ from app.core.model_budget import ModelInputError
 from app.core.model_jobs import ModelJobError
 from app.core.plugin_runtime import PluginUnavailable, require_plugin, runtime_token
 from app.learning.learning_clock import local_today
+from app.learning.practice_queue import pending_batches
 from app.learning.task_allocation import ensure_daily_plan
 from app.plugins.free_practice.free_requests import execute_free_request, free_cards, validate_spec
 from app.storage.database import connect_database
@@ -33,7 +34,8 @@ _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='free-practice')
 
 
 def batch_state(connection, batch_id):
-    row = connection.execute('SELECT * FROM free_practice_batch WHERE id=?', (batch_id,)).fetchone()
+    row = connection.execute('SELECT b.*,p.plan_date FROM free_practice_batch b '
+                             'JOIN daily_plan p ON p.id=b.plan_id WHERE b.id=?', (batch_id,)).fetchone()
     if not row:
         raise ValueError('这批练习不存在')
     result = json.loads(row['result_json']) if row['result_json'] else None
@@ -46,7 +48,7 @@ def batch_state(connection, batch_id):
         ('model-batches:practice_selection:free-batch:' + batch_id,)).fetchone()
     return {'id': row['id'], 'question_type': row['question_type'], 'status': row['status'],
             'spec': json.loads(row['payload_json']), 'result': result,
-            'error': row['error'], 'created_at': row['created_at'],
+            'error': row['error'], 'created_at': row['created_at'], 'plan_date': row['plan_date'],
             **({'selection_progress': dict(progress)} if progress['total'] > 1 else {})}
 
 
@@ -54,17 +56,19 @@ def practice_state(connection):
     states = {}
     for kind in ('code', 'theory'):
         latest = connection.execute('SELECT b.id FROM free_practice_batch b JOIN daily_plan p ON p.id=b.plan_id ' + _CONFIRMED +
-            "WHERE b.question_type=? AND p.plan_date=? ORDER BY b.rowid DESC LIMIT 1", (kind, local_today().isoformat())).fetchone()
+            "WHERE b.question_type=? ORDER BY b.rowid DESC LIMIT 1", (kind,)).fetchone()
         complete = connection.execute("SELECT b.id FROM free_practice_batch b JOIN daily_plan p ON p.id=b.plan_id " + _CONFIRMED +
-            "WHERE b.question_type=? AND b.status='complete' AND p.plan_date=? ORDER BY b.rowid DESC LIMIT 1",
-            (kind, local_today().isoformat())).fetchone()
+            "WHERE b.question_type=? AND b.status='complete' ORDER BY b.rowid DESC LIMIT 1",
+            (kind,)).fetchone()
         states[kind] = {'batch': batch_state(connection, latest['id']) if latest else None,
                         'result_batch': batch_state(connection, complete['id']) if complete else None}
-        states[kind]['earlier'] = []  # Old tasks are retired, not a hidden backlog.
+        excluded = states[kind]['result_batch']['result']['task_ids'] if complete else []
+        states[kind]['earlier'] = pending_batches(connection, origin='free_practice',
+                                                question_type=kind, exclude_ids=excluded)
     return states
 
 
-def queue_batch(connection, spec, request_key, only_if_absent=False):
+def queue_batch(connection, spec, request_key):
     require_plugin(connection, 'free_practice')
     owner_token = runtime_token(connection)
     if connection.in_transaction:
@@ -82,17 +86,11 @@ def queue_batch(connection, spec, request_key, only_if_absent=False):
             if previous['payload_json'] != payload:
                 raise IdempotencyConflictError('上次请求的内容不同，请先恢复上次提交')
             return batch_state(connection, previous['id'])
-        if only_if_absent:
-            current = practice_state(connection)[spec['question_type']]['batch']
-            if current:
-                return current
         plan_id = spec.get('plan_id')
         if plan_id:
             plan = connection.execute('SELECT plan_date FROM daily_plan WHERE id=?', (plan_id,)).fetchone()
             if not plan or plan['plan_date'] != local_today().isoformat():
-                raise ValueError('日期已变化，请回到今天重新出题；旧待办已作废')
-        connection.execute("UPDATE free_practice_batch SET status='interrupted',error='日期已变化，请重新出题' "
-            "WHERE status IN ('queued','running') AND plan_id IN (SELECT id FROM daily_plan WHERE plan_date<?)", (local_today().isoformat(),))
+                raise ValueError('日期已变化，请回到今天确认新题；已有待练题仍保留')
         active = connection.execute("SELECT id FROM free_practice_batch WHERE question_type=? AND status IN ('queued','running')", (spec['question_type'],)).fetchone()
         if active:
             confirm_batch(connection, active['id'], datetime.now(UTC).isoformat())
@@ -111,19 +109,6 @@ def queue_batch(connection, spec, request_key, only_if_absent=False):
 
 def restore_free(connection):
     require_plugin(connection, 'free_practice')
-    day = local_today().isoformat()
-    states = practice_state(connection)
-    for kind, state in states.items():
-        if state['batch']:
-            continue
-        previous = connection.execute('SELECT b.payload_json FROM free_practice_batch b JOIN daily_plan p ON p.id=b.plan_id ' + _CONFIRMED +
-            "WHERE b.question_type=? AND p.plan_date<? ORDER BY p.plan_date DESC,b.rowid DESC LIMIT 1", (kind, day)).fetchone()
-        if not previous:
-            continue
-        spec = json.loads(previous[0])
-        if spec['question_source'] != 'original' or spec['mode'] != 'random':
-            continue
-        queue_batch(connection, {**spec, 'plan_id': None}, f'free-auto:{day}:{kind}', only_if_absent=True)
     return practice_state(connection)
 
 
@@ -136,7 +121,7 @@ def retry_batch(connection, batch_id):
         current = batch_state(connection, batch_id)
         latest = practice_state(connection)[current['question_type']]['batch']
         if not latest or latest['id'] != batch_id:
-            raise ValueError('这批练习已过期或被新一批替换，请重新出题')
+            raise ValueError('已有更新的出题请求，请查看当前批次；此前待练题仍保留')
         if current['status'] not in {'failed', 'interrupted'}:
             return current
         active = connection.execute("SELECT id FROM free_practice_batch WHERE question_type=? AND status IN ('queued','running')", (current['question_type'],)).fetchone()
@@ -169,20 +154,17 @@ def run_batch(location, batch_id, owner_token=None):
                 return
             row = connection.execute('SELECT * FROM free_practice_batch WHERE id=?', (batch_id,)).fetchone()
             spec = {**json.loads(row['payload_json']), 'plan_id': row['plan_id']}
-        # No transaction spans selection or generation. The original plan remains frozen over midnight.
-        from app.learning.lifecycle import replace_free_tasks, retire_expired, retire_tasks
-
-        retire_expired(connection)
+        # No transaction spans selection or generation; dates do not expire confirmed work.
+        from app.learning.lifecycle import retire_tasks
         result = execute_free_request(connection, spec, 'free-batch:' + batch_id, owner_token=owner_token)
         with transaction(connection):
             require_plugin(connection, 'free_practice', expected_token=owner_token)
             current = connection.execute('SELECT b.status,p.plan_date FROM free_practice_batch b '
                 'JOIN daily_plan p ON p.id=b.plan_id WHERE b.id=?', (batch_id,)).fetchone()
-            if current['status'] != 'running' or current['plan_date'] != local_today().isoformat():
+            if current['status'] != 'running':
                 retire_tasks(connection, result['task_ids'])
-                connection.execute("UPDATE free_practice_batch SET status='interrupted',error='这批已过期，请使用当前题单' WHERE id=?", (batch_id,))
+                connection.execute("UPDATE free_practice_batch SET status='interrupted',error='批次状态已变化，本次结果未发布；请查看当前批次' WHERE id=?", (batch_id,))
                 return
-            replace_free_tasks(connection, spec['question_type'], result['task_ids'])
             connection.execute("UPDATE free_practice_batch SET status='complete',result_json=?,error=NULL,updated_at=? WHERE id=?",
                 (json.dumps(result, ensure_ascii=False), datetime.now(UTC).isoformat(), batch_id))
     except PluginUnavailable:

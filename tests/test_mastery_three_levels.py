@@ -1,6 +1,6 @@
 import sqlite3
 from contextlib import closing
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,7 +34,6 @@ NOW = datetime(2026, 9, 11, 8, tzinfo=UTC)
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 @pytest.mark.parametrize('level', ['unknown', 'partial', 'proficient'])
 def test_normal_answer_saves_level_without_becoming_explicit_unable(database, monkeypatch, kind, level):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: NOW.date())
     question = seed_question(database, kind)
     task = make_plan(database, kind)
     start_attempt(database, task['id'], 'daily', NOW)
@@ -59,7 +58,6 @@ def test_normal_answer_saves_level_without_becoming_explicit_unable(database, mo
 
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 def test_proficient_cannot_be_submitted_as_explicit_unable(database, monkeypatch, kind):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: NOW.date())
     seed_question(database, kind)
     task = make_plan(database, kind)
     start_attempt(database, task['id'], 'daily', NOW)
@@ -73,7 +71,6 @@ def test_proficient_cannot_be_submitted_as_explicit_unable(database, monkeypatch
 
 
 def test_legacy_receipt_cannot_overwrite_new_proficient_choice(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: NOW.date())
     seed_question(database, 'theory')
     task = make_plan(database, 'theory')
     start_attempt(database, task['id'], 'daily', NOW)
@@ -129,8 +126,6 @@ def test_v29_upgrade_preserves_old_levels_rowids_and_backup(tmp_path, monkeypatc
 @pytest.mark.parametrize('kind', ['code', 'theory'])
 def test_http_answer_accepts_proficiency_and_exposes_three_choices(monkeypatch, kind):
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: date(2026, 9, 11))
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     with TestClient(app) as client, closing(connect_database(app.state.database_path)) as database:
         seed_question(database, kind)
         task = make_plan(database, kind)
@@ -149,7 +144,6 @@ def test_http_answer_accepts_proficiency_and_exposes_three_choices(monkeypatch, 
 
 
 def test_nonindependent_code_success_with_level_is_not_a_failure(database, monkeypatch):
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: NOW.date())
     question = seed_question(database, 'code')
     add_question_to_review(database, question, 'explicit_click', NOW)
     task = make_plan(database, 'code')

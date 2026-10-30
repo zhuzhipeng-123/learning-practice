@@ -1,5 +1,38 @@
 # Learning Practice Project Instructions
 
+## October 30 unfinished practice contract
+
+The user approved preserving unfinished daily and free practice across days and
+new batch draws. Dates record allocation and actual learning separately; they
+are not task expiry. Default to continuing existing work, never draw a batch on
+page reads or day rollover, and show the retained workload before adding a batch.
+Keep task identities, frozen versions, batch receipts, new/old labels, prior-note
+contexts, browser drafts and uncertain requests. New draws exclude all active
+pending work. Review entry and interviews must recognize active carried tasks.
+Explicit abandonment cancels only the exact observed unfinished tasks, retains
+drafts and historical evidence, and grants no attempt, mastery, review membership
+or pass. A never-submitted abandoned question remains new; an already-practiced
+question retains its history and old classification. Completed facts cannot be
+abandoned. Old cancelled rows must not be automatically resurrected: historical
+expiry and deliberate replacement were not recorded distinctly. Recovery needs
+an explicit, reviewable selection. This contract supersedes the historical
+same-day-only and replacement-retirement rules below. Implementation acceptance
+must use isolated synthetic data; production loading needs its own authorization.
+
+Isolated acceptance passed 967 Python tests, all 15 Node groups, Ruff and a
+223-file independent installation. Four page types passed 320/390/1024/1280
+viewport checks; actual browser flows covered continued practice, adding batches,
+abandonment/recovery response loss, newer drafts and the non-counting completion
+bar. The head script also saves practice input before the page script loads;
+normal reload restores all three fields. Review fixed pre-binding draft loss,
+stale abandonment after recovery and legacy cancellation of recovered work. A complete synthetic backup restored all
+65 tables and rowids identically. Schema remains v30. The user subsequently authorized production loading and a
+local commit. A fresh full backup and restored-copy rehearsal passed; the official
+launcher loaded this revision. Fifteen HTTP entries and 26 byte-matched assets
+passed, all 65 tables and rowids stayed identical, and the post-load backup restored
+identically. The main checkout also passed the 223-file installed-package check.
+No historical cancelled task was restored, and no real Feishu/Agnes or push ran.
+
 ## Summary
 
 October 29 daily ratio revision: expose an integer old-question percentage from

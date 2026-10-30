@@ -13,7 +13,6 @@ from tests.test_sync import blocks, draft
 def test_api_plan_and_code_submission_flow(monkeypatch) -> None:
     monkeypatch.setattr('app.plugins.today.api.local_today', lambda: date(2026, 9, 11))
     monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: date(2026, 9, 11))
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: date(2026, 9, 11))
     with TestClient(app) as client:
         database = connect_database(app.state.database_path)
         try:

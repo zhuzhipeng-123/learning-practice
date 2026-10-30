@@ -29,7 +29,6 @@ def _confirmed_yesterday(db, monkeypatch, today):
     selected = [module_id('theory-one', ROOT_ANCHOR)]
     with monkeypatch.context() as day_patch:
         day_patch.setattr('app.plugins.today.current_practice.local_today', lambda: today - timedelta(days=1))
-        day_patch.setattr('app.learning.lifecycle.local_today', lambda: today - timedelta(days=1))
         draw_daily_batch(db, today - timedelta(days=1), 4, 1, {}, 'confirmed-yesterday',
                          '', selected, catalog['version'])
     return selected, catalog

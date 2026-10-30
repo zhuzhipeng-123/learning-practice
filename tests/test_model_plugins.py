@@ -47,7 +47,6 @@ def test_unknown_purpose_is_rejected_before_job_creation(database):
 def test_disabled_assessment_keeps_theory_submission_and_manual_adoption(tmp_path, monkeypatch):
     from app.learning.learning_clock import local_today
     from app.plugins.today.tasks import create_daily_plan
-    monkeypatch.setattr('app.learning.practice.local_today', local_today)
     root = tmp_path / 'app-data'
     root.mkdir()
     with closing(connect_database(root / 'learning.db')) as saved:

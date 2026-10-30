@@ -47,7 +47,7 @@ def _pool_rows(connection, pool):
     no_draft = ("NOT EXISTS (SELECT 1 FROM task t JOIN attempt a ON a.task_id=t.id "
                 "JOIN daily_plan p ON p.id=t.plan_id WHERE t.question_id=q.id "
                 "AND t.status IN ('pending','in_progress') AND a.submitted_at IS NULL "
-                "AND (t.origin NOT IN ('daily','free_practice') OR p.plan_date=?))")
+                "AND p.plan_date<=?)")
     originals = ("SELECT q.id FROM question q JOIN question_version v ON v.id=q.current_version_id "
                  "WHERE q.source_kind='feishu' AND q.source_status='active' "
                  "AND v.material_status IN ('complete','verified','text_complete')")
@@ -172,7 +172,7 @@ def prepare_interview(connection, question_id, custom_question, job_focus, reque
     pending = connection.execute(
         "SELECT t.id FROM task t JOIN daily_plan p ON p.id=t.plan_id "
         "WHERE t.question_id=? AND t.status IN ('pending','in_progress') "
-        "AND (t.origin NOT IN ('daily','free_practice') OR p.plan_date=?) "
+        "AND p.plan_date<=? "
         "ORDER BY t.rowid LIMIT 1", (question_id, local_today().isoformat()),
     ).fetchone()
     if pending:

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from app.core.idempotency import IdempotencyConflictError
 from app.domain import Submission
-from app.learning.learning_clock import local_date, local_today
+from app.learning.learning_clock import local_date
 from app.learning.reflections import mark_model_reflections_stale
 from app.learning.review import (
     enter_review,
@@ -33,9 +33,8 @@ def start_attempt(
 ) -> str:
     """Freeze task version and active review round when answering starts."""
     task = _load_task_context(connection, task_id)
-    _reject_expired_practice(task)
     if task["status"] == 'cancelled':
-        raise PracticeError('这道旧待办已作废，请返回当前题单；需要保留的题可在复习库继续练')
+        raise PracticeError('这次待练已移出，草稿仍保留。请到“已移出的练习与草稿”确认找回后再继续')
     if task["status"] == 'completed':
         raise PracticeError('这次练习已经完成，请查看已保存的记录或从复习库重新开始')
     existing = connection.execute(
@@ -416,7 +415,6 @@ def _load_task_context(connection: sqlite3.Connection, task_id: str) -> sqlite3.
 
 def _load_attempt_for_submit(connection: sqlite3.Connection, task_id: str) -> sqlite3.Row:
     task = _load_task_context(connection, task_id)
-    _reject_expired_practice(task)
     row = connection.execute(
         "SELECT a.* FROM attempt a JOIN task t ON t.id=a.task_id "
         "WHERE a.task_id=? AND a.submitted_at IS NULL AND t.status='in_progress'",
@@ -424,14 +422,9 @@ def _load_attempt_for_submit(connection: sqlite3.Connection, task_id: str) -> sq
     ).fetchone()
     if row is None:
         if task['status'] == 'cancelled':
-            raise PracticeError('这道旧待办已作废，请返回当前题单；需要保留的题可在复习库继续练')
+            raise PracticeError('这次待练已移出，草稿仍保留。请到“已移出的练习与草稿”确认找回后再继续')
         raise PracticeError('这次作答已结束或尚未开始，请刷新后查看当前状态')
     return row
-
-
-def _reject_expired_practice(task) -> None:
-    if task['origin'] in {'daily', 'free_practice'} and task['plan_date'] < local_today().isoformat():
-        raise PracticeError('这道旧题已跨天过期，回答没有提交；草稿仍保留。请返回今天并重新确认题单')
 
 
 def _require_review_basis_available(connection, question_id, review_basis_id):

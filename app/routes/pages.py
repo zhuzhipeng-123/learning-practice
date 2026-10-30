@@ -35,13 +35,32 @@ def configure_pages(templates: Jinja2Templates) -> APIRouter:
     def day_page(day: date, request: Request, database: Database, scope: Literal['all', 'daily', 'free_practice', 'review', 'interview'] = 'all'):
         return templates.TemplateResponse(request=request, name="day.html", context=page_context(request, **day_details(database, day, scope)))
 
+    @router.get('/practice/archive', response_class=HTMLResponse)
+    def practice_archive(request: Request, database: ReadDatabase, page: int = Query(1, ge=1)):
+        database.execute('BEGIN')
+        total = database.execute("SELECT COUNT(*) FROM task WHERE origin IN ('daily','free_practice') "
+                                 "AND status='cancelled'").fetchone()[0]
+        tasks = database.execute(
+            'SELECT t.id,t.status,t.cancelled_at,t.origin,p.plan_date,q.question_type,v.prompt, '
+            'EXISTS(SELECT 1 FROM attempt a WHERE a.task_id=t.id AND a.submitted_at IS NOT NULL) '
+            "OR EXISTS(SELECT 1 FROM interview_turn it JOIN interview_session s ON s.id=it.session_id "
+            "WHERE s.task_id=t.id AND it.role='user') has_submission "
+            'FROM task t JOIN daily_plan p ON p.id=t.plan_id JOIN question q ON q.id=t.question_id '
+            'JOIN question_version v ON v.id=t.question_version_id '
+            "WHERE t.origin IN ('daily','free_practice') AND t.status='cancelled' "
+            'ORDER BY COALESCE(t.cancelled_at,t.created_at) DESC,t.id LIMIT 40 OFFSET ?',
+            ((page - 1) * 40,),
+        ).fetchall()
+        return templates.TemplateResponse(request=request, name='practice_archive.html',
+            context=page_context(request, tasks=tasks, total=total, page=page), headers={'Cache-Control':'no-store'})
+
     @router.get("/practice/{task_id}", response_class=HTMLResponse)
     def practice_page(task_id: str, request: Request, database: Database):
         from app.learning.reference_state import verification
         task = database.execute(
-            "SELECT t.*, q.question_type,q.is_classic, q.current_version_id, v.prompt, v.reference_text, "
+            "SELECT t.*,p.plan_date, q.question_type,q.is_classic, q.current_version_id, v.prompt, v.reference_text, "
             "v.material_status, v.category_path,v.review_basis_id "
-            "FROM task t JOIN question q ON q.id=t.question_id "
+            "FROM task t JOIN daily_plan p ON p.id=t.plan_id JOIN question q ON q.id=t.question_id "
             "JOIN question_version v ON v.id=t.question_version_id WHERE t.id=?",
             (task_id,),
         ).fetchone()
@@ -77,7 +96,8 @@ def configure_pages(templates: Jinja2Templates) -> APIRouter:
                     'SELECT 1 FROM mastery_assessment WHERE attempt_id=?', (latest['id'],)).fetchone()),
                 has_correction=bool(database.execute('SELECT 1 FROM reference_correction WHERE version_id=?', (task['question_version_id'],)).fetchone()),
                 reference_verification=verification(database, task['question_version_id']),
-                next_task=database.execute("SELECT t.id,(SELECT s.id FROM interview_session s WHERE s.task_id=t.id ORDER BY s.rowid DESC LIMIT 1) session_id "
+                next_task=database.execute("SELECT t.id,(SELECT s.id FROM interview_session s WHERE s.task_id=t.id AND s.status='active' "
+                    "AND NOT EXISTS(SELECT 1 FROM attempt a WHERE a.task_id=t.id AND a.submitted_at IS NULL) ORDER BY s.rowid DESC LIMIT 1) session_id "
                     "FROM task t WHERE t.plan_id=? AND t.origin=? AND t.id!=? AND t.status IN ('pending','in_progress') ORDER BY t.created_at LIMIT 1",
                     (task['plan_id'], task['origin'], task_id)).fetchone(),
                 interview_derivation=database.execute('SELECT * FROM interview_derivation WHERE question_id=?', (task['question_id'],)).fetchone(),

@@ -2,38 +2,45 @@
 const active = batch => batch && ['queued', 'running'].includes(batch.status);
 function promiseCopy(batch, resultBatch) {
   const currentTasks = (resultBatch?.result?.tasks || []).filter(task => task.status !== 'cancelled');
-  if (currentTasks.length) return ['今天接着练', '当前题单会保留，换题需主动确认。'];
+  if (currentTasks.length) return ['接着练习', '未完成题跨天保留；确认新批也会保留已有待练题。'];
   if (active(batch)) return ['正在准备这批题', '可以先练另一栏；完成后会自动显示题目。'];
   if (resultBatch) return ['这次没有可用新题', '调整范围或更新题库后，再主动确认一批。'];
   if (batch) return ['这次没有成功出题', '按原设置重试，或修改设置后重新确认。'];
-  return ['选好范围，开始练习', '确认后保留当天题单。'];
+  return ['选好范围，开始练习', '确认后保留题单与进度，跨天可以继续。'];
 }
 function cards(container, tasks, cancellable=false) {
-  const pending = [], completed = [];
+  const pending = [], completed = [], abandoned = [];
   for (const task of tasks) {
     const card = document.createElement('div'), content = document.createElement('div');
     card.className = task.status === 'completed' ? 'task-row task-completed' : 'task-row'; card.dataset.kind = task.question_type;
     card.dataset.taskStatus = task.status;
+    card.dataset.taskId = task.id;
+    card.dataset.cancelledAt = task.cancelled_at || '';
     const title = document.createElement('h3'), detail = document.createElement('p');
     title.textContent = `${task.is_variant ? '变种题 · ' : ''}${task.prompt.replace(/\*\*|`/g, '').split('\n').filter(Boolean).join(' ').slice(0, 200)}${task.prompt.length > 200 ? '…' : ''}`;
     detail.className = 'muted'; detail.textContent = `${({pending:'待练习',in_progress:'进行中',completed:'已完成',cancelled:'已取消'})[task.status] || task.status} · ${task.category_path}`;
     if (task.has_correction) detail.textContent += ' · 本版本有内容校正，请先核对';
     content.append(title, detail); card.append(content);
-    if (task.status !== 'cancelled') {
+    {
       const link = document.createElement('a'); link.className = 'button-link'; link.href = task.session_id ? `/interview/${task.session_id}` : `/practice/${task.id}`;
-      link.textContent = task.status === 'completed' ? '查看记录 →' : task.status === 'in_progress' ? '继续练习 →' : '开始练习 →';
+      link.textContent = task.status === 'cancelled' ? '草稿与记录 →' : task.status === 'completed' ? '查看记录 →' : task.status === 'in_progress' ? '继续练习 →' : '开始练习 →';
       card.append(link);
     }
-    if (cancellable && task.status === 'pending' && !task.session_id) {
-      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.dataset.cancelTask = task.id;
-      cancel.textContent = '取消这道未开始的题'; card.append(cancel);
+    if (cancellable && ['pending','in_progress'].includes(task.status)) {
+      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.dataset.abandonTask = task.id;
+      cancel.className = 'quiet-action'; cancel.textContent = '放弃这题'; card.append(cancel);
     }
-    (task.status === 'completed' ? completed : pending).push(card);
+    (task.status === 'completed' ? completed : task.status === 'cancelled' ? abandoned : pending).push(card);
   }
   if (completed.length) {
     const archive = document.createElement('details'), summary = document.createElement('summary');
     archive.className = 'completed-tasks'; summary.textContent = `✓ 已完成 ${completed.length} 题 · 查看记录`;
     archive.append(summary, ...completed); pending.push(archive);
+  }
+  if (abandoned.length) {
+    const archive = document.createElement('details'), summary = document.createElement('summary');
+    archive.className = 'completed-tasks'; summary.textContent = `已放弃 ${abandoned.length} 题 · 草稿与记录`;
+    archive.append(summary, ...abandoned); pending.push(archive);
   }
   container.replaceChildren(...pending);
 }
@@ -60,6 +67,9 @@ function bindPanel(panel) {
     if (Number(count.value) > Number(count.max)) count.value = count.max;
     submit.textContent = active(state.batch) ? '这一批正在准备中…' : `确认并${variant ? '生成' : mode.value === 'random' ? '随机抽' : '按描述抽'}${label}${variant ? '变种题' : '题'}`;
     submit.disabled = sending || active(state.batch) || Boolean(learningStore.get(requestKey));
+    const pending = [...(state.result_batch?.result?.tasks || []), ...(state.earlier || []).flatMap(batch => batch.tasks)]
+      .filter(task => ['pending','in_progress'].includes(task.status)).length;
+    find('.free-workload').textContent = `已有 ${pending} 道${label}题待练，本次新增 ${Number(count.value)} 题，确认后预计共待练 ${pending + Number(count.value)} 题。候选不足时按实际数量安排。`;
     if (edited) {
       learningStore.set(preferencesKey, values());
       choice.textContent = `新设置将在下次点击时使用，已有题单和正在生成的内容不变。${learningStore.available ? '' : '浏览器未允许保存设置，刷新后使用最近一次请求的设置。'}`;
@@ -74,6 +84,14 @@ function bindPanel(panel) {
     const copy = promiseCopy(batch, state.result_batch);
     find('.batch-promise-label').textContent = copy[0];
     find('.batch-promise small').textContent = copy[1];
+    const remainingTasks = [...(state.earlier || []).flatMap(previous => previous.tasks), ...(state.result_batch?.result?.tasks || [])]
+      .filter(task => ['pending','in_progress'].includes(task.status));
+    const next = remainingTasks.find(task => task.status === 'in_progress') || remainingTasks[0];
+    const resume = find('.free-continue'); resume.hidden = !next;
+    if (next) {
+      resume.href = next.session_id ? `/interview/${next.session_id}` : `/practice/${next.id}`;
+      find('.batch-promise-label').textContent = `还有 ${remainingTasks.length} 题，可以接着练`;
+    }
     recovery.replaceChildren();
     if (active(batch)) {
       const description = batch.spec.mode === 'topic' ? `，范围：${batch.spec.theme}` : '，随机范围';
@@ -89,14 +107,28 @@ function bindPanel(panel) {
     find('.free-current').hidden = !state.result_batch;
     if (state.result_batch) {
       find('.free-current').hidden = false;
-      const remaining = state.result_batch.result.tasks.filter(task => task.status !== 'cancelled');
+      const remaining = state.result_batch.result.tasks;
       const completed = remaining.filter(task => task.status === 'completed').length;
+      const abandoned = remaining.filter(task => task.status === 'cancelled').length;
       find('.free-current h4').textContent = remaining.length
-        ? `今天的${label}题 · ${completed} / ${remaining.length} 已完成`
+        ? `${state.result_batch.plan_date || ''} 安排的${label}题 · ${completed} / ${remaining.length} 已完成${abandoned ? ` · 已放弃 ${abandoned} 题` : ''}`
         : '这次没有可用新题';
-      cards(find('.free-result'), remaining);
-      if (!remaining.length) find('.free-result').textContent = state.result_batch.result.added ? '这批练习已处理完，可以再抽一批；需巩固的题请加入复习库。' : '本次没有可用的新题，旧待办已作废。请调整范围或更新题库后再试。';
+      cards(find('.free-result'), remaining, true);
+      find('.free-abandon-batch').hidden = !remaining.some(task => ['pending','in_progress'].includes(task.status));
+      if (!remaining.length) find('.free-result').textContent = '本次没有可用新题，此前待练题仍保留。请调整范围或更新题库后再试。';
     } else { find('.free-result').replaceChildren(); if (!batch) output.textContent = ''; }
+    const earlier = find('.free-earlier'); earlier.replaceChildren();
+    for (const [index, previous] of (state.earlier || []).entries()) {
+      const group = document.createElement('details'), summary = document.createElement('summary'), list = document.createElement('div');
+      group.className = 'queued-batch'; group.dataset.practiceBatch = ''; group.open = index === 0;
+      summary.textContent = `${previous.plan_date} 安排 · 还剩 ${previous.tasks.length} 题`;
+      const progress = document.createElement('p'); progress.className = 'muted';
+      progress.textContent = `原批已完成 ${previous.completed} / ${previous.original_total} 题${previous.abandoned ? ` · 已移出 ${previous.abandoned} 题` : ''}`;
+      cards(list, previous.tasks, true);
+      const abandon = document.createElement('button'); abandon.type = 'button'; abandon.className = 'quiet-action';
+      abandon.dataset.abandonBatch = ''; abandon.textContent = '放弃这批剩余练习';
+      group.append(summary, progress, list, abandon); earlier.append(group);
+    }
     const pending = learningStore.get(requestKey);
     if (pending) {
       output.textContent = '上次提交的响应还未确认，已有题目保留。请恢复上次提交，不会重复创建。';
@@ -156,6 +188,7 @@ function bindPanel(panel) {
   window.addEventListener('pageshow', () => refresh());
   window.addEventListener('focus', () => refresh());
   panel.addEventListener('learning-task-cancelled', () => refresh());
+  window.addEventListener('learning-practice-queue-changed', refresh);
   render(); schedule();
   window.addEventListener('learning-free-restored', refresh);
 }

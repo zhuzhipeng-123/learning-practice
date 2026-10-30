@@ -81,7 +81,6 @@ def test_scope_filters_before_sampling_and_distinguishes_same_named_sources(data
     catalog = publish_tree(database, 'theory-two')
     selected = [module_id('theory-one', ROOT_ANCHOR)]
     monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: DAY)
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: DAY)
 
     batch = draw_daily_batch(database, DAY, 0, 2, {}, 'scoped', '', selected, catalog['version'])
 
@@ -159,7 +158,6 @@ def test_daily_theory_scope_does_not_filter_code_pool(database, monkeypatch):
     catalog = publish_tree(database, 'theory')
     pool(database, 2, 'code')
     monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: DAY)
-    monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: DAY)
     batch = draw_daily_batch(database, DAY, 2, 0, {}, 'code-only', '', [], catalog['version'])
     kinds = database.execute(
         "SELECT DISTINCT q.question_type FROM task t JOIN question q ON q.id=t.question_id"

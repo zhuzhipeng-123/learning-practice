@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.learning.learning_clock import local_today
-from app.learning.practice import PracticeError, add_question_to_review, start_attempt
+from app.learning.practice import add_question_to_review, start_attempt
 from app.learning.review import exposed_recently, review_hint_flags
 from app.learning.review_tasks import start_review_task
 from app.learning.task_allocation import add_tasks
@@ -68,26 +68,22 @@ def test_review_version_conflict_returns_existing_without_duplicate(database):
 
 
 @pytest.mark.parametrize('origin,day_offset,should_create', [
-    ('daily', -1, True), ('free_practice', -1, True), ('review', -1, False),
+    ('daily', -1, False), ('free_practice', -1, False), ('review', -1, False),
     ('daily', 0, False), ('free_practice', 0, False),
     ('daily', 1, True), ('free_practice', 1, True),
 ])
-def test_review_entry_reuses_only_current_day_practice_tasks(
+def test_review_entry_reuses_carried_practice_tasks_but_not_future_tasks(
     database, monkeypatch, origin, day_offset, should_create,
 ):
     question = seed_question(database, 'theory')
     add_question_to_review(database, question, 'test', datetime.now(UTC))
     today = local_today()
-    monkeypatch.setattr('app.learning.practice.local_today', lambda: today)
     plan_day = today + timedelta(days=day_offset)
     if origin == 'daily':
         old_task = create_daily_plan(database, plan_day, 0, 1, {}, 'old-plan')['tasks'][0]['id']
     else:
         plan = create_daily_plan(database, plan_day, 0, 0, {}, 'old-plan')
         old_task = add_tasks(database, plan['plan_id'], [question], origin, 'old-task')['created_task_ids'][0]
-    if should_create and day_offset < 0:
-        with pytest.raises(PracticeError, match='跨天过期'):
-            start_attempt(database, old_task, 'review', datetime.now(UTC))
 
     result = start_review_task(database, question, today, f'new-review-{origin}')
     assert result['created'] is should_create
@@ -110,7 +106,6 @@ def test_review_request_from_prior_day_guides_new_click(monkeypatch):
         database.commit()
         monkeypatch.setattr('app.plugins.review.api.local_today', lambda: first_day)
         monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: first_day)
-        monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: first_day)
         url = f'/api/questions/{question}/start-review'
         headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'lost-response'}
         first = client.post(url, headers=headers)
@@ -120,17 +115,15 @@ def test_review_request_from_prior_day_guides_new_click(monkeypatch):
 
         monkeypatch.setattr('app.plugins.review.api.local_today', lambda: second_day)
         monkeypatch.setattr('app.plugins.today.current_practice.local_today', lambda: second_day)
-        monkeypatch.setattr('app.learning.lifecycle.local_today', lambda: second_day)
-        monkeypatch.setattr('app.learning.practice.local_today', lambda: second_day)
         replay = client.post(url, headers=headers)
         assert replay.status_code == 409
         assert '再点一次' in replay.json()['detail']
         assert database.execute('SELECT result_json FROM idempotency_record WHERE request_key=?',
                                 ('lost-response',)).fetchone()[0] == original_result
         assert database.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
-        assert database.execute('SELECT status FROM task WHERE id=?', (old_task,)).fetchone()[0] == 'cancelled'
+        assert database.execute('SELECT status FROM task WHERE id=?', (old_task,)).fetchone()[0] == 'pending'
         fresh = client.post(url, headers=headers | {'Idempotency-Key': 'new-day'})
-        assert fresh.status_code == 200 and fresh.json()['task_id'] != old_task
+        assert fresh.status_code == 200 and fresh.json()['task_id'] == old_task
         assert client.post(url, headers=headers | {'Idempotency-Key': 'new-day'}).json() == fresh.json()
         assert start_attempt(database, fresh.json()['task_id'], 'review', datetime.now(UTC))
 
