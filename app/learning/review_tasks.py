@@ -18,6 +18,11 @@ def start_review_task(
     existing = _load_idempotent(connection, request_key, "start_review", payload)
     if existing is not None:
         return existing
+    if connection.execute(
+        "SELECT 1 FROM interview_session s JOIN task t ON t.id=s.task_id "
+        "WHERE t.question_id=? AND s.status='active' LIMIT 1", (question_id,),
+    ).fetchone():
+        raise ValueError('这题有正在进行的面试，请先完成面试；刷新复习页可继续已有会话')
     active = connection.execute(
         "SELECT r.review_basis_id FROM review_round r WHERE r.question_id=? AND r.status='active'",
         (question_id,),

@@ -5,6 +5,7 @@ from app.core.idempotency import _load_idempotent, _save_idempotent
 from app.learning.learning_clock import local_date
 from app.learning.practice import add_question_to_review
 from app.learning.reflections import mark_model_reflections_stale
+from app.learning.review import enter_review, get_active_round
 from app.storage.ids import new_id
 from app.storage.transactions import atomic, transaction
 
@@ -33,13 +34,18 @@ def start_session(
     if existing:
         return existing["id"]
     task = connection.execute(
-        "SELECT question_version_id,status FROM task WHERE id=?",
+        "SELECT question_id,question_version_id,status FROM task WHERE id=?",
         (task_id,),
     ).fetchone()
     if task is None:
         raise InterviewError("task was not found")
     if task["status"] in {"completed", "cancelled"}:
         raise InterviewError("请选择未完成的任务，或创建一次新的复习任务")
+    if connection.execute(
+        "SELECT 1 FROM interview_session s JOIN task t ON t.id=s.task_id "
+        "WHERE t.question_id=? AND s.status='active' LIMIT 1", (task['question_id'],),
+    ).fetchone():
+        raise InterviewError('这题有正在进行的面试，请先完成原会话；刷新复习页可继续已有面试')
     if _has_unsubmitted_attempt(connection, task_id):
         raise InterviewError('这题有未提交的练习答文，请先返回原练习完成作答，再开始面试')
     session_id = new_id("interview")
@@ -95,6 +101,13 @@ def add_turn(
             connection.execute("UPDATE question SET first_submitted_at=COALESCE(first_submitted_at,?) "
                                "WHERE id=(SELECT t.question_id FROM task t JOIN interview_session s "
                                "ON s.task_id=t.id WHERE s.id=?)", (created_at.astimezone(UTC).isoformat(), session_id))
+            context = connection.execute(
+                'SELECT t.question_id,v.review_basis_id FROM interview_session s JOIN task t ON t.id=s.task_id '
+                'JOIN question_version v ON v.id=s.question_version_id WHERE s.id=?', (session_id,),
+            ).fetchone()
+            if get_active_round(connection, context['question_id']) is None:
+                enter_review(connection, context['question_id'], context['review_basis_id'],
+                             'initial_practice', created_at.astimezone(UTC))
         if request_key:
             _save_idempotent(connection, request_key, "interview_turn", payload, {"turn_id": turn_id}, created_at.astimezone(UTC).isoformat())
     return turn_id

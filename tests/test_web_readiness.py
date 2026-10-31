@@ -120,7 +120,9 @@ def test_saved_interview_remains_readable_without_a_history_module():
         response = client.get('/history')
         assert response.status_code == 200
         assert response.url.path == '/review'
-        assert f'/interview/{session}' not in response.text
+        assert f'href="/interview/{session}"' in response.text
+        assert '继续已有面试' in response.text
+        assert 'Please explain the assumptions.' not in response.text
         assert client.get(f'/interview/{session}').status_code == 200
         assert '未完成的练习' not in response.text
         assert db.execute('SELECT COUNT(*) FROM attempt').fetchone()[0] == 0

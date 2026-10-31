@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.learning.catalog import published_questions
-from app.learning.interview import InterviewError, add_turn, start_session
+from app.learning.interview import InterviewError, add_turn, end_session, start_session
 from app.learning.knowledge_editing import edit_knowledge
 from app.learning.learning_clock import local_today
 from app.learning.practice import start_attempt
@@ -64,10 +64,14 @@ def test_custom_interview_without_reference_stays_out_of_classic_pool(database):
     edit_knowledge(database, row['id'], version_id, 'Explain my project',
                    'A saved reference answer', '我的面试题', False, 'custom-reference-added')
     assert published_questions(database)['total'] == 1
-    selected = prepare_pool_interview(database, 'classic', '', 'classic-with-reference')
-    assert selected['message'] == ''
     assert database.execute('SELECT status FROM interview_session WHERE id=?',
                             (session['session_id'],)).fetchone()[0] == 'active'
+    with pytest.raises(ValueError, match='面试'):
+        prepare_pool_interview(database, 'classic', '', 'classic-active-with-reference')
+    end_session(database, session['session_id'], datetime.now(UTC))
+    selected = prepare_pool_interview(database, 'classic', '', 'classic-with-reference')
+    assert selected['message'] == ''
+    assert selected['session_id'] != session['session_id']
 
 
 def test_custom_interview_history_names_missing_reference(monkeypatch):

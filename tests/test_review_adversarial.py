@@ -179,9 +179,11 @@ def test_interview_derivation_preview_confirmation_and_reference_guard(database)
     add_turn(database, session, 'user', 'I am not sure.', NOW)
     fake = SimpleNamespace(complete=lambda *a, **k: SimpleNamespace(content=json.dumps({
         'prompt': 'How does a stable key prevent duplicate writes?', 'reference_text': 'Reuse the key to identify the same operation.'}), model='fixture'))
+    before_preview = database.execute('SELECT COUNT(*) FROM review_round').fetchone()[0]
+    assert before_preview == 1  # The actual main-question answer enrolled consolidation.
     preview = preview_review(database, session, turn, 'preview', fake)
     assert preview['reference_verified'] is False
-    assert database.execute('SELECT COUNT(*) FROM review_round').fetchone()[0] == 0
+    assert database.execute('SELECT COUNT(*) FROM review_round').fetchone()[0] == before_preview
     with pytest.raises(InterviewError):
         create_derived_theory_question(database, session, preview['prompt'], preview['reference_text'], 'Agent', False, NOW, turn)
     with pytest.raises(InterviewError):
@@ -189,7 +191,7 @@ def test_interview_derivation_preview_confirmation_and_reference_guard(database)
     first = create_derived_theory_question(database, session, preview['prompt'], preview['reference_text'], 'Agent', True, NOW, turn, 'confirm-1')
     second = create_derived_theory_question(database, session, preview['prompt'], preview['reference_text'], 'Agent', True, NOW, turn, 'confirm-2')
     assert first == second != parent
-    assert database.execute('SELECT COUNT(*) FROM review_round').fetchone()[0] == 1
+    assert database.execute('SELECT COUNT(*) FROM review_round').fetchone()[0] == before_preview + 1
     provenance = database.execute('SELECT parent_question_id,session_id,turn_id,reference_verified FROM interview_derivation').fetchone()
     assert tuple(provenance) == (parent, session, turn, 0)
     review_task = start_review_task(database, first, NOW.date(), 'review')['task_id']

@@ -145,7 +145,9 @@ def _select_questions(
         "WHERE q.source_kind='feishu' AND q.source_status='active' "
         "AND v.material_status IN ('complete','verified','text_complete') "
         "AND NOT EXISTS (SELECT 1 FROM task pending WHERE pending.question_id=q.id "
-        "AND pending.status IN ('pending', 'in_progress'))",
+        "AND pending.status IN ('pending', 'in_progress')) "
+        "AND NOT EXISTS (SELECT 1 FROM interview_session s JOIN task it ON it.id=s.task_id "
+        "WHERE it.question_id=q.id AND s.status='active')",
     ).fetchall()
     rows = [dict(row) for row in rows if row['id'] not in (exclude_ids or set()) and
             ((row['round_basis_id'] == row['review_basis_id'] and schedules.get(row['review_round_id'], {}).get('eligible_now'))

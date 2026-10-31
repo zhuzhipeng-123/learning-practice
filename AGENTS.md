@@ -1,5 +1,28 @@
 # Learning Practice Project Instructions
 
+## October 31 cross-entry adversarial review
+
+A newly saved first interview user answer is actual learning: if no active round
+exists, enroll its frozen question basis for consolidation without creating an
+attempt, adopted evaluation or independent pass. Assistant turns and reads do not
+enroll; old request receipts recover before new checks and are not backfilled.
+Preserve any existing active round and policy, including a conflicting basis.
+A question in an active interview must not be allocated again by a fresh daily
+draw, a new review-start request or another interview task. Interview pools skip
+active sessions before selection; starting the original session still reuses it.
+Conflicting preparation rolls back its entire allocation. Existing frozen receipts
+still replay; ending the session makes normal allocation available again. Keep cancelled-task
+facts, browser drafts, all exposure channels and the full backup contract intact.
+Validate with isolated adversarial cases; do not load production without its own
+authorization.
+
+The final worktree passed 1,018 Python tests (352.89 seconds), all 15 Node groups
+and Ruff. Twenty-one new adversarial cases, code/theory HTTP flows, 225 matching
+installed files and a full 66-table/rowid restore passed. Schema remains v31.
+The official checkout/service was not updated; no historical backfill or real
+source/model work ran. The user subsequently authorized a local commit of this
+verified revision. Do not push or load the official service under that authorization.
+
 ## October 31 layout review and local closeout
 
 The user authorized reviewing page complexity, final checks and a local commit.

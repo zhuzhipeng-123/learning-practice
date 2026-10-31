@@ -44,32 +44,31 @@ def prepare_pool_interview(connection, pool, job_focus, request_key):
 
 def _pool_rows(connection, pool):
     today = local_today().isoformat()
-    no_draft = ("NOT EXISTS (SELECT 1 FROM task t JOIN attempt a ON a.task_id=t.id "
+    available = ("NOT EXISTS (SELECT 1 FROM task t JOIN attempt a ON a.task_id=t.id "
                 "JOIN daily_plan p ON p.id=t.plan_id WHERE t.question_id=q.id "
                 "AND t.status IN ('pending','in_progress') AND a.submitted_at IS NULL "
-                "AND p.plan_date<=?)")
+                "AND p.plan_date<=?) AND NOT EXISTS (SELECT 1 FROM interview_session s "
+                "JOIN task t ON t.id=s.task_id WHERE t.question_id=q.id AND s.status='active')")
     originals = ("SELECT q.id FROM question q JOIN question_version v ON v.id=q.current_version_id "
                  "WHERE q.source_kind='feishu' AND q.source_status='active' "
                  "AND v.material_status IN ('complete','verified','text_complete')")
     if pool == 'review':
-        rows = connection.execute("SELECT r.question_id AS id FROM review_round r "
-                                  "JOIN question q ON q.id=r.question_id "
-                                  "WHERE r.status='active' AND " + no_draft, (today,)).fetchall()
+        query = ("SELECT r.question_id AS id FROM review_round r "
+                 "JOIN question q ON q.id=r.question_id WHERE r.status='active'")
     elif pool == 'classic':
-        rows = connection.execute(
-            "SELECT q.id FROM question q JOIN question_version v ON v.id=q.current_version_id "
-            "WHERE q.is_classic=1 AND q.source_status='active' AND v.material_status IN ('complete','verified','text_complete') "
-            "AND (q.source_kind='feishu' OR NULLIF(TRIM(v.reference_text),'') IS NOT NULL) AND " + no_draft,
-            (today,),
-        ).fetchall()
+        query = ("SELECT q.id FROM question q JOIN question_version v ON v.id=q.current_version_id "
+                 "WHERE q.is_classic=1 AND q.source_status='active' AND v.material_status IN ('complete','verified','text_complete') "
+                 "AND (q.source_kind='feishu' OR NULLIF(TRIM(v.reference_text),'') IS NOT NULL)")
     else:
-        rows = connection.execute(originals + ' AND ' + no_draft, (today,)).fetchall()
+        query = originals
+    rows = connection.execute(query + ' AND ' + available, (today,)).fetchall()
     if rows:
         return rows
-    if pool != 'original' and connection.execute(originals + ' AND ' + no_draft + ' LIMIT 1', (today,)).fetchone():
+    if pool != 'original' and connection.execute(originals + ' AND ' + available + ' LIMIT 1', (today,)).fetchone():
         return rows
-    if connection.execute(originals + ' LIMIT 1').fetchone():
-        raise ValueError('可用原题正有未提交的练习答文，请先完成原练习，或按方向开始面试')
+    if (connection.execute(query + ' LIMIT 1').fetchone() or
+            connection.execute(originals + ' LIMIT 1').fetchone()):
+        raise ValueError('可用原题正有未提交的练习答文或进行中的面试，请先完成原练习或面试，或按方向开始面试')
     raise ValueError('本地还没有可用题目，可以按方向开始面试，或先对齐题库')
 
 
