@@ -258,3 +258,11 @@ def register_career_wiki_ownership(connection):
     _save_snapshot(connection, {'id':'career_wiki','version':'0.1.0','contract_version':1,
                                 'owns_tables':['career_knowledge_link'],'asset_prefixes':[],
                                 'model_purposes':[]})
+
+
+@atomic
+def register_review_schedule_ownership(connection):
+    """Migration 31 retains scheduling policy without any review page plugin."""
+    snapshot = ownership_snapshots(connection)['learning']
+    snapshot['owns_tables'] = sorted(set(snapshot['owns_tables']) | {'review_schedule_policy'})
+    _save_snapshot(connection, snapshot)

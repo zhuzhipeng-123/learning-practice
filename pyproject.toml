@@ -12,6 +12,7 @@ dependencies = [
   "python-dotenv>=1,<2",
   "tzdata>=2025.1",
   "uvicorn[standard]>=0.35,<1",
+  "fsrs==6.3.2",
 ]
 
 [build-system]

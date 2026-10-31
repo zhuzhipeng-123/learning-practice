@@ -45,7 +45,7 @@ def test_normal_answer_saves_level_without_becoming_explicit_unable(database, mo
     assert operation(database, submission) == result
     stored = database.execute('SELECT * FROM mastery_assessment').fetchone()
     assert stored['level'] == level and stored['attempt_id'] == result['attempt_id']
-    assert database.execute('SELECT COUNT(*) FROM review_round').fetchone()[0] == 0
+    assert database.execute('SELECT COUNT(*) FROM review_round').fetchone()[0] == 1
     assert database.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0] == 0
     assert not question_history(database, question)['attempts'][0]['explicit_unable']
     details = day_details(database, NOW.date())
@@ -107,7 +107,7 @@ def test_v29_upgrade_preserves_old_levels_rowids_and_backup(tmp_path, monkeypatc
             assert database.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 29
         else:
             migrations.migrate(database, backup=False)
-            assert database.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == 30
+            assert database.execute('SELECT MAX(version) FROM schema_version').fetchone()[0] == migrations.CURRENT_VERSION
         assert [tuple(r) for r in database.execute('SELECT rowid,* FROM mastery_assessment ORDER BY rowid')] == before
         assert {r[1] for r in database.execute('PRAGMA index_list(mastery_assessment)')} >= {'mastery_assessment_current','mastery_assessment_attempt'}
         assert not database.execute('PRAGMA foreign_key_check').fetchall()

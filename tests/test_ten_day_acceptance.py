@@ -133,7 +133,10 @@ def test_ten_days_sources_reflections_review_and_restored_pages(database, tmp_pa
     assert heatmap(database, last_day)['activities'] == 29
     assert heatmap(database, last_day, 'daily')['activities'] == 10
     assert heatmap(database, last_day, 'free_practice')['activities'] == 10
-    assert database.execute("SELECT COUNT(*) FROM review_round WHERE end_reason='criteria_met'").fetchone()[0] == 2
+    # Daily repetition retains learning facts but does not meet the final seven-day gap.
+    from app.learning.review_schedule import schedule_states
+    assert database.execute("SELECT COUNT(*) FROM review_round WHERE end_reason='criteria_met'").fetchone()[0] == 0
+    assert all(state['phase'] == 'consolidating' for state in schedule_states(database).values())
     assert database.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0] == 18
     assert database.execute('SELECT COUNT(*) FROM reflection').fetchone()[0] == 20
     assert database.execute('SELECT current_version_id FROM question WHERE id=?', (theory_id,)).fetchone()[0] != old_version

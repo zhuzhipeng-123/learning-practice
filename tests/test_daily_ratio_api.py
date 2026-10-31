@@ -30,4 +30,4 @@ def test_ratio_api_validation_persistence_and_reload(percent,monkeypatch):
             assert client.post('/api/plans',headers=headers,json=body).json()==result
             page=client.get('/')
             assert f'id="old-percent" type="number" min="0" max="100" step="1" value="{percent}"' in page.text
-            assert '旧题比例 · 自己配置' in page.text
+            assert '旧题比例（到期复习题） · 自己配置' in page.text

@@ -19,19 +19,27 @@ function mount(observer=true) {
   vm.createContext(context);vm.runInContext(source,context);
   function add(id) {
     const content={textContent:''},retry={hidden:true},exposure={hidden:true};
-    const region={dataset:{previousNote:id},visible:false,
+    const owner={open:false,parentElement:null};
+    const region={dataset:{previousNote:id},visible:false,owner,closest(){return owner;},
       getClientRects(){return this.visible?[{}]:[];},
       querySelector(key){return {'[data-note-content]':content,'[data-note-retry]':retry,'[data-note-exposure]':exposure}[key];}};
     regions.push(region);context.learningPreviousNotes.bind();
     return {region,content,retry,exposure};
   }
-  return {context,add,requests,draft,get reply(){return reply;},
-    show(region){region.visible=true;if(observer) observers[0].callback([{target:region,isIntersecting:true}]);else context.document.toggle();}};
+  return {context,add,requests,draft,
+    intersect(region){if(observer) observers[0].callback([{target:region,isIntersecting:true}]);},
+    get reply(){return reply;},
+    show(region){region.owner.open=true;region.visible=true;context.document.toggle();if(observer) observers[0].callback([{target:region,isIntersecting:true}]);else context.document.toggle();}};
 }
 
 (async()=>{
   const test=mount();const first=test.add('old-task');
   assert.equal(test.requests.length,0,'closed/offscreen notes stay unexposed');
+  first.region.visible=true;
+  test.intersect(first.region);
+  assert.equal(test.requests.length,0,'even a spurious intersection cannot reveal a closed disclosure');
+  test.context.learningPreviousNotes.bind();
+  assert.equal(test.requests.length,0,'closed disclosure prevents fallback and observer reads');
   test.show(first.region);assert.equal(test.requests.length,1);
   test.show(first.region);assert.equal(test.requests.length,1,'one in-flight read');
   test.draft.note='newer note';

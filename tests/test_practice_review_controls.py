@@ -21,7 +21,7 @@ def test_code_composer_only_collects_notes_while_theory_keeps_answer(kind,monkey
         assert ('id="answer"' in page.text)==(kind=='theory')
         assert 'id="note"' in page.text
         if kind=='code':
-            assert '保存备注、自评和所选程度' in page.text
+            assert '保存备注和本次自评' in page.text
             now=datetime.now(UTC).isoformat()
             headers={'X-Requested-With':'learning-practice','Idempotency-Key':'note-only'}
             client.post(f'/api/tasks/{task}/attempts',headers=headers,json={'entry_mode':'web','started_at':now}).raise_for_status()

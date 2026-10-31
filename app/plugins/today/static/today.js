@@ -36,7 +36,7 @@ function updateRatioPreview() {
   const total = Number(document.querySelector('#code-target').value) + Number(document.querySelector('#theory-target').value);
   const percent = Number(oldPercent.value);
   const old = Math.floor((total * percent + 50) / 100);
-  preview.textContent = oldPercent.checkValidity() ? `本批 ${total} 题，预计新题 ${total-old} / 旧题 ${old}（旧题 ${percent}%）。` : '请输入0–100的整数。';
+  preview.textContent = oldPercent.checkValidity() ? `本批 ${total} 题，预计新题 ${total-old} / 复习题 ${old}（复习题 ${percent}%）。` : '请输入0–100的整数。';
   const workload = document.querySelector('#pending-workload');
   const pending = Number(generate.dataset.pendingCount || 0);
   if (workload) workload.textContent = `已有 ${pending} 题待练，本次新增 ${total} 题，确认后预计共待练 ${pending + total} 题。候选不足时按实际数量安排。`;
@@ -184,6 +184,7 @@ async function refreshToday() {
     feedback.textContent = `重新读取今日题单失败：${error.message}`;
   }
 }
-window.addEventListener('pageshow', event => { if (event.persisted) refreshToday(); });
+window.addEventListener('pageshow', refreshToday);
+window.addEventListener('focus', refreshToday);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshToday(); });
 window.addEventListener('learning-practice-queue-changed', refreshToday);

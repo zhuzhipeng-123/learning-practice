@@ -1,10 +1,12 @@
 import random
+from datetime import UTC, datetime
 from itertools import combinations
 
 import pytest
 
 from app.core.idempotency import IdempotencyConflictError
 from app.learning.learning_clock import local_today
+from app.learning.review import enter_review
 from app.plugins.today.current_practice import confirmed_daily_preference_plan, draw_daily_batch
 from app.plugins.today.tasks import _balance_mix, _select_questions
 from tests.test_student_workflow import pool
@@ -15,6 +17,8 @@ def seed_pool(database, count, kind, old=0):
     rows = database.execute('SELECT id,current_version_id FROM question WHERE question_type=? ORDER BY rowid', (kind,)).fetchall()
     for row in rows[:old]:
         database.execute("UPDATE question SET first_submitted_at='2026-09-01T00:00:00+00:00' WHERE id=?", (row['id'],))
+        basis = database.execute('SELECT review_basis_id FROM question_version WHERE id=?', (row['current_version_id'],)).fetchone()[0]
+        enter_review(database, row['id'], basis, 'manual', datetime(2026,9,2,tzinfo=UTC))
     database.commit()
     return rows
 

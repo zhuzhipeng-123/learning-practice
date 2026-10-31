@@ -38,6 +38,9 @@ def enter_review(
         (round_id, question_id, basis_id, entered_by, happened_at.isoformat()),
     )
     _record_event(connection, round_id, "entered", happened_at, entered_by)
+    from app.learning.review_schedule import create_policy
+    create_policy(connection, round_id, happened_at, defer=entered_by in {
+        'initial_practice', 'code_cannot_solve', 'theory_explicit_unable', 'interview_code_cannot_solve'})
     return round_id
 
 
@@ -74,6 +77,10 @@ def record_valid_pass(
 
 
 def recompute_round(connection: sqlite3.Connection, round_id: str) -> bool:
+    from app.learning.review_schedule import schedule_states
+    state = schedule_states(connection, round_ids=[round_id]).get(round_id)
+    if state is not None:
+        return state['phase'] == 'maintenance'
     passes = connection.execute(
         "SELECT submitted_at FROM valid_review_pass WHERE review_round_id=? ORDER BY julianday(submitted_at)",
         (round_id,),

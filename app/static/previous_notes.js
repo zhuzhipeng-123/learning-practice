@@ -1,5 +1,12 @@
 (() => {
+  function disclosed(region) {
+    for (let owner = region.closest('details'); owner; owner = owner.parentElement?.closest('details')) {
+      if (!owner.open) return false;
+    }
+    return true;
+  }
   async function read(region) {
+    if (!disclosed(region)) return;
     if (region.dataset.loading === 'true' || region.dataset.loaded === 'true') return;
     region.dataset.loading = 'true';
     const content = region.querySelector('[data-note-content]');
@@ -20,8 +27,10 @@
   }
   const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
     entries.filter(entry => entry.isIntersecting).forEach(entry => {
-      observer.unobserve(entry.target);
-      read(entry.target);
+      if (disclosed(entry.target)) {
+        observer.unobserve(entry.target);
+        read(entry.target);
+      }
     });
   }) : null;
   function bind() {
@@ -29,9 +38,11 @@
       if (region.dataset.bound !== 'true') {
         region.dataset.bound = 'true';
         region.querySelector('[data-note-retry]').onclick = () => read(region);
-        if (observer) observer.observe(region);
       }
-      if (!observer && region.getClientRects().length) read(region);
+      if (disclosed(region)) {
+        if (observer) observer.observe(region);
+        else if (region.getClientRects().length) read(region);
+      }
     });
   }
   window.learningPreviousNotes = {bind};

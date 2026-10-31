@@ -35,11 +35,13 @@
       </div>
       <p id="practice-draft-status" class="muted draft-status" role="status" data-draft-status></p>
       <div class="practice-submit">
+        {% if task.question_type == 'code' %}<details class="mastery-choice" id="mastery-choice"><summary>掌握程度（可选）</summary>{% endif %}
         <label class="practice-mastery">当前掌握程度（可选）<select id="mastery-level"><option value="" disabled hidden selected>选择掌握程度</option><option value="unknown">不会</option><option value="partial">还不熟练</option><option value="proficient">熟练</option></select></label>
+        {% if task.question_type == 'code' %}</details>{% endif %}
         <div class="practice-actions" role="group" aria-label="保存本次作答">
         {% if task.question_type == 'code' %}
-          <button class="primary" data-code-result="can_solve">会做，保存记录</button>
-          <button data-code-result="cannot_solve">不会做，保存并复习</button>
+          <button class="primary" data-code-result="can_solve">会做，保存</button>
+          <button data-code-result="cannot_solve">不会做，保存</button>
         {% else %}
           <button class="primary" id="submit-theory">保存回答</button>
           <button id="submit-unable" class="secondary-action">暂时不会</button>
@@ -47,7 +49,7 @@
         </div>
       </div>
       <p id="mastery-submit-hint" class="muted practice-save-hint" role="status" hidden></p>
-      <p class="muted practice-save-hint">{{ '保存备注、自评和所选程度；不会做会加入复习。' if task.question_type == 'code' else '保存回答时一并保存备注和所选程度。暂时不会会加入复习，未提交的答文仍为草稿。' }}</p>
+      <p class="muted practice-save-hint">{{ '保存备注和本次自评；首次练习会安排后续巩固。掌握程度可不选。' if task.question_type == 'code' else '保存回答时一并保存备注和所选程度；首次练习安排后续巩固。暂时不会时，未提交答文仍留为草稿。' }}</p>
     </section>
   {% elif task.status == 'completed' or (latest and latest.submitted_at and latest.entry_mode == 'interview') %}
     {% if task.status == 'cancelled' %}<p>原题单已结束；面试自评仍已保存。</p>{% if interview_session %}<a class="button-link" href="/interview/{{ interview_session.id }}">继续面试对话 →</a>{% endif %}
@@ -73,12 +75,14 @@
     {% endif %}
   {% else %}<p>这次任务已取消。</p>{% endif %}
   <pre id="result" hidden aria-live="polite" style="white-space:pre-wrap"></pre>
+  <p id="review-membership" class="muted" role="status">{% if review_basis_conflict %}复习库已有另一版本{% elif review_schedule %}{{ '已毕业 · 低频维护' if review_schedule.phase == 'maintenance' else '巩固中' }} · 连续独立通过 {{ review_schedule.streak_count }} / {{ review_schedule.required_successes }} 天{% elif active_review_round %}已在复习库{% else %}首次保存练习后安排巩固{% endif %}</p>
+  <details id="practice-tools" class="practice-tools"><summary>参考与记录</summary>
   {% if latest and latest.submitted_at and task.status in ['completed', 'cancelled'] %}<details class="mastery-editor practice-options" id="mastery-options"><summary id="mastery-options-summary">掌握程度 · {{ {'unknown':'不会','vague':'还不熟练','partial':'还不熟练','proficient':'熟练'}.get(mastery.level if mastery else '', '未分级') }}</summary><label>当前掌握程度
     <select id="mastery-edit" data-current-id="{{ mastery.id if mastery else '' }}"><option value="" disabled hidden {{ 'selected' if not mastery }}>选择掌握程度</option><option value="unknown" {{ 'selected' if mastery and mastery.level == 'unknown' }}>不会</option><option value="partial" {{ 'selected' if mastery and mastery.level in ['vague','partial'] }}>还不熟练</option><option value="proficient" {{ 'selected' if mastery and mastery.level == 'proficient' }}>熟练</option></select>
   </label><button id="save-mastery">保存掌握程度</button><p id="mastery-status" class="muted" role="status" hidden></p><p class="muted">只改程度不会增加练习次数或复习通过。</p></details>{% endif %}
   <section class="practice-records" aria-label="复习与学习记录">
-    <p id="review-membership" role="status">{{ '复习库已有另一版本' if review_basis_conflict else '已在复习库' if active_review_round else '尚未加入复习库' }}</p>
-    <details id="review-only-options"{% if task.status in ['completed', 'cancelled'] and not active_review_round %} open{% endif %}>
+
+    <details id="review-only-options"{% if active_review_round and not review_basis_conflict %} hidden{% endif %}>
       <summary>{{ '选择复习版本' if review_basis_conflict else '复习收录选项' if active_review_round else '只加入复习，不提交作答' }}</summary>
       <p class="muted">只收录本次题目版本，不保存输入框中的回答或备注，不计完成或独立通过；输入仍保留为浏览器草稿。同一版本已在复习库时不会重复收录。</p>
       <button id="enter-review">{{ '确认复习版本' if review_basis_conflict else '确认已收录' if active_review_round else '加入复习库' }}</button>
@@ -88,7 +92,8 @@
   {% if task.status != 'cancelled' %}<button id="show-reference">查看参考材料（会记录答案暴露）</button>{% endif %}
   <section id="reference" class="answer-region" hidden><div class="section-heading"><h3>参考材料</h3><a class="secondary-action" href="/questions/{{ task.question_id }}/history?version={{ task.question_version_id }}#knowledge-editor">修正本次冻结版本的参考 →</a></div><p class="muted">校正只关联本次练习使用的版本，不会改写旧作答。</p><div id="reference-text" class="prose" style="white-space:pre-wrap"></div><div id="reference-media"></div></section>
   <details class="practice-options"><summary>题目与参考维护</summary><a href="/questions/{{ task.question_id }}/history?version={{ task.question_version_id }}#knowledge-editor">核对题干、参考与版本 →</a></details>
-  <p>{% if task.origin == 'free_practice' and 'free_practice' in enabled_plugins %}<a href="/free-practice">返回自由练习</a>{% else %}<a href="/">返回入口</a>{% endif %}{% if 'review' in enabled_plugins %} · <a href="/review">进入复习库</a>{% else %} · 复习页面未启用，已有进度保留{% endif %}</p>
+  </details>
+  <p>{% if task.origin == 'free_practice' and 'free_practice' in enabled_plugins %}<a href="/free-practice">返回自由练习</a>{% else %}<a href="/">返回入口</a>{% endif %}</p>
 </article>
 <script src="{{ asset_url('practice.js') }}"></script>
 <script src="{{ asset_url('previous_notes.js') }}"></script>

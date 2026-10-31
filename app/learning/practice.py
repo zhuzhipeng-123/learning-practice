@@ -132,6 +132,8 @@ def submit_code(connection: sqlite3.Connection, submission: Submission) -> dict[
             exclude_attempt_id=attempt["id"],
         ):
             record_valid_pass(connection, attempt["id"], True)
+        if get_active_round(connection, task['question_id']) is None:
+            enter_review(connection, task['question_id'], task['review_basis_id'], 'initial_practice', submitted_utc)
         result = {
             "attempt_id": attempt["id"],
             "task_completed": True,
@@ -167,6 +169,10 @@ def submit_theory(connection: sqlite3.Connection, submission: Submission) -> dic
     job_id = new_id("job")
     with transaction(connection):
         _complete_attempt(connection, attempt["id"], submission, submitted_utc, activity_date)
+        task = _load_task_context(connection, submission.task_id)
+        membership_changed = get_active_round(connection, task['question_id']) is None
+        if membership_changed:
+            enter_review(connection, task['question_id'], task['review_basis_id'], 'initial_practice', submitted_utc)
         mastery_id = None
         if submission.mastery_level:
             task = _load_task_context(connection, submission.task_id)
@@ -179,7 +185,7 @@ def submit_theory(connection: sqlite3.Connection, submission: Submission) -> dic
             "attempt_id": attempt["id"],
             "task_completed": True,
             "evaluation_status": "pending",
-            "review_membership_changed": False,
+            "review_membership_changed": membership_changed,
             "job_id": job_id,
         }
         if mastery_id:

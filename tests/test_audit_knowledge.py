@@ -210,9 +210,11 @@ def test_reference_correction_rejects_unusable_or_credentialed_sources(database,
     assert database.execute('SELECT COUNT(*) FROM reference_correction').fetchone()[0] == 0
 
 
-def test_migration_retracts_only_legacy_unverified_automatic_scores(database):
+def test_migration_retracts_only_legacy_unverified_automatic_scores(database, monkeypatch):
     from app.storage.database import initialize_database
-    question, _, _ = interview_derived(database)
+    with monkeypatch.context() as legacy:
+        legacy.setattr('app.learning.review_schedule.create_policy', lambda *a, **kw: None)
+        question, _, _ = interview_derived(database)
     for index, days in enumerate([2, 4, 6, 8, 10]):
         at = NOW + timedelta(days=days)
         task = start_review_task(database, question, at.date(), f'legacy-task-{index}')['task_id']

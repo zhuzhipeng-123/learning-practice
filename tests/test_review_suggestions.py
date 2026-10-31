@@ -267,7 +267,7 @@ def test_suggestions_batch_reads_have_fixed_query_budget(database,size):
         rows=review_suggestions(database,now=NOW)
     finally:
         database.set_trace_callback(None)
-    assert len(rows)==size and len(selects)==7
+    assert len(rows)==size and len(selects)==9
 
 
 def test_service_is_query_only_and_does_not_return_answers_or_create_work(database):

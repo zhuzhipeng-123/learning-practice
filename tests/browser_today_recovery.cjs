@@ -21,7 +21,7 @@ function node(id, value='') {
 function mount(mode) {
   const persisted = new Map(), storage = {getItem:key=>persisted.get(key) ?? null,
     setItem:(key,value)=>persisted.set(key,value), removeItem:key=>persisted.delete(key)};
-  const server = {writes:0, requests:[], requestResults:new Map(), batch:{batch_key:'prior',
+  const server = {writes:0, currentReads:0, taskStatus:'pending', requests:[], requestResults:new Map(), batch:{batch_key:'prior',
     plan_id:'plan', code_target:1, theory_target:1, theory_scope:['doc-one']}};
   const code=node('code-target','2'), theory=node('theory-target','3'), oldPercent=node('old-percent','40');
   const one=node('doc-one'), two=node('doc-two');
@@ -34,8 +34,9 @@ function mount(mode) {
   const scopeSummary=node('quota-summary'), scopeCount=node('document-scope-count');
   const reflection=node('personal-reflection','new personal draft');
   const daily=node('daily-practice'), progress=node('plan-progress'), queue=node('practice-queue');
-  let replaced=0;
-  daily.onreplace=progress.onreplace=()=>{replaced++;};
+  let replaced=0, renderedTaskStatus='pending';
+  daily.onreplace=replacement=>{replaced++;renderedTaskStatus=replacement.dataset.taskStatus;};
+  progress.onreplace=()=>{replaced++;};
   const elements = {'#create-plan':generate,'#plan-result':feedback,'#adopt-legacy':null,
     '#old-percent':oldPercent,'#saved-theory-scope':{textContent:'["doc-one"]'},'#code-target':code,'#theory-target':theory,
     '#unapplied-selection':unapplied,'#daily-task-list':taskList,'#saved-task-count':count,
@@ -48,7 +49,7 @@ function mount(mode) {
   const copy = () => ({querySelector:selector=>selector==='#create-plan'
     ? {dataset:{batchKey:server.batch.batch_key}}
     : selector==='#saved-theory-scope' ? {textContent:JSON.stringify(server.batch.theory_scope)} : null,
-  getElementById:id=>({'daily-practice':node('daily-practice'),
+  getElementById:id=>({'daily-practice':Object.assign(node('daily-practice'), {dataset:{taskStatus:server.taskStatus}}),
     'plan-progress':node('plan-progress'), 'practice-queue':node('practice-queue'), 'code-target':node('code-target',String(server.batch.code_target)),
     'old-percent':node('old-percent',String(server.batch.old_percent ?? 40)), 'theory-target':node('theory-target',String(server.batch.theory_target))})[id]});
   const context={document, localStorage:storage, sessionStorage:storage,
@@ -59,7 +60,7 @@ function mount(mode) {
   vm.createContext(context); vm.runInContext(http,context);
   let firstWrite=true, firstRead=true;
   context.requestJSON=async (path, options={})=>{
-    if (path==='/api/practice/current') return {batch:server.batch};
+    if (path==='/api/practice/current') {server.currentReads++;return {batch:server.batch};}
     if (!options.method) throw Error(`Unexpected read ${path}`);
     server.requests.push({path,options});
     const key=options.headers['Idempotency-Key'];
@@ -80,7 +81,7 @@ function mount(mode) {
   };
   vm.runInContext(today,context);
   return {server,context,generate,feedback,unapplied,code,theory,oldPercent,one,two,reflection,
-    replaced:()=>replaced};
+    replaced:()=>replaced, renderedTaskStatus:()=>renderedTaskStatus};
 }
 
 function setChoice(page, code, theory, documentId) {
@@ -151,6 +152,21 @@ async function main() {
   assert.equal(stale.unapplied.hidden,false);
   assert.equal(stale.server.writes,1,'Read-only recovery must not draw another batch');
   assert.equal(stale.reflection.value,'new personal draft');
+
+  for (const resume of ['pageshow','focus']) {
+    const returned=mount('normal');
+    setChoice(returned,7,9,'doc-two');
+    returned.oldPercent.value='95';returned.oldPercent.oninput();
+    returned.server.taskStatus='completed';
+    assert.equal(typeof returned.context[`on${resume}`], 'function', `${resume}: no revalidation handler`);
+    await returned.context[`on${resume}`]({persisted:false}); await settle();
+    assert.equal(returned.renderedTaskStatus(),'completed',`${resume}: completed task still appears pending`);
+    assert.equal(returned.server.currentReads,1);
+    assert.equal(returned.server.writes,0,'Returning to the list must never redraw a batch');
+    assert.equal(returned.code.value,'7');assert.equal(returned.theory.value,'9');
+    assert.equal(returned.oldPercent.value,'95');assert.equal(returned.two.checked,true);
+    assert.equal(returned.unapplied.hidden,false,'Newer plan choices must survive status refresh');
+  }
   console.log('Today recovery behavior checked');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

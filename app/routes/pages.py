@@ -80,6 +80,9 @@ def configure_pages(templates: Jinja2Templates) -> APIRouter:
         active_review_round = database.execute(
             "SELECT id,review_basis_id FROM review_round WHERE question_id=? AND status='active'",
             (task['question_id'],)).fetchone()
+        from app.learning.review_schedule import schedule_states
+        review_schedule = (schedule_states(database, round_ids=[active_review_round['id']]).get(active_review_round['id'])
+                           if active_review_round else None)
         return templates.TemplateResponse(
             request=request,
             name="practice.html",
@@ -89,6 +92,7 @@ def configure_pages(templates: Jinja2Templates) -> APIRouter:
                 review_basis_conflict=bool(active_review_round and
                     active_review_round['review_basis_id'] != task['review_basis_id']),
                 active_review_round=active_review_round,
+                review_schedule=review_schedule,
                 mastery=database.execute('SELECT id,level FROM mastery_assessment WHERE question_id=? '
                     'AND review_basis_id=? ORDER BY rowid DESC LIMIT 1',
                     (task['question_id'], task['review_basis_id'])).fetchone(),

@@ -1,7 +1,7 @@
 import json
 import random
 import sqlite3
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from app.config import local_timezone_name
@@ -102,7 +102,7 @@ def create_daily_plan(
             )
         result = _plan_result(connection, plan_id)
         result["shortages"] = shortages
-        result['daily_contexts'] = freeze_daily_contexts(connection, [row['id'] for row in result['tasks']])
+        result['daily_contexts'] = freeze_daily_contexts(connection, [row['id'] for row in result['tasks']], selected=selected)
         result['composition'] = composition(result['daily_contexts'])
         _save_idempotent(connection, request_key, "create_daily_plan", payload, result, now)
     return result
@@ -132,18 +132,26 @@ def _select_questions(
     scope=None,
     old_percent=40,
 ) -> tuple[list[sqlite3.Row], dict[str, int]]:
+    from app.learning.review_schedule import schedule_states
+    schedules = schedule_states(connection, now=datetime.now(UTC))
     rows = connection.execute(
-        "SELECT q.id, q.question_type, q.current_version_id, v.category_path,b.source_id,b.main_anchor_block_id, "
+        "SELECT q.id, q.question_type, v.id current_version_id, v.category_path,b.source_id,b.main_anchor_block_id, "
+        "r.id review_round_id, r.review_basis_id round_basis_id, v.review_basis_id, "
         "(q.first_submitted_at IS NULL AND NOT EXISTS (SELECT 1 FROM attempt a JOIN task t ON t.id=a.task_id "
         "WHERE t.question_id=q.id AND a.submitted_at IS NOT NULL)) is_new "
-        "FROM question q JOIN question_version v ON v.id=q.current_version_id "
+        "FROM question q LEFT JOIN review_round r ON r.question_id=q.id AND r.status='active' "
+        "JOIN question_version v ON v.id=q.current_version_id "
         "LEFT JOIN source_binding b ON b.question_id=q.id AND b.active=1 "
         "WHERE q.source_kind='feishu' AND q.source_status='active' "
         "AND v.material_status IN ('complete','verified','text_complete') "
         "AND NOT EXISTS (SELECT 1 FROM task pending WHERE pending.question_id=q.id "
         "AND pending.status IN ('pending', 'in_progress'))",
     ).fetchall()
-    rows = [row for row in rows if row["id"] not in (exclude_ids or set())]
+    rows = [dict(row) for row in rows if row['id'] not in (exclude_ids or set()) and
+            ((row['round_basis_id'] == row['review_basis_id'] and schedules.get(row['review_round_id'], {}).get('eligible_now'))
+             if row['review_round_id'] else row['is_new'])]
+    for row in rows:
+        row['is_new'] = row['review_round_id'] is None
     selected: list[sqlite3.Row] = []
     shortages: dict[str, int] = {}
     code_rows = [row for row in rows if row["question_type"] == "code"]
@@ -244,7 +252,7 @@ def fill_daily_plan(connection, plan_id, module_quotas=None, theory_scope=None, 
                            (task_id, plan_id, row["id"], row["current_version_id"], datetime.now().astimezone().isoformat()))
         task_ids.append(task_id)
     if task_ids:
-        snapshot = {'plan_id': plan_id, 'daily_contexts': freeze_daily_contexts(connection, task_ids)}
+        snapshot = {'plan_id': plan_id, 'daily_contexts': freeze_daily_contexts(connection, task_ids, selected=selected)}
         _save_idempotent(connection, new_id('daily-context'), 'daily_context_snapshot',
                          {'task_ids': task_ids}, snapshot, datetime.now().astimezone().isoformat())
     return {**_plan_result(connection, plan_id), "shortages": shortages, "filled": len(selected)}

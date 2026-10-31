@@ -34,6 +34,27 @@ from tests.test_free_batches import spec
 from tests.test_student_workflow import pool
 
 
+def test_today_completion_feedback_is_uncached_and_keeps_frozen_new_label(monkeypatch):
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
+    with TestClient(app) as client, connect_database(app.state.database_path) as db:
+        pool(db, 2, 'code')
+        db.commit()
+        batch = draw_daily_batch(db, local_today(), 2, 0, {}, 'completion-feedback', '', old_percent=0)
+        task_id = batch['task_ids'][0]
+        now = datetime.now(UTC)
+        start_attempt(db, task_id, 'web', now)
+        submit_code(db, Submission(task_id, 'completion-feedback-submit', now, 'web', code_self_result='can_solve'))
+        before = [tuple(row) for row in db.execute('SELECT rowid,* FROM task ORDER BY rowid')]
+        page = client.get('/')
+        assert page.headers.get('cache-control') == 'no-store'
+        assert '✓ 本次已完成 1 / 2 题' in page.text
+        completed = re.search(r'data-task-id="' + task_id + r'"[^>]*>(.*?)</div><a', page.text, re.DOTALL)
+        assert completed and '✓ 本次已完成' in completed[1] and '新题' in completed[1]
+        assert '本次已完成不代表答对或完成复习' in page.text
+        assert [tuple(row) for row in db.execute('SELECT rowid,* FROM task ORDER BY rowid')] == before
+        assert current_daily_batch(db, batch['plan_id']) == batch
+
+
 def test_daily_new_batch_preserves_started_work_submissions_and_review(database):
     pool(database, 8, 'code')
     first = draw_daily_batch(database, local_today(), 3, 0, {}, 'first', '')
@@ -429,7 +450,7 @@ def test_completed_review_round_links_to_question_history(monkeypatch):
         db.commit()
 
         html = client.get('/review').text
-        assert '已完成与以前的代码复习' in html
+        assert '已毕业与以前的代码复习' in html
         assert f'href="/questions/{row["id"]}/history#attempt-history"' in html
         assert client.get(f'/questions/{row["id"]}/history').status_code == 200
         assert db.execute('SELECT COUNT(*) FROM question_exposure').fetchone()[0] == 0

@@ -1,5 +1,6 @@
 {% macro previous_note(task, context) %}
 {% if context and context.kind == 'old' %}
+{% if context.has_note %}<details class="previous-note-disclosure"><summary>查看上次备注{% if context.activity_date %} · {{ context.activity_date }}{% endif %}（会记录提示曝光）</summary>{% endif %}
 <aside class="previous-note" aria-label="上次备注"{% if context.has_note %} data-previous-note="{{ task.id }}"{% endif %}>
   <strong>上次备注{% if context.activity_date %} · {{ context.activity_date }}{% endif %}</strong>
   {% if context.version_changed %}<p class="muted">备注来自此前练习的旧版本。</p>{% endif %}
@@ -7,9 +8,10 @@
   {% if context.note_unavailable %}<a href="/questions/{{ task.question_id }}/history#attempt-history">查看历次记录</a>{% endif %}
   {% if context.has_note %}<p class="muted" data-note-exposure hidden>已显示上次备注，24小时内的作答不计独立通过。</p><button type="button" data-note-retry hidden>重新读取上次备注</button>{% endif %}
 </aside>
+{% if context.has_note %}</details>{% endif %}
 {% endif %}
 {% endmacro %}
 
 {% macro label(context) %}
-{% if context %}<span class="task-state {{ 'is-complete' if context.kind == 'new' else '' }}">{{ {'new':'新题','old':'旧题'}.get(context.kind, '新旧状态不可用') }}</span>{% endif %}
+{% if context %}<span class="task-state {{ 'is-new' if context.kind == 'new' else '' }}">{{ '复习题' if context.kind == 'old' and context.selection_policy is defined else {'new':'新题','old':'旧题'}.get(context.kind, '新旧状态不可用') }}</span>{% endif %}
 {% endmacro %}

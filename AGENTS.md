@@ -1,5 +1,137 @@
 # Learning Practice Project Instructions
 
+## October 31 layout review and local closeout
+
+The user authorized reviewing page complexity, final checks and a local commit.
+The eight main page types passed 32 isolated viewport checks at measured
+320/389/1024/1280 widths with no whole-page or control overflow. Primary practice,
+review, interview and settings controls remain progressively disclosed; no
+blocking layout defect was found, so no additional serving UI change was made.
+Per-question classic marking remains an optional future simplification in the
+source catalog. Do not remove recovery/warning actions just to lower counts.
+Keyboard focus and the mobile interview screenshot were checked. One transient
+browser connection warning during the extra focus probe did not recur on reload;
+the 32-page matrix itself recorded no JavaScript errors.
+The first final suite reproduced a launcher regression: this local Windows TCP
+provider returned state 0/null for real listeners, so filtering only Listen
+misclassified own and foreign ports. The launcher now conservatively recognizes
+owner-bearing zero-remote endpoints while retaining exact project process checks.
+A deterministic state-omission test verifies own-PID reuse and foreign refusal;
+all seven real Windows launcher cases passed. The main launcher was synchronized
+without restarting the running service, and its Status read now succeeds.
+A rebuilt 225-file main wheel, 13 installed reads, graduation and 66-table restore
+passed; no database or serving application change was needed for this correction.
+Final verification passed 997 Python tests (289.04 seconds), all 15 Node groups
+and Ruff. The approved 51-file release excludes private configuration, runtime
+fixtures and backups. Finalize the verified local commit in both matching
+checkouts without rewriting serving file bytes; do not push.
+
+## October 30 approved spaced-review revision
+
+The user approved the proposed review lifecycle and requested fewer practice
+controls. Their latest clarification keeps the integer new/review ratio under
+their own control; never replace it with mandatory automatic allocation. Future
+daily draws use never-submitted, non-enrolled questions as new candidates and
+due review questions as old candidates. Exclude all pending allocations, respect
+frozen review bases, source scope/type/quota constraints and explain shortages.
+Preserve existing batches, labels, versions, retries, drafts and historical facts.
+
+After a first actual submission, enroll a new question for consolidation without
+retroactively granting that initial attempt review credit. Use the pinned FSRS
+library with frozen policy/parameters and deterministic scheduling; GETs project
+saved facts and must not write grades, counters or scheduling. New graduation
+requires three consecutive distinct-day independent successes, a final actual
+learning gap of at least seven days and a next interval of at least thirty days.
+These are product defaults, not psychological guarantees. Graduation changes to
+low-frequency maintenance; a later failure returns to consolidation without
+erasing history. Keep adopted theory evaluation, code self-assessment, optional
+proficiency and task completion distinct. Pending/unassessable evaluations are
+not failures; non-independent success grants no graduation credit. Preserve all
+three exposure channels and frozen attempt/round association. Existing active
+rounds retain historical passes and begin the new policy explicitly from its
+recorded activation, without reinterpreting older attempts or ended rounds.
+
+Previous notes and references reveal only after an explicit user action. Keep
+two clear save outcomes; group optional proficiency, reference/history/review
+maintenance progressively, without duplicate navigation, extra save confirmation
+or hiding warnings, recovery actions or source headings. Add scheduling policy
+ownership and a transactional schema migration/full-backup contract. Complete
+isolated synthetic acceptance, migration/restore rehearsal and package checks
+before any authorized formal loading. No real source/model work or push.
+
+The isolated revision passed 996 full Python tests, all 15 Node groups and Ruff.
+A fresh v30 synthetic migration preserved historical rows/rowids, rollback was
+atomic, and a v31 full backup restored all 66 tables identically. The new resident
+policy remained readable/backed up with review plugin code removed. A clean
+virtual environment installed the pinned dependencies and 225 matching packaged
+files, checked 13 HTTP reads, exercised graduation and restored all 66 tables.
+Real synthetic browser flows covered closed-note independent credit, submission
+and note-response loss, original-request replay, newer drafts, code unable without
+proficiency, theory/manual evaluation refresh, maintenance disclosure and 20
+layout checks at measured 320/389/1024/1280 widths. Existing batches and receipts
+remain frozen. The user authorized formal loading on October 31. A fresh v30 full backup and
+restored-copy migration rehearsal passed. The official launcher now serves this
+revision on 8000 with schema v31: 15 HTTP reads and 26 byte-matched assets passed.
+All rows and rowids across the 65 historical tables remain identical except the
+required schema-version and learning-ownership registration; only the new policy
+table was added. No tasks, batch receipts, versions or old passes were rewritten.
+The post-load full backup restored all 66 tables identically. A wheel built from
+the main checkout passed 225-file comparison, independent installed routes,
+graduation and 66-table restore. Browser home/review reads preserved learning
+storage and dispatched no mutation request; the resident restore POST was read
+only. No real Feishu/Agnes, online benchmark, push or local commit ran.
+
+## October 30 completion feedback contract
+
+Task completion describes this exact allocated task, independently of its frozen
+new/old label, self-rated proficiency, adopted evaluation and review membership.
+The Today list must revalidate when shown or focused, including a non-BFCache
+return. Its HTTP response is not cacheable. Keep newer unsaved plan choices,
+uncertain write receipts, drafts and frozen batches while refreshing; never draw
+or count work from a read. Completed totals and rows must be visibly distinct
+and labelled as this task's completion, without implying a correct answer or
+review graduation. Review admission, exposure and graduation rules remain
+unchanged in this display repair; proposed changes require a separate decision.
+
+The display repair passed 71 focused Python tests, all 15 Node groups and Ruff.
+Regression first reproduced a stale completed row on a non-persisted pageshow.
+Synthetic browser submission plus an explicitly simulated focus event updated
+the retained list from 1/4 to 2/4. Desktop/mobile screenshots and measured widths
+320/389/1024/1280 passed without whole-page overflow. This display revision was included in the October 31 authorized formal loading. The later user-approved spaced-review revision above supersedes the policy
+proposal recorded at this display-repair stage; existing batches and historical
+facts remain protected.
+
+## October 30 independent local service contract
+
+The normal launcher must ask Windows WMI to create the hidden service host;
+do not attach the serving lifetime to a Codex/terminal child process job. Keep
+the current user's environment in memory, the project working directory, the
+127.0.0.1-only listener and exact project/port ownership checks. No credentials
+in command lines or launch files, no elevation, new dependencies, login triggers
+or automatic restart of changed code. One host per project/port holds a file lock
+for its entire lifetime. Append stdout, stderr and structured lifecycle events,
+including the Uvicorn exit code; explicit stops are recorded before termination.
+When the Windows TCP provider omits a listening state, conservatively treat an
+owner-bearing zero-remote endpoint as occupied; never assume that port is free.
+Keep exact project process checks before stopping anything.
+Never stop another project's listener. Verify with synthetic data, including
+termination of the calling process/job, duplicate starts and foreign-port safety,
+before switching the official launcher. A historical Codex update is the leading
+explanation for the earlier outage, not a directly recorded Python exit cause.
+
+Isolated acceptance passed six real Windows process tests and Ruff. The old
+launcher reproduced caller-job membership; the replacement survived termination
+of that entire job. A synthetic full-application launch passed 12 HTTP entries
+with all 65 tables unchanged, and its host was created by WmiPrvSE.exe. Native
+exit code 23, duplicate hosts, immediate stop/start, quoted/unquoted paths,
+Unicode environment values and foreign-port refusal were exercised. The installed
+wheel contains both launcher files; no application/schema change is involved.
+The user authorized fixing and loading this runtime boundary. A fresh full backup
+and restored-copy rehearsal passed; the official 8000 launcher now creates its
+host through WmiPrvSE.exe as the same user. Fifteen HTTP entries and 26 byte-matched
+assets passed, and every row and rowid across all 65 production tables remained
+identical to the backup. No real Feishu/Agnes work or push ran.
+
 ## October 30 unfinished practice contract
 
 The user approved preserving unfinished daily and free practice across days and

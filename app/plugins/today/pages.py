@@ -74,6 +74,7 @@ def configure_pages(templates):
         return templates.TemplateResponse(
             request=request,
             name="today/today.html",
+            headers={'Cache-Control': 'no-store'},
             context=page_context(request, plans=plans, tasks=tasks, today=today,
                                  base_tasks=base_tasks,
                                  queue_batches=queue, queue_count=len(queued_tasks), pending_total=len(remaining),

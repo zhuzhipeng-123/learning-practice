@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.storage.transactions import transaction
 
-CURRENT_VERSION = 30
+CURRENT_VERSION = 31
 MIGRATION_2 = [
     ("CREATE TABLE answer_exposure (attempt_id TEXT NOT NULL REFERENCES attempt(id),"
      "happened_at TEXT NOT NULL, PRIMARY KEY(attempt_id,happened_at))"),
@@ -460,6 +460,20 @@ MIGRATION_30 = [
 ]
 
 
+MIGRATION_31 = [
+    """CREATE TABLE review_schedule_policy (
+        review_round_id TEXT PRIMARY KEY REFERENCES review_round(id),
+        algorithm TEXT NOT NULL CHECK(algorithm='fsrs-6.3.2'),
+        activated_at TEXT NOT NULL,
+        scheduler_json TEXT NOT NULL CHECK(json_valid(scheduler_json)),
+        seed_card_json TEXT NOT NULL CHECK(json_valid(seed_card_json)),
+        policy_json TEXT NOT NULL CHECK(json_valid(policy_json)))""",
+    "CREATE TRIGGER review_policy_immutable BEFORE UPDATE ON review_schedule_policy BEGIN SELECT RAISE(ABORT,'Review policy is frozen'); END",
+    "CREATE TRIGGER review_policy_retain BEFORE DELETE ON review_schedule_policy BEGIN SELECT RAISE(ABORT,'Review policy is retained'); END",
+    "CREATE TRIGGER review_policy_stable BEFORE INSERT ON review_schedule_policy WHEN EXISTS(SELECT 1 FROM review_schedule_policy WHERE review_round_id=NEW.review_round_id) BEGIN SELECT RAISE(ABORT,'Stable review policy identity'); END",
+]
+
+
 def migrate(connection, backup=True):
     version = connection.execute("SELECT COALESCE(MAX(version),0) FROM schema_version").fetchone()[0]
     if version > CURRENT_VERSION:
@@ -472,7 +486,7 @@ def migrate(connection, backup=True):
         with closing(sqlite3.connect(backup_path)) as destination:
             connection.backup(destination)
     with transaction(connection):
-        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16), (17, MIGRATION_17), (18, MIGRATION_18), (19, MIGRATION_19), (20, []), (21, []), (22, MIGRATION_22), (23, MIGRATION_23), (24, MIGRATION_24), (25, MIGRATION_25), (26, MIGRATION_26), (27, MIGRATION_27), (28, MIGRATION_28), (29, MIGRATION_29), (30, MIGRATION_30)):
+        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16), (17, MIGRATION_17), (18, MIGRATION_18), (19, MIGRATION_19), (20, []), (21, []), (22, MIGRATION_22), (23, MIGRATION_23), (24, MIGRATION_24), (25, MIGRATION_25), (26, MIGRATION_26), (27, MIGRATION_27), (28, MIGRATION_28), (29, MIGRATION_29), (30, MIGRATION_30), (31, MIGRATION_31)):
             if version < target <= CURRENT_VERSION:
                 for statement in statements:
                     connection.execute(statement)
@@ -511,6 +525,11 @@ def migrate(connection, backup=True):
                 if target == 29:
                     from app.core.ownership import register_career_wiki_ownership
                     register_career_wiki_ownership(connection)
+                if target == 31:
+                    from app.core.ownership import register_review_schedule_ownership
+                    from app.learning.review_schedule import initialize_existing_policies
+                    register_review_schedule_ownership(connection)
+                    initialize_existing_policies(connection, datetime.now(UTC))
                 connection.execute("INSERT INTO schema_version VALUES (?,?)", (target, datetime.now(UTC).isoformat()))
 
 

@@ -23,8 +23,9 @@
 {% include "practice_queue.html" %}
 
 <section class="panel" id="daily-practice" {{ 'hidden' if not batch_visible and not legacy_batch }}>
-<div class="section-heading"><h3>今日题单</h3><span id="saved-task-count" class="muted" hidden>代码 {{ base_counts.code }} · 八股 {{ base_counts.theory }}</span></div>
-{% if batch_visible and base_tasks %}<p class="muted">新题 {{ composition.new }} · 旧题 {{ composition.old }}{% if composition.unavailable %} · 状态待核对 {{ composition.unavailable }}{% endif %}{% if current_batch.composition and composition.new != composition.target_new %} · 目标新题 {{ composition.target_new }} / 旧题 {{ base_tasks|length - composition.target_new }}；范围与配额下候选不足，已互补。{% endif %}</p>{% endif %}
+<div class="section-heading"><h3>今日题单</h3>{% if batch_visible %}<span class="task-state {{ 'is-complete' if base_completed else '' }}" role="status">{{ '✓ ' if base_completed else '' }}本次已完成 {{ base_completed }} / {{ base_tasks | length }} 题</span>{% endif %}<span id="saved-task-count" class="muted" hidden>代码 {{ base_counts.code }} · 八股 {{ base_counts.theory }}</span></div>
+{% if batch_visible and base_tasks %}<p class="muted">新题 {{ composition.new }} · {{ '复习题' if current_batch.selection_policy is defined else '旧题' }} {{ composition.old }}{% if composition.unavailable %} · 状态待核对 {{ composition.unavailable }}{% endif %}{% if current_batch.composition and composition.new != composition.target_new %} · 目标新题 {{ composition.target_new }} / {{ '复习题' if current_batch.selection_policy is defined else '旧题' }} {{ base_tasks|length - composition.target_new }}；范围与配额下候选不足，已互补。{% endif %}</p>{% endif %}
+<p class="muted">新题从未提交且未入复习；新题单的复习题仅从范围内已到期题中抽取。历史题单保留原标签。本次已完成不代表答对或完成复习。</p>
 <p id="unapplied-selection" class="notice" role="status">{{ '发现以前自动安排但没有确认的题单。它不会自动成为今天的题单，请明确采用或重新安排。' if legacy_batch else '先选好题量并保存，再显示具体题目。' }}</p>
 <div id="daily-task-list" data-practice-batch hidden>{% for kind, label in [('code','代码练习'),('theory','八股练习')] %}<section id="daily-{{ kind }}"><h3>{{ label }} · {{ base_counts[kind] }} 题</h3>{{ rows(base_tasks | selectattr('question_type', 'equalto', kind) | list, contexts=daily_contexts, abandonable=true) }}{% if not base_counts[kind] %}<p class="muted">本次没有安排{{ '代码' if kind == 'code' else '八股' }}题。</p>{% endif %}</section>{% endfor %}{% if remaining %}<button class="quiet-action" data-abandon-batch>放弃这批剩余练习</button>{% endif %}{% if not base_tasks %}<p class="empty-state">{{ '当前没有安排题目；可调整题量或范围后保存。' if current_plan else '先选择题量，再点击安排练习。' }}</p>{% endif %}</div>
 {% if legacy_batch %}<section class="legacy-daily-batch" aria-labelledby="legacy-daily-heading"><h3 id="legacy-daily-heading">以前自动安排的题单</h3><p class="muted">下面保留原任务、已保存进度和草稿入口。只有你明确采用后，它才算今天已确认的题单；新增题单仍会保留这些任务；不需要的题请明确放弃。</p>{{ rows(legacy_tasks, contexts=daily_contexts, abandonable=true) }}<div class="legacy-daily-actions"><button id="adopt-legacy" data-batch-key="{{ legacy_batch.batch_key }}">使用这份题单</button><a class="button-link" href="#daily-plan">重新安排今日题单 ↓</a></div></section>{% endif %}
@@ -32,16 +33,16 @@
 
 <section class="panel plan-panel" id="daily-plan">
   <details class="batch-settings" {{ '' if batch_visible or queue_count else 'open' }}><summary>安排新题</summary>
-  <p class="muted">按你设置的旧题比例安排整批题目；某类不足时互补。修改设置后，确认新题单才生效。</p>
+  <p class="muted">按你自己设置的新题／复习题比例安排整批题目；未到期复习题不抽，某类不足时互补并显示实际数量。修改设置后，确认新题单才生效。</p>
   <div class="target-inputs">
     <label><span>代码</span><input id="code-target" aria-label="代码数量" type="number" min="0" max="100" value="{{ plan_preferences.code_target if plan_preferences else 2 }}"><small>道题</small></label>
     <label><span>八股</span><input id="theory-target" aria-label="八股数量" type="number" min="0" max="100" value="{{ plan_preferences.theory_target if plan_preferences else 3 }}"><small>道题</small></label>
   </div>
-  <details class="practice-options"><summary>旧题比例 · 自己配置</summary>
-    <label for="old-percent">旧题占比（0–100%）</label>
+  <details class="practice-options"><summary>旧题比例（到期复习题） · 自己配置</summary>
+    <label for="old-percent">复习题占比（0–100%，原旧题比例）</label>
     <input id="old-percent" type="number" min="0" max="100" step="1" value="{{ plan_preferences.old_percent if plan_preferences else 40 }}" aria-describedby="old-percent-preview">
     <p id="old-percent-preview" class="muted" role="status"></p>
-    <p class="muted">0%尽量全新题，100%尽量全旧题；确认题单后记住设置，某类不足时用另一类补足。</p>
+    <p class="muted">0%尽量全新题，100%尽量全到期复习题；确认题单后记住设置，某类不足时用另一类补足。</p>
   </details>
   {{ document_picker(theory_documents, empty_theory_documents, 'sources' in enabled_plugins) }}
   <p class="muted" id="quota-summary"></p>

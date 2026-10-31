@@ -59,12 +59,15 @@ def test_review_version_conflict_returns_existing_without_duplicate(database):
     database.execute('INSERT INTO question_version VALUES (?,?,?,?,?,?,?,?,?,?,?)', tuple(version.values()))
     database.execute('UPDATE question SET current_version_id=? WHERE id=?', ('new-version', question))
     database.commit()
-    plan = create_daily_plan(database, date(2026, 9, 12), 0, 1, {}, 'today')
+    from app.learning.task_allocation import add_tasks
+    plan = create_daily_plan(database, date(2026, 9, 12), 0, 0, {}, 'today')
+    current_task = add_tasks(database, plan['plan_id'], [question], 'daily', 'observed-current-task')['created_task_ids'][0]
+    before_added = database.execute('SELECT added_target FROM daily_plan').fetchone()[0]
     result = start_review_task(database, question, date(2026, 9, 12), 'review')
-    assert result['task_id'] == plan['tasks'][0]['id']
+    assert result['task_id'] == current_task
     assert result['version_conflict'] is True
     assert database.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
-    assert database.execute('SELECT added_target FROM daily_plan').fetchone()[0] == 0
+    assert database.execute('SELECT added_target FROM daily_plan').fetchone()[0] == before_added
 
 
 @pytest.mark.parametrize('origin,day_offset,should_create', [

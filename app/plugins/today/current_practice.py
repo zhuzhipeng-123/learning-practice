@@ -144,8 +144,9 @@ def draw_daily_batch(connection, day, code_target, theory_target, quotas, reques
                            (task_id, plan_id, question['id'], question['current_version_id'], now))
         task_ids.append(task_id)
     result = {'plan_id': plan_id, 'batch_key': request_key, 'task_ids': task_ids, 'shortages': shortages,
+              'selection_policy': 'due-review-v2',
               'theory_scope': scope}
-    result['daily_contexts'] = freeze_daily_contexts(connection, task_ids)
+    result['daily_contexts'] = freeze_daily_contexts(connection, task_ids, selected=selected)
     result['old_percent'] = old_percent
     result['composition'] = composition(result['daily_contexts'], old_percent)
     _save_idempotent(connection, request_key, 'daily_batch', payload, result, now)

@@ -110,7 +110,7 @@ def test_prior_note_api_and_pages_hide_body_on_get(monkeypatch):
             assert page.status_code==200
             assert note not in page.text
             if path!='/review':
-                assert '旧题' in page.text and f'data-previous-note="{task}"' in page.text
+                assert '复习题' in page.text and f'data-previous-note="{task}"' in page.text
             else: assert f'data-previous-note="{task}"' not in page.text
         with closing(connect_database(app.state.database_path)) as db:
             assert db.execute('SELECT COUNT(*) FROM question_exposure').fetchone()[0]==0
@@ -138,13 +138,20 @@ def test_displayed_note_controls_independent_review_credit(database,note):
     assert database.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0]==int(note is None)
 
 
-def test_latest_empty_note_is_not_replaced_by_older_note_and_freezes(database):
+def test_latest_empty_note_is_not_replaced_by_older_note_and_freezes(database, monkeypatch):
     old=old_question(database,'older-hint')
     first=draw_daily_batch(database,local_today(),1,0,{},'first','')
     task=first['task_ids'][0]
     now=datetime.now(UTC)-timedelta(seconds=1)
     start_attempt(database,task,'web',now)
     submit_code(database,Submission(task,'empty-latest',now,'web',code_self_result='cannot_solve'))
+    later_time = now + timedelta(days=2)
+    class LaterClock:
+        @staticmethod
+        def now(tz=None):
+            return later_time.astimezone(tz)
+    monkeypatch.setattr('app.plugins.today.tasks.datetime', LaterClock)
+    monkeypatch.setattr('app.plugins.today.current_practice.datetime', LaterClock)
     second=draw_daily_batch(database,local_today(),1,0,{},'second','first')
     later=second['task_ids'][0]
     assert read_previous_note(database,later)['note'] is None
@@ -171,7 +178,7 @@ def test_daily_context_and_notes_survive_full_backup_and_disabled_today(tmp_path
     with TestClient(app) as client:
         task=batch['task_ids'][0]
         assert '可用模块' in client.get('/').text
-        assert '旧题' in client.get(f'/practice/{task}').text
+        assert '复习题' in client.get(f'/practice/{task}').text
         result=client.post(f'/api/tasks/{task}/previous-note',headers={'X-Requested-With':'learning-practice'})
         assert result.status_code==200,result.text
         assert result.json()['note']=='retained-prior-hint'

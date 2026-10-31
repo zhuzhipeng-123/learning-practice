@@ -35,8 +35,10 @@ def seed_ten_days(connection, today, monkeypatch):
     publish_snapshot(connection, 'source-code', '1', '1', blocks(), [draft()], 'v1')
     for offset in range(10):
         day = today - timedelta(days=9-offset)
-        plan = create_daily_plan(connection, day, 1, 0, {}, f'day-{offset}')
-        task = plan['tasks'][0]['id']
+        from app.learning.task_allocation import add_tasks
+        plan = create_daily_plan(connection, day, 0, 0, {}, f'day-{offset}')
+        question = connection.execute('SELECT id FROM question').fetchone()[0]
+        task = add_tasks(connection, plan['plan_id'], [question], 'daily', f'task-{offset}')['created_task_ids'][0]
         now = datetime.combine(day, datetime.min.time(), UTC) + timedelta(hours=8)
         start_attempt(connection, task, 'daily', now)
         submit_code(connection, Submission(task, f'answer-{offset}', now, 'daily', code_self_result='can_solve'))

@@ -101,7 +101,7 @@ def test_code_cannot_solve_completes_and_enters_review(
     assert database.execute("SELECT status FROM task").fetchone()[0] == "completed"
 
 
-def test_theory_submission_is_saved_without_auto_review(
+def test_theory_submission_enters_consolidation_without_retroactive_credit(
     database: sqlite3.Connection,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -122,22 +122,27 @@ def test_theory_submission_is_saved_without_auto_review(
     )
 
     assert result["evaluation_status"] == "pending"
-    assert result["review_membership_changed"] is False
+    assert result["review_membership_changed"] is True
     assert database.execute("SELECT answer_text FROM attempt").fetchone()[0] == "my answer"
-    assert database.execute("SELECT COUNT(*) FROM review_round").fetchone()[0] == 0
+    assert database.execute("SELECT COUNT(*) FROM review_round").fetchone()[0] == 1
+    assert database.execute("SELECT review_round_id FROM attempt").fetchone()[0] is None
+    assert database.execute("SELECT COUNT(*) FROM valid_review_pass").fetchone()[0] == 0
     add_question_to_review(database, question_id, "explicit_click", now)
     assert database.execute("SELECT COUNT(*) FROM review_round").fetchone()[0] == 1
 
 
-def test_review_requires_five_passes_and_strictly_more_than_seven_days(
+def test_legacy_review_requires_five_passes_and_strictly_more_than_seven_days(
     database: sqlite3.Connection,
 ) -> None:
     question_id = seed_question(database, "theory")
     basis_id = database.execute("SELECT review_basis_id FROM question_version").fetchone()[0]
     start = datetime(2026, 9, 1, 0, tzinfo=UTC)
-    round_id = add_question_to_review(database, question_id, "explicit_click", start)
-    plan = create_daily_plan(database, date(2026, 9, 1), 0, 1, {}, "review-plan", 1)
-    task = plan["tasks"][0]
+    from tests.learning_fixtures import review
+    round_id = review(database, question_id, start)
+    from app.learning.task_allocation import add_tasks
+    plan = create_daily_plan(database, date(2026, 9, 1), 0, 0, {}, "review-plan", 1)
+    task_id = add_tasks(database, plan["plan_id"], [question_id], "review", "legacy-task")["created_task_ids"][0]
+    task = database.execute("SELECT * FROM task WHERE id=?", (task_id,)).fetchone()
 
     offsets = [0, 1, 2, 3, 7]
     attempt_ids = []

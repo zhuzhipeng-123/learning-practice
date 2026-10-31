@@ -90,6 +90,9 @@ def configure_pages(templates):
         rounds = [dict(row) for row in rounds]
         for item in rounds:
             item['suggestion'] = by_round.get(item['id'])
+            if (item['suggestion'] and item['suggestion'].get('phase') == 'maintenance'
+                    and item['suggestion']['group'] == 'upcoming'):
+                item['status'] = 'maintenance'
         if view == 'suggested':
             rounds = [item for item in rounds if item['status']!='active' or
                       (item['suggestion'] and item['suggestion']['group'] in {'due','later_today','waiting','today_complete'})]

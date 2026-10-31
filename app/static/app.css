@@ -102,9 +102,10 @@ html,body{max-width:100%;}article,.panel,.task-row,.dashboard-columns{min-width:
 
 /* Keep everyday actions visible; completed work and diagnostics expand on demand. */
 .task-state{display:inline-block;font-size:12px;font-weight:600;color:#52655b;padding:2px 8px;background:#f1f4f2;border-radius:4px}
-.task-state.is-complete{color:#28644e;background:#e5f2e9}.task-completed{border-left:3px solid #b6d4bf;padding-left:14px;opacity:.85}
+.task-state.is-new{color:#52655b;background:#edf4ef}.task-state.is-complete{color:#1c583b;background:#dcefe2;font-size:14px;font-weight:700}.task-completed{border-left:4px solid #42815a;padding-left:14px;background:#f3f9f5}
 .completed-tasks{margin-top:18px;padding:12px 16px;background:#f5f8f5;border:1px solid var(--line);border-radius:8px}
 .completed-tasks>summary{color:#28644e;font-weight:600;cursor:pointer}.review-details{margin:8px 0;font-size:13px}.review-details>summary{color:#6b786f;cursor:pointer}
+.previous-note-disclosure,.practice-tools{margin:18px 0}.previous-note-disclosure>summary,.practice-tools>summary,.mastery-choice>summary{cursor:pointer;color:#52655b;font-size:13px}.practice-tools{padding:14px 16px;border:1px solid var(--line);border-radius:8px}.practice-tools[open]>summary{margin-bottom:16px}.mastery-choice .practice-mastery{margin-top:10px}
 .review-question{font-weight:600}.review-details p{font-weight:400}.review-pagination{margin-top:14px}
 #published-questions>summary{font-weight:600;margin-bottom:12px}#published-questions form{display:flex;flex-wrap:wrap;align-items:end;gap:12px}#published-questions form label{margin:0}
 #source-update>summary,.review-filters>summary{cursor:pointer;font-weight:600}

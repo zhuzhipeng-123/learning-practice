@@ -31,7 +31,8 @@ def find_new_originals(
         "FROM question q JOIN question_version v ON v.id=q.current_version_id "
         "WHERE q.source_kind='feishu' AND q.source_status='active' "
         "AND v.material_status IN ('complete','verified','text_complete') "
-        "AND (?=0 OR q.first_submitted_at IS NULL) "
+        "AND (?=0 OR (q.first_submitted_at IS NULL AND NOT EXISTS (SELECT 1 FROM review_round r "
+        "WHERE r.question_id=q.id AND r.status='active'))) "
         "AND (? IS NULL OR q.question_type=?) "
         "AND NOT EXISTS (SELECT 1 FROM task t WHERE t.question_id=q.id "
         "AND t.status IN ('pending', 'in_progress'))",

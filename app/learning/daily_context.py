@@ -53,13 +53,24 @@ def daily_contexts(connection, tasks, *, use_receipts=True):
             'has_note': bool(prior and prior['has_note'] and not note_unavailable), 'note_unavailable': note_unavailable,
             'activity_date': prior['activity_date'] if prior else None,
             'version_changed': bool(prior and prior['question_version_id'] != task['question_version_id'])}
+        if snapshot and snapshot.get('selection_policy'):
+            result[task['id']].update({key: snapshot[key] for key in ('selection_policy', 'review_round_id') if key in snapshot})
     return result
 
 
-def freeze_daily_contexts(connection, task_ids):
+def freeze_daily_contexts(connection, task_ids, *, selected=None):
     tasks = connection.execute('SELECT * FROM task WHERE id IN (SELECT value FROM json_each(?))',
                                (json.dumps(task_ids),)).fetchall()
-    return daily_contexts(connection, tasks, use_receipts=False)
+    contexts = daily_contexts(connection, tasks, use_receipts=selected is not None)
+    if selected is not None:
+        choices = {row['id']: row for row in selected}
+        for task in tasks:
+            row = choices.get(task['question_id'])
+            if row is None:
+                continue
+            contexts[task['id']].update(kind='new' if row['is_new'] else 'old', selection_policy='due-review-v2',
+                                        review_round_id=row.get('review_round_id'))
+    return contexts
 
 
 def composition(contexts, old_percent=40):

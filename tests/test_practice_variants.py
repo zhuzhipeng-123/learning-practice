@@ -41,7 +41,7 @@ def test_variants_keep_provenance_and_originals_and_use_normal_submission(databa
         assert value['task_completed']
     assert heatmap(database, local_today(), 'daily')['activities'] == 0
     assert heatmap(database, local_today(), 'free_practice')['activities'] == 2
-    assert database.execute("SELECT COUNT(*) FROM review_round WHERE status='active'").fetchone()[0] == (2 if kind == 'code' else 0)
+    assert database.execute("SELECT COUNT(*) FROM review_round WHERE status='active'").fetchone()[0] == 2
     original_ids = [r[0] for r in database.execute("SELECT id FROM question WHERE source_kind='feishu'")]
     for key in original_ids:
         database.execute("UPDATE question SET source_status='source_deleted' WHERE id=?", (key,))

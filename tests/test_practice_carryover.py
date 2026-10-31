@@ -91,13 +91,18 @@ def test_abandonment_keeps_an_unsubmitted_question_new(database, kind, started):
     assert batch['daily_contexts'][task_id]['kind'] == 'new'
 
 
-def test_abandoning_a_previously_practiced_question_preserves_its_history(database):
+def test_abandoning_a_previously_practiced_question_preserves_its_history(database, monkeypatch):
     pool(database, 1, 'code')
     first = draw_daily_batch(database, local_today(), 1, 0, {}, 'old-prior', '')
     task_id = first['task_ids'][0]
     now = datetime.now(UTC)
     start_attempt(database, task_id, 'web', now)
     submit_code(database, Submission(task_id, 'old-submission', now, 'web', code_self_result='can_solve', note='Saved note'))
+    class DueClock:
+        @staticmethod
+        def now(tz=None):
+            return (now + timedelta(days=2)).astimezone(tz)
+    monkeypatch.setattr('app.plugins.today.tasks.datetime', DueClock)
     second = draw_daily_batch(database, local_today(), 1, 0, {}, 'old-pending', 'old-prior', old_percent=100)
     before = [tuple(row) for row in database.execute('SELECT * FROM attempt')]
     first_submitted = database.execute('SELECT first_submitted_at FROM question').fetchone()[0]
@@ -272,7 +277,7 @@ def test_abandonment_and_recovery_receipts_survive_a_complete_backup(database, t
     with sqlite3.connect(destination/'learning.db') as restored:
         after = {table: [tuple(row) for row in restored.execute(f'SELECT rowid,* FROM "{table}" ORDER BY rowid')]
                  for table in tables}
-    assert len(tables) == 65 and before == after
+    assert len(tables) == 66 and before == after
 
 
 def test_archive_and_explicit_queue_commands_remain_available_without_entry_plugins(tmp_path, monkeypatch):

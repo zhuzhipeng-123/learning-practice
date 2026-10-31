@@ -10,6 +10,7 @@ from app.learning.review import (
     independent_pass_facts,
     review_instant,
 )
+from app.learning.review_schedule import schedule_states
 
 ALGORITHM = 'review-suggestion-v1'
 INTERVAL_DAYS = (1, 3, 7, 14)
@@ -67,14 +68,16 @@ def _suggestions(connection, now):
         if item['task_status'] not in {'pending','in_progress'} or item['plan_date']>local_date(now).isoformat():
             item['draft_id'] = None
         conflicts[row['question_id']].append(item)
+    schedules = schedule_states(connection, now=now, round_ids=[row['id'] for row in rounds])
     result = [_one(connection, dict(row), by_round[row['id']], passes[row['id']],
-                   exposures.get(row['question_id'], []), conflicts[row['question_id']], facts, now) for row in rounds]
+                   exposures.get(row['question_id'], []), conflicts[row['question_id']], facts, now,
+                   schedules.get(row['id'])) for row in rounds]
     ranks = {'due':0, 'later_today':1, 'waiting':2, 'today_complete':3, 'upcoming':4}
     return sorted(result, key=lambda row: (ranks[row['group']], not row['needs_reinforcement'],
                                           row['suggested_at'], row['review_round_id']))
 
 
-def _one(connection, row, attempts, passes, exposures, conflicts, facts, now):
+def _one(connection, row, attempts, passes, exposures, conflicts, facts, now, schedule=None):
     attempts.sort(key=lambda item: (item[0], item[1]))
     latest_success = latest_failure = latest_pending = None
     latest_state = decisive_state = None
@@ -122,6 +125,11 @@ def _one(connection, row, attempts, passes, exposures, conflicts, facts, now):
     if exposure_end:
         suggested = max(suggested, exposure_end)
     today_pass = local_date(now).isoformat() in dates
+    if schedule:
+        suggested = review_instant(schedule['due_at'])
+        today_pass = schedule['today_pass']
+        reason = ('已毕业，按低频维护日期安排。' if schedule['phase'] == 'maintenance' else
+                  f"巩固中，当前连续{schedule['streak_count']}个独立通过日期；按本次表现安排下次复习。")
     blocker = None
     action_url = None
     label = ''
@@ -134,8 +142,9 @@ def _one(connection, row, attempts, passes, exposures, conflicts, facts, now):
             row['source_kind']=='derived' and not row['has_reference']):
         blocker, label = 'material', '材料暂不可练，请核对本轮依据与参考。'
         action_url = f"/questions/{row['question_id']}/history"
-    elif latest_state in {'pending', 'reference'} and latest_pending is not None:
-        blocker = latest_state
+    elif ((schedule and schedule['blocker'] in {'pending', 'reference'}) or
+          (not schedule and latest_state in {'pending', 'reference'} and latest_pending is not None)):
+        blocker = schedule['blocker'] if schedule else latest_state
         label = '最新作答等待采用评价。' if blocker=='pending' else '最新评价依据不足，请核对参考。'
         action_url = f"/questions/{row['question_id']}/history"
     elif today_pass:
@@ -150,4 +159,11 @@ def _one(connection, row, attempts, passes, exposures, conflicts, facts, now):
                reason=reason, eligible_now=eligible, blocker=blocker, blocker_label=label, action_url=action_url,
                group=group, valid_date_count=k, valid_dates=sorted(dates), needs_reinforcement=failure_last,
                future_exposure_count=future, today_pass=today_pass)
+    if schedule:
+        row.update({key: schedule[key] for key in ('phase', 'streak_count', 'required_successes',
+            'last_gap_days', 'next_interval_days', 'activated_at', 'graduated_at', 'policy_version', 'algorithm')})
+        row['historical_valid_date_count'] = k
+        row['valid_date_count'] = schedule['streak_count']
+        row['valid_dates'] = schedule['success_dates']
+        row['needs_reinforcement'] = schedule['latest_result'] == 'failure'
     return row

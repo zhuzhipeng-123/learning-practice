@@ -163,6 +163,7 @@ function syncUnableChoice() {
     hint.textContent = proficient ? '已选熟练；如需提交不会，请先调整掌握程度。' : '';
     hint.hidden = !proficient;
   }
+  if (proficient) document.querySelector('#mastery-choice')?.setAttribute('open', '');
 }
 document.querySelector('#mastery-level')?.addEventListener('change', syncUnableChoice);
 syncUnableChoice();
@@ -172,7 +173,6 @@ if (pendingSubmission) offerSubmissionRecovery(pendingSubmission);
 for (const button of document.querySelectorAll("[data-code-result]")) {
   button.addEventListener("click", () => {
     const level = document.querySelector('#mastery-level')?.value || null;
-    if (button.dataset.codeResult === 'cannot_solve' && !level) { show('请先选择当前掌握程度。'); return; }
     submit(`/api/tasks/${taskId}/code-submit`, {
       code_self_result: button.dataset.codeResult, note: document.querySelector("#note").value,
       mastery_level: level
@@ -205,7 +205,10 @@ function actionMastery() {
   const refresh=() => {
     const pending=learningStore.get(requestKey);
     button.textContent=pending ? '恢复上次掌握程度保存' : '保存掌握程度';
-    if (pending || tabLearningStore.get(draftKey)) document.querySelector('#mastery-options')?.setAttribute('open', '');
+    if (pending || tabLearningStore.get(draftKey)) {
+      document.querySelector('#mastery-options')?.setAttribute('open', '');
+      document.querySelector('#practice-tools')?.setAttribute('open', '');
+    }
     if (status) {
       status.textContent=pending
         ? '上次保存结果未确认。点击恢复会提交原选择；当前新选择暂不提交。'
@@ -282,6 +285,9 @@ if (learningStore.get(reviewRequestKey)) {
   const button = document.querySelector('#enter-review');
   if (button) button.textContent = '恢复上次加入复习请求';
   document.querySelector('#review-only-options')?.setAttribute('open', '');
+  const reviewOptions = document.querySelector('#review-only-options');
+  if (reviewOptions) reviewOptions.hidden = false;
+  document.querySelector('#practice-tools')?.setAttribute('open', '');
 }
 action("#enter-review", async () => {
   const conflict = document.querySelector('#review-basis-choice');
@@ -338,7 +344,7 @@ action("#correct-evaluation", async button => {
 async function refreshEvaluationState() {
   try {
     const html = new DOMParser().parseFromString(await requestText(location.pathname), 'text/html');
-    for (const id of ['evaluation-summary','review-credit','evaluation-job-state']) {
+    for (const id of ['evaluation-summary','review-credit','evaluation-job-state','review-membership']) {
       const current = document.getElementById(id), updated = html.getElementById(id);
       if (current) { current.textContent = updated?.textContent || ''; current.hidden = !updated; }
     }
