@@ -1104,7 +1104,7 @@ git diff --check
 - 最终门槛曾失败：991通过/5失败/6清理错误（460.55秒），全部指向Windows启动器。本机Get-NetTCPConnection未筛状态时能返回活跃端口及正确PID，但State为0/null；按Listen查询为空，导致Status误报、Stop漏停以及外部占用时误建host。没有把网络服务未运行当作既成事实，HTTP健康和进程/事件记录均证明实际服务在运行。最小修复只在service.ps1统一端口占用识别：正常Listen，或未知状态且owner PID>0/RemotePort=0，均保守认为端口已有归属，再按既有精确项目/命令行规则操作。外部进程仍拒绝Start/Stop，不新增事件。
 - 新增PowerShell提供程序shim明确复现未知状态并验证同PID复用、Status、Stop、外部拒绝；七项真实Windows测试79.35秒通过，随后修正测试raw字符串警告并用-W error重跑全部。先前遗留的合成子服务只通过已核对各自路径和端口的修复启动器清理，保存旧脚本；没有操作正式8000。正式启动器单文件同步前核对旧hash并备份，修复后Status成功，原服务PID保持，不重启不迁移。新wheel SHA-256=a50bdb2de3ff71b4a8c5d964a094d13b44da326c985e863e0a6dd99659a9a8c9，225文件与正式目录/独立安装一致，13读取、合成毕业和66表恢复通过（layout-final-installed-result.json）。
 
-### 2026-10-31 跨入口逻辑对抗审核（隔离验收通过，未加载正式）
+### 2026-10-31 跨入口逻辑对抗审核（隔离验收及授权正式加载通过）
 
 - 审核完成后用户明确授权“没有问题就可以提交”。仅本地提交本轮已验证修复及相关文档/回归；提交前复核13文件范围、验收日志、225份安装包源码一致性及暂存区，不包含私有配置、运行数据或备份。不push，不将提交授权扩展为正式目录同步或8000重启。
 - 用户要求多角度对抗性审核。沿实际调用链复核复习调度、首次学习入口、冻结版本、迟到评价、提示曝光、同题占用、幂等重放、跨天续练、完整备份与安装包。复现两个根因：面试add_turn保存user回答后设first_submitted_at及task完成，却没有复习轮，导致此题离开新题池后也不属于到期复习候选；已完成task上的活跃面试没有被每日抽题、复习开始和面试选题统一排除，能创建并行同题任务/会话。代码与八股均受影响，不将代码阅读推测当作已复现缺陷。
@@ -1114,6 +1114,10 @@ git diff --check
 - 重新构建wheel SHA-256=`a72a761a9091540320dfe2dd750374ebb3b46fa844f5bf40a5af2209e10b4100`，225份app/scripts与源码及独立环境逐字节一致；13个HTTP读取、真实合成毕业、首次面试入库及占用拒绝、66表恢复通过。安装验收最初误选material不完整的合成八股题而不能分配，改按真实可练材料约束选择后通过，未为夹具问题改应用逻辑。无新增依赖、schema变更或页面布局，本轮不冒称新做浏览器视觉验收。
 - 最终静止应用源码，`pytest -q -W error --basetemp=.runtime/review-audit-final-complete`：1018项全量通过（352.89秒）；15组Node、Ruff、README唯一ID/锚点和`git diff --check`通过。最终日志`.runtime/review-audit-final-complete.log`、`review-audit-node-final.json`；未将前一版1010项或初始失败计作本版最终验收。
 - 正式库仅只读统计“已结束面试的飞书原题且从无任何复习轮”，结果0；这不覆盖所有派生题和其他历史状态，也不代表已对真实数据补救。正式目录保持原本地提交及干净状态，8000不重启，未改真实记录、未回填旧回执、未运行真实飞书/Agnes或在线基准，审核验收阶段未commit/push。证据保存在ignored `.runtime/review-audit-*`、`review_audit_http.py`及`review_audit_installed_verify.py`。加载需要独立授权和新鲜备份演练。
+
+- 用户随后明确授权“最后同步代码重启服务”。使用正式v31匹配代码导出新鲜完整备份`pre-interview-audit-20261031T055747Z/learning-v31.zip`，SHA-256=`c76ad10273056507ef2a27cf4a51fe89db98db6a561ee745a48a8dcea1c548a3`；全新目录恢复66表及rowid一致，拟加载代码读取恢复副本9入口后仍全部一致。没有把正式数据当作合成功能验收。停机前与停机后均复核原基线，活动模型/对齐/自由批次/同步为零；保留旧源码精确文件备份。
+- 正式main从9a040af以`merge --ff-only`快进至已验收的f920385，仅13个相关文件，无私有配置/数据/备份同步。正式editable环境和fsrs6.3.2核对通过，无依赖安装或schema迁移。原启动器记录明确stop、旧进程退出及新host/server事件；新监听仅127.0.0.1，实际父进程链到WmiPrvSE.exe，不附着本次终端生命周期。15个HTTP入口和26份静态资源逐字节匹配，66张表及rowid与新鲜备份完全相同，包含题单、attempt、评价、复习策略、原回执和历史版本；未回填任何旧面试记录。
+- 加载后完整备份SHA-256=`cd3bca9adcc33d89a385f5773f71b6b1a63e5035b8b53268f257e52fe05483b3`，另一个新目录恢复66表及rowid一致。正式目录构建wheel SHA-256=`6c3f573b697addaccea094adc2f7aebeef6dd8fb694f14181a2b98555501db0f`，225份app/scripts与正式源码和独立安装逐字节相同，13入口、合成毕业、面试首答入库/活跃会话防重及66表恢复通过。未变文件的checkout换行符导致wheel与worktree原wheel字节不同，按正式来源重新构建并验证，没有改写无关应用文件。未操作浏览器草稿，未运行真实飞书/Agnes、在线基准或push；后续仅同步加载记录文档并本地提交。证据`.runtime/review-audit-production-state.json`、`review-audit-main-installed-result.json`。
 
 ## 11. 2026-09-28 综合评审与执行契约
 

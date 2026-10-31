@@ -19,9 +19,15 @@ authorization.
 The final worktree passed 1,018 Python tests (352.89 seconds), all 15 Node groups
 and Ruff. Twenty-one new adversarial cases, code/theory HTTP flows, 225 matching
 installed files and a full 66-table/rowid restore passed. Schema remains v31.
-The official checkout/service was not updated; no historical backfill or real
-source/model work ran. The user subsequently authorized a local commit of this
-verified revision. Do not push or load the official service under that authorization.
+The verified revision was committed locally as f920385. The user then separately
+authorized formal loading on October 31. A fresh v31 full backup, restored-copy
+rehearsal and nine reads passed; the official checkout fast-forwarded to the
+verified commit and the Windows WMI launcher restarted the 127.0.0.1:8000 service.
+Fifteen HTTP reads and 26 byte-matched assets passed. All 66 tables and rowids
+remained identical; schema stays v31 with no historical backfill. The post-load
+full backup restored identically. A main-checkout wheel passed 225 matching files,
+13 installed reads, graduation and interview checks, and 66-table restoration.
+No real source/model work or push ran; browser drafts were not operated on.
 
 ## October 31 layout review and local closeout
 
