@@ -274,3 +274,31 @@ def test_unknown_tcp_state_reuses_own_service_and_refuses_foreign_owner(launcher
     finally:
         foreign.terminate()
         foreign.wait(timeout=5)
+
+
+def test_junction_entry_reuses_canonical_project_service(launcher):
+    root, _port, command, run, health, _events = launcher
+    alias = root.with_name('legacy entry 中文')
+    env = {**os.environ, 'JUNCTION_ENTRY': str(alias), 'JUNCTION_TARGET': str(root)}
+    created = subprocess.run([POWERSHELL, '-NoProfile', '-Command',
+                              'New-Item -ItemType Junction -Path $env:JUNCTION_ENTRY -Target $env:JUNCTION_TARGET'],
+                             env=env, capture_output=True, timeout=10, check=False)
+    assert created.returncode == 0, created.stderr
+
+    def through_alias(action):
+        args = command(action)
+        args[5] = str(alias / 'scripts/service.ps1')
+        return subprocess.run(args, capture_output=True, timeout=35, check=False)
+
+    try:
+        assert run('Start').returncode == 0
+        original = health()['pid']
+        assert through_alias('Status').returncode == 0
+        assert through_alias('Start').returncode == 0
+        assert health()['pid'] == original
+        assert through_alias('Stop').returncode == 0
+        assert run('Status').returncode != 0
+        assert through_alias('Start').returncode == 0
+        assert run('Status').returncode == 0
+    finally:
+        alias.rmdir()

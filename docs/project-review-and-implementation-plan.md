@@ -1,3 +1,5 @@
+> **Historical design and verification ledger — November 4, 2026:** Current scope and rules are in AGENTS.md and README.html. P/D batches are complete. Wiki/career products were removed; their specifications below do not authorize rebuilding them. Old expiry, graduation and reminder rules are superseded by the current rules.
+
 # 项目综合评审与分批实施方案
 
 更新：2026-10-30。当前状态：**24批P/D队列及后续历史修订已有独立验收记录。最新到期复习、毕业维护与练习操作修订通过隔离验收，源码与正式8000均为schema v31，10月31日授权加载及历史数据核对通过。本轮实际规则与证据见第10.3节末尾，取代早期同主题设计；历史批次记录不代表当前所有功能仍启用。**
@@ -1119,6 +1121,35 @@ git diff --check
 - 正式main从9a040af以`merge --ff-only`快进至已验收的f920385，仅13个相关文件，无私有配置/数据/备份同步。正式editable环境和fsrs6.3.2核对通过，无依赖安装或schema迁移。原启动器记录明确stop、旧进程退出及新host/server事件；新监听仅127.0.0.1，实际父进程链到WmiPrvSE.exe，不附着本次终端生命周期。15个HTTP入口和26份静态资源逐字节匹配，66张表及rowid与新鲜备份完全相同，包含题单、attempt、评价、复习策略、原回执和历史版本；未回填任何旧面试记录。
 - 加载后完整备份SHA-256=`cd3bca9adcc33d89a385f5773f71b6b1a63e5035b8b53268f257e52fe05483b3`，另一个新目录恢复66表及rowid一致。正式目录构建wheel SHA-256=`6c3f573b697addaccea094adc2f7aebeef6dd8fb694f14181a2b98555501db0f`，225份app/scripts与正式源码和独立安装逐字节相同，13入口、合成毕业、面试首答入库/活跃会话防重及66表恢复通过。未变文件的checkout换行符导致wheel与worktree原wheel字节不同，按正式来源重新构建并验证，没有改写无关应用文件。未操作浏览器草稿，未运行真实飞书/Agnes、在线基准或push；后续仅同步加载记录文档并本地提交。证据`.runtime/review-audit-production-state.json`、`review-audit-main-installed-result.json`。
 
+### 2026-10-31 每次练习保存与对应位置核查（通过，无业务代码修改）
+
+- 用户希望确认每次保存真正落盘且落到正确任务/题目位置。按UI输入→HTTP→原子事务→独立磁盘连接→历史回链→完整恢复逐层核对，不把先前安装或页面200当作新证据。真实库仅使用SQLite `mode=ro`、`query_only`和读取事务，正文/备注只在内存比较，输出计数和一致性结果；没有在页面展开或输出真实答文，也没有写入曝光。
+- 检查快照中27次提交、9份非空备注、2份非空答文和1条面试本人回答；27份submit和1份interview_turn回执目标全部存在。SQLite integrity=ok、外键违规0；14项归属/状态检查0异常，包括attempt/task/question_version对应、面试冻结版本、程度与依据/attempt、评价目标类型、已完成却无学习事实、已提交却未完成、首交时间缺失、重复采用评价及同任务重复提交。36条未提交attempt不当成丢失或已完成，它们包括打开页面建立的未完成记录。与最近加载后备份对比，26次原提交的id/task/version/输入/结果/时间等不可变字段及2条对话逐条相同；未泛化为对硬件故障或未来操作的绝对保证。
+- 新增`tests/test_save_integrity.py`22项：3种origin×4种提交方式，分别关闭整个TestClient服务生命周期后用SQLite只读连接核对精确字段，再启动新生命周期并显式读回/检查历史链接；两个同名题用不同稳定身份，不能串题或因同标题合并。4种提交在idempotency回执末端插入故障，确认所有66表学习写入一起回滚，修复故障后按原key只保存一次；并发重复/不同题混合保存、源版本变化、两场面试与代码自评归属均通过。首轮22项12.88秒通过，随后仅清理新增测试的未使用import并重排；最终`pytest -q -W error --basetemp=.runtime/save-integrity-full`1040项通过，333.59秒。
+- Tabbit实际隔离服务随机端口、独立合成目录、空AGNES key、来源启动空列表且外部socket禁止；每日/自由/复习代码和八股6条正常/明确不会流程，输入中文/换行/HTML字面量/emoji，保存、页面重开、显式读回、题目历史正确task链接均通过。明确不会的未提交答文仍是草稿，不进入已存answer_text；备注独立保存。
+- 代码/八股各1条在route.fetch确认服务器200并取得已存attempt后主动abort响应，前端保留原key和payload，再输入较新草稿。核对隔离脚本路径、venv wrapper及子进程父子关系后终止测试Python子进程，以同一测试数据/端口重启；重载页面和原key恢复后每题仍仅1条提交，原内容不被新草稿覆盖，较新回答/备注保留。代码面试“发送并继续”在模型未配置409时本人回答已存，随后自评存到对应task；八股面试本人回答响应丢失，原turn恢复且新草稿重载后仍在。共10个浏览器场景，与数据库逐项比对内容、origin、version、task/session和回执目标，完整备份在新目录恢复66表及rowid完全一致。
+- 第一次浏览器正常提交已完成并reload，测试脚本此时再取response.json触发工具响应体不可用；先只读检查页面completed、show-saved存在且pending=null，随后改按页面及显式保存读取验证，未重发该提交。主动3处响应中断和1次模型未配置409留存为预期故障，不冒称零网络失败；应用pageerror为0。两个自有标签关闭、finish forcedCleanup=false；隔离服务按身份停止，正式8000和用户已有浏览器草稿不操作。
+- 15组Node、Ruff、README唯一ID/锚点和diff检查通过；正式目录225份app/scripts与已加载安装包逐字节一致，正式Git干净且health正常，确认本轮未改服务文件。证据：`.runtime/save-integrity-production-readonly.json`、`save-integrity-first.log`、`save-integrity-full.log`、`save-integrity-node.json`、`save-browser-regular-verified.json`、`save-browser-restart-recovery.json`、`save-browser-interview.json`、`save-integrity-browser-verified.json`、`save-integrity-browser-full.zip`。所有合成内容/备份和运行脚本保持ignored，不进入提交。没有发现需要改动的应用保存逻辑，schema仍31，无新依赖、正式重启或真实飞书/Agnes调用；新增回归及文档未自动commit/push。
+
+### 2026-11-02 每晚四项评分（隔离实现，正式启用待授权）
+
+- 用户确认每晚23:30，运动/学习/生活/享受各0–10整数，备注，按日查看；后续明确要求原生小窗口只有保存按钮、网页记录醒目且简洁。实现单个保存按钮，关闭保留本地私有草稿，页面主导航“每日评分”，同页表单与默认可见记录，不做总分/图表，不替换reflection或学习事实。提醒由Windows任务直接pythonw启动Tk窗口，不依赖Codex或HTTP服务；已保存日期不再提醒，睡眠/关机后可运行时补最近一晚，不假装关机时能弹窗。
+- schema32仅新增常驻daily_checkin表，四项SQLite整数/范围约束，日期+revision唯一，更新追加版本且禁止UPDATE/DELETE/REPLACE。原子CAS与冻结幂等回执共用网页和原生窗口，失败保留输入；旧回执恢复先于可变版本检查。learning登记所有权，业务插件缺席时仍可完整备份。原生草稿为未提交输入，独立存于数据目录checkin-drafts，不冒充已存评分。
+- 网页最初断响应恢复后较新草稿base_revision仍0，刷新会导致额外409；真实浏览器先复现，再补同步已恢复revision。修复后先恢复原请求、较新输入/刷新保留、再次保存及另一个旧窗口409均通过。实测320/389/1024/1280无整页溢出。第一次宽度探测遇任务闲置释放而新开about:blank，作废；重新取得原评分页并先核对URL后通过。原生窗口通过Computer Use目视核对仅一个保存按钮；预览数据/用户输入保留在隔离目录，不自动写入正式评分。
+- Windows计划任务按项目路径hash命名，当前用户Interactive/Limited、每日23:30、StartWhenAvailable，不保存密码、不提权、无新依赖；任务可跨日并行但同日窗口持有文件锁防重复。实际注册与移除演练通过；第一次检查误用空LASTEXITCODE而误报失败，随后核对实际任务Ready、目标pythonw和触发器并移除，未重复安装正式任务。正式提醒尚未注册。
+- 网页打不开的本次根因有Windows原始事件支持：10月31日23:05:25 User32/1074由开始菜单启动关闭电源；服务23:05:26以1073807364退出，23:05:35 EventLog6006，23:05:41 Kernel-General13确认关闭。11月2日9:19:25开机，9:32:39再次手动启动；目前健康。此前只知道外部终止，不能凭退出码归罪Codex。用户优先保持手动双击启动，未添加登录自启；启动后不依赖浏览器/Codex，关机/注销需下次重开，不添加自动重载变更源码。
+- 新增checkin专项14例（包括v31迁移失败全事务回滚），原保存22例保持。首轮1049通过/3失败，都是旧v31 schema登记和66表断言，按新增32/67更新并保持原逐行保护。中间1052全量通过347.97秒；最终结果另记。之后仅新页面重试修正及原生错误日志/任务多实例设置调整，52项定向及15组Node/Ruff通过。
+- 新鲜v31完整备份`pre-checkin-20261102T145635Z/learning-v31.zip` SHA-256=`57df2a04841ea9d9b756ebd0e9491c8ba57543b25558cd91bc709002055afaa8`，仅正式库只读导出；恢复副本升级后66张历史表逐行/rowid保留，仅schema新增32和learning所有权修订，新增评分表；7读取通过，v32完整备份新目录恢复67表一致。首轮演练脚本误认plugin_registry列位置，升级后断言报TypeError；修正按列名取下标、重新新鲜备份恢复演练通过，未改正式库。
+- 最终wheel SHA-256=`6c7fc1ec1bddfc7b91be9889e345d175327e7c9142da97ea9cc4b0aca142d57a`，231份app/scripts与独立安装逐字节一致，14读取、合成评分保存、原毕业/面试防重和67表恢复通过。证据`.runtime/checkin-*.json`、`checkin-*.log`、`checkin-task-rehearsal.xml`；所有真实备份、预览输入及合成数据保持ignored。没有正式迁移、停启或push；既有未提交保存核查文档/22例保留，未覆盖或自动提交。
+
+- 用户随后要求可自行调整时间，并从23:30改为晚上23:00；最终新增checkin_reminder常驻设置表，同属尚未加载的schema32，最终表数68。网页折叠提醒设置、保存时原子CAS/幂等登记偏好，再串行应用最新偏好到Windows任务，旧回执不能倒改新时间；OS应用失败返回scheduled=false并明确显示，Windows错误另记日志。原生窗口按已保存时间决定迟到提醒对应哪一天，不把时间写死。默认23:00，具体可由用户自行修改。
+- 最终1056项全量Python通过304.33秒（checkin-configurable-full.log）、15组Node、Ruff/diff通过；时间默认/修改/重载持久化、模拟OS更新失败的明确反馈通过真实隔离浏览器验证；另在实际Windows调度器23:45→23:46修改验证并删除演练任务，使用与API相同的Windows PowerShell5路径也通过。ps1采用UTF-8 BOM，避免PS5中文解释差异。此前1052/1054为中间版记录，不冒称最终全量。
+- 最终正式v31备份SHA-256=`b76beb278479d042903ca5b9c9aca9fcd12552770d33904252df7b45daccf175`恢复副本保留66张历史表并增加两张新表，68表完整恢复一致。最终wheel SHA-256=`1a975d18400e214253c5b89e3ceb8cf4db5774a250a309f66a41627f4f227199`，231份文件与独立环境一致，14读取、评分及提醒时间保存、原毕业/面试功能、68表恢复通过。正式数据未迁移，正式提醒未安装，正式服务未停启；原生预览草稿留在隔离目录。
+
+- 用户另行明确批准“现在启用”。随后重新只读导出正式v31完整备份`pre-checkin-20261102T151957Z/learning-v31.zip` SHA-256=`4705a1769e71bb7a19fb14eeb6c74a848af0c0ad0f5a9a3e0d8c0c7c83c99077`，恢复副本按最终两表代码升级，66张历史表及rowid保留、68表恢复一致。正式目录原本Git干净；停机前核对实时66表摘要与备份基线一致，停机后再核对，仅同步21个Git差异/新文件，旧文件在本次备份source-before按原路径保留；私有配置/运行数据不复制。原WMI启动器正常停启，正式schema32。13入口/25资源字节匹配，原schema历史与仅learning所有权新增两表/revision+1也逐项核对。第一轮额外只读核对的临时SQLite句柄未关闭导致清理异常，改用closing后核对通过；未影响正式库。
+- 正式Windows任务`LearningPractice-Checkin-2ECB781027851879`，目标是正式venv的pythonw；默认23:00，正常配置API登记revision1并返回scheduled=true。用户已经在原生预览点击保存的一条2026-11-02评分，通过正常API以稳定请求键带入正式记录一次，分数和备注原样保留，非脚本生成的合成评分；正式已有同日记录时不覆盖。实际启动正式任务LastTaskResult=0，因今天已记录而跳过，调度器NextRunTime为2026-11-03 23:00 UTC+8。没有设置网页登录自启。
+- 最后完整备份SHA-256=`f746cb0e2a0bc9e7331aa76c9eddf3b90e8445107a0723c92a30e18f051d2c5a`，新目录恢复68表一致，含已登记提醒和用户当天评分；正式目录重新构建wheel SHA-256=`02f872fc6ad96f8a4027708dee505be1644e3cffce9947183652e6338ba4311e`，231份源码/脚本/资源与独立安装逐字节一致，14读取、评分/提醒设置保存、原毕业/面试防重、68表恢复通过。安装源因原checkout换行符而与worktree wheel字节不同，按正式来源验证，未改写无关应用文件。正式网页健康；隔离HTTP服务停止，旧原生预览窗口已由用户关闭。Tabbit最后收尾时因闲置释放后创建页协议失败，finish无强制清理，未声称已关闭不可取得的旧测试标签；用户原页面不操作。源码及加载文档未自动commit/push。证据`.runtime/checkin-release-state.json`、`checkin-main-installed-result.json`。
+
 ## 11. 2026-09-28 综合评审与执行契约
 
 ### 11.1 结论、用户目标与证据边界
@@ -1821,3 +1852,35 @@ Windows删除必须使用同一PowerShell会话中的原生命令和`-LiteralPat
 3. 全套pytest（警告当错误）、全部Node行为组、Ruff和diff检查通过；测试数量下降必须说明覆盖去向，不以更少测试冒充回归成功。
 4. 构建当前wheel并从仓库外隔离安装：保留console scripts、恢复入口、插件声明、模板/静态资源和fixture可用；已删脚本不在安装包，正常运行不依赖.runtime中的文件。涉及启动器时用隔离端口验证；不启动/停止正式8000。
 5. 第10.3节记录实际删除、保留、待判断、恢复位置、命令与结果。D16再对最终代码完成业务闭环和备份恢复验收。清理范围内的必要操作/验证未完成时标待验收，不能提前收口。
+
+
+## 2026-11-03 项目迁移与临时数据清理（已完成）
+
+正式项目和开发工作区迁至PROJECTS_DIRECTORY，C盘原路径保留为NTFS目录链接；
+桌面“学习练习”快捷方式指向D盘。64,847份保留文件逐一SHA-256对照通过，移除
+2,444,563份合成pytest临时文件（75.94GiB）及已核验的原C盘副本、可再生缓存。
+没有删除学习记录、历史备份、私人配置、Git历史与未提交修改、截图或结果日志。
+
+修复已复现的目录链接入口误判其他进程问题；146项针对性Python、15组Node、
+Ruff和8项真实Windows启动器测试通过。正式15页与27份资源通过；最新全备份
+恢复68表和rowid完全一致。旧历史行和全部旧attempt保持一致；迁移后用户新提交
+带来的两处first_submitted_at更新与实际首次提交匹配，新增学习事实保留，不回退。
+真实Windows测试任务在网页服务关闭时弹窗并保存合成评分与备注，临时任务已移除；
+正式提醒仅保留D盘任务，23:00时间不变，网页仍手动启动。本轮新测试临时目录已清理。
+清理/保留明细、逐文件清单、测试日志、原路径故障复现和新旧备份位于D盘项目旁
+every_DAY-migration-audit；未push，也未安装依赖。
+
+
+## 2026-11-03 目录收拢（单一正式项目已完成，展开副本手动删除待办）
+
+Projects下仅保留every_DAY。364份非忽略开发文件与正式版本一致，仅45份存在
+既有行尾差别；主项目保留全部未提交修改。开发工作区已通过Codex归档并由Git
+移除；旧聊天路径转为主项目兼容入口，不能作为独立工作区递归清理或覆盖恢复。
+59,659份历史维护文件约7.35GiB经内容去重压到1.08GiB，所有唯一字节哈希验证
+通过；实际恢复全部364份开发源文件并逐项校验通过。正式231份app/scripts内容
+保持不变，未重启服务或修改真实学习数据。
+
+42,575份已归档展开副本约3.16GiB由自动审批拒绝删除，仅返回blocked by policy。
+这些副本已集中到maintenance/expanded-copies-pending-delete，待用户手动删除；
+不得误报永久清理完成。主.runtime仅留当前8000日志/事件/锁，旧日志、核查报告、
+原始清单与验证记录分别归入maintenance的子目录，保留真实data及历史备份。

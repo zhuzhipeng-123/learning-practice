@@ -62,7 +62,7 @@ class InterviewCodeRequest(BaseModel):
 
 @router.post('/interviews/{session_id}/code-assessment')
 def interview_code_assessment(session_id: str, body: InterviewCodeRequest, database: Database,
-                              idempotency_key: Annotated[str, Header(alias='Idempotency-Key')]):
+                              idempotency_key: RequestKey):
     from app.learning.interview_assessment import assess_code
     return assess_code(database, session_id, body.result, body.note, idempotency_key)
 
@@ -82,7 +82,7 @@ class InterviewDirection(BaseModel):
 
 @router.post('/interviews/direction')
 def interview_direction(body: InterviewDirection, database: Database,
-                        idempotency_key: Annotated[str, Header(alias='Idempotency-Key')]):
+                        idempotency_key: RequestKey):
     from app.plugins.knowledge_interview.interview_setup import prepare_direction
     try:
         return prepare_direction(database, body.mode, body.direction, body.job_focus, body.avoid, idempotency_key)
@@ -93,7 +93,7 @@ def interview_direction(body: InterviewDirection, database: Database,
 
 
 @router.post('/interviews/prepare')
-def prepare_interview(body: InterviewChoice, database: Database, idempotency_key: Annotated[str, Header(alias='Idempotency-Key')]):
+def prepare_interview(body: InterviewChoice, database: Database, idempotency_key: RequestKey):
     from app.plugins.knowledge_interview.interview_setup import prepare_interview
     try:
         return prepare_interview(database, body.question_id, body.custom_question, body.job_focus, idempotency_key)
@@ -103,7 +103,7 @@ def prepare_interview(body: InterviewChoice, database: Database, idempotency_key
 
 @router.post('/interviews/pool')
 def pool_interview(body: InterviewPoolRequest, database: Database,
-                   idempotency_key: Annotated[str, Header(alias='Idempotency-Key')]):
+                   idempotency_key: RequestKey):
     from app.plugins.knowledge_interview.interview_setup import prepare_pool_interview
     try:
         return prepare_pool_interview(database, body.pool, body.job_focus, idempotency_key)
@@ -137,7 +137,7 @@ def close_interview(session_id: str, body: InterviewEndRequest, database: Databa
 
 @router.post("/interviews/{session_id}/derived")
 def create_derived(session_id: str, body: DerivedQuestionRequest, database: Database,
-                   idempotency_key: Annotated[str, Header(alias='Idempotency-Key')]):
+                   idempotency_key: RequestKey):
     question_id = create_derived_theory_question(
         database,
         session_id,
@@ -158,7 +158,7 @@ def create_derived(session_id: str, body: DerivedQuestionRequest, database: Data
 
 @router.post('/interviews/{session_id}/review-preview')
 def review_preview(session_id: str, body: ReviewPreviewRequest, database: Database,
-                   idempotency_key: Annotated[str, Header(alias='Idempotency-Key')]):
+                   idempotency_key: RequestKey):
     from app.plugins.knowledge_interview.interview_review import preview_review
     try:
         return preview_review(database, session_id, body.turn_id, idempotency_key)

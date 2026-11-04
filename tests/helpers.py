@@ -11,6 +11,9 @@ def add_source(connection: sqlite3.Connection, source_id: str = "source-code") -
 
 def remove_migrations_after(connection: sqlite3.Connection, version: int) -> None:
     """Remove newer additive schema objects before replaying an old migration."""
+    if version < 32:
+        connection.execute('DROP TABLE IF EXISTS daily_checkin')
+        connection.execute('DROP TABLE IF EXISTS checkin_reminder')
     if version < 31:
         connection.execute('DROP TABLE IF EXISTS review_schedule_policy')
     if version < 29:

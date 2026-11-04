@@ -341,6 +341,13 @@ def question_version_material(question_id: str, version_id: str, block_id: str,
                                        'X-Content-Type-Options': 'nosniff'})
 
 
+def _submission(task_id, body, request_key):
+    # Request identity and submission time always come from the server.
+    return Submission(task_id=task_id, request_key=request_key,
+                      submitted_at=datetime.now(UTC),
+                      **body.model_dump(exclude={'submitted_at'}))
+
+
 @router.post("/tasks/{task_id}/code-submit")
 def submit_code_answer(
     task_id: str,
@@ -348,19 +355,7 @@ def submit_code_answer(
     idempotency_key: RequestKey,
     database: Database,
 ):
-    submission = Submission(
-        task_id=task_id,
-        request_key=idempotency_key,
-        submitted_at=datetime.now(UTC),
-        entry_mode=body.entry_mode,
-        code_self_result=body.code_self_result,
-        answer_text=body.answer_text,
-        note=body.note,
-        mastery_level=body.mastery_level,
-        review_choice=body.review_choice,
-        expected_review_round_id=body.expected_review_round_id,
-    )
-    return submit_code(database, submission)
+    return submit_code(database, _submission(task_id, body, idempotency_key))
 
 
 @router.post("/tasks/{task_id}/theory-submit")
@@ -370,31 +365,13 @@ def submit_theory_answer(
     idempotency_key: RequestKey,
     database: Database,
 ):
-    submission = Submission(
-        task_id=task_id,
-        request_key=idempotency_key,
-        submitted_at=datetime.now(UTC),
-        entry_mode=body.entry_mode,
-        answer_text=body.answer_text,
-        note=body.note,
-        mastery_level=body.mastery_level,
-    )
-    return submit_theory(database, submission)
+    return submit_theory(database, _submission(task_id, body, idempotency_key))
 
 
 @router.post('/tasks/{task_id}/unable-submit')
 def submit_unable_answer(task_id: str, body: UnableSubmissionRequest,
                          idempotency_key: RequestKey, database: Database):
-    return submit_unable(database, Submission(
-        task_id=task_id,
-        request_key=idempotency_key,
-        submitted_at=datetime.now(UTC),
-        entry_mode=body.entry_mode,
-        note=body.note,
-        mastery_level=body.mastery_level,
-        review_choice=body.review_choice,
-        expected_review_round_id=body.expected_review_round_id,
-    ))
+    return submit_unable(database, _submission(task_id, body, idempotency_key))
 
 
 @router.put('/tasks/{task_id}/mastery')

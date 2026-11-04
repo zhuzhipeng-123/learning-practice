@@ -18,3 +18,9 @@ backups/
 *.db
 *.db-shm
 *.db-wal
+maintenance/
+
+# Local package build outputs
+build/
+dist/
+*.egg-info/

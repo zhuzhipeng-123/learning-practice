@@ -1,0 +1,7 @@
+Tool: built-in imagegen
+Asset: app/static/launcher-frieren.png
+Windows icon: app/static/launcher-frieren.ico
+Sizes: 16, 24, 32, 48, 64, 128, 256
+
+Generation prompt:
+Use case: stylized-concept. Asset type: a single Windows desktop launcher icon for a personal learning app. Draw a charming chibi Frieren from Frieren: Beyond Journey's End, recognizable silver-white twin-tail hair, long pointed elf ears and green eyes, wearing her ivory outfit with restrained gold trim, gently holding a closed deep forest-green magic book against her chest. Calm, curious slight smile. Centered head-and-shoulders bust, oversized face and simplified chunky silhouette, ears and hair fully inside the canvas, character occupies about 88 percent of a square composition with a small clean margin. Crisp polished anime cel illustration with bold clean dark outlines and broad flat shapes, high contrast so it stays readable at 32 and 48 pixels. Transparent background with real alpha, no background scenery, no badge, no circle or square plate, no text, no letters, no watermark, no extra props, no multiple variants.

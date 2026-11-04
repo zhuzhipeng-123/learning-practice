@@ -1,5 +1,61 @@
 # 实施状态
 
+## 2026-11-04 最后声明整理与本地提交收口
+
+按用户“有明确精简就做完，否则commit”的要求，补齐4处声明整理：删除model_api闲置RequestKey/Header和reflection闲置必填别名；assessment与knowledge_interview复用已有必填RequestKey，替代7处相同声明；可选请求头保持可选。静态候选复查没有再发现无引用顶层声明、单次出现函数名或完全相同函数体；动态插件入口和历史数据保护保留，不能把这项检查解读为保证今后没有改进空间。
+
+全量1061项Python（311.00秒）、15组Node、Ruff通过；候选与正式86路径/41模型完全一致。新wheel232文件精确核对、独立安装的必填缺失422/可选缺失可保存及34项资源验证通过。正式数据只读新备份恢复68表/rowid一致后，沿用已授权维护流程切换；15正式读取、232文件与安装包字节核对、68表所有记录和rowid完全一致，22:30设置保留。
+
+提交范围是本次对话已启用并验证的每日评分/提醒、Windows迁移入口修复、图标、数据保护测试、代码精简和文档收敛。公开文件扫描未匹配真实配置密钥、私人题源标识或本机路径；不包含真实data/.env/local-config/maintenance/.runtime/dist。用户授权本地commit，不push；许可证仍按用户要求稍后决定。详细证据见maintenance/reports/final-cleanup-commit-20261104/。
+
+
+## 2026-11-04 首轮精简已授权正式应用
+
+用户明确选择公开源码、许可证稍后决定，并授权应用本轮改动及用原启动器重启。正式68表逐行/rowid摘要仍与本轮已核验备份一致，3类后台工作均无运行任务；先验证5个旧文件哈希，再停止官方服务、应用候选精确字节并正常启动。未恢复或回滚数据库，没有覆盖其他未提交改动。
+
+正式232份app/scripts与已验证独立安装逐字节一致；15个正式页面/API、34项资源读取通过，86路径/41模型保持一致。停启前后68表/记录/rowid全部相同，checkin_reminder仍22:30/revision2，Windows仍只有一个22:30/StartWhenAvailable提醒。正式源码净减84行；全量1061项、15组Node、Ruff及独立安装/68表恢复结果有效。
+
+当前公开文件中的个人机器路径已泛化；真实数据、密钥、私人配置、环境、备份、维护证据不进入源码包，旧Git历史保留且未推送。许可证按用户要求暂不选择。本轮约0.86GiB合成测试目录清理被自动审批拒绝，仅返回blocked by policy；目录及精确清单保留，不换工具绕过。证据见maintenance/reports/behavior-preserving-cleanup-20261104/production-post-apply.json。
+
+
+## 2026-11-04 第一轮保留功能的代码精简（候选验证通过，尚未切换正式源码）
+
+隔离候选删除无调用入口的career_links.py、闲置career_config_path及失效测试环境项；三个提交入口共用Submission构造，服务端身份/时间、请求模型、保存与原回执行为不变。应用代码净减84行，新增4项接口契约用例先在旧实现通过后重构。
+
+全量1061项Python（319.37秒）、15组Node、Ruff通过；86 API路径/41模型与正式OpenAPI一致。wheel232文件字节核对、uv按锁文件全新独立安装、12读取/4保存与重试、34资源及合成68表恢复通过。正式只读新鲜备份恢复68表/记录/rowid一致，未回写；无新项目运行依赖。29次提交/1326历史blob及当前源文件未匹配真实配置密钥或私人题源标识；当前文档路径已泛化并保留本机原文，构建输出加入忽略。
+
+代码5文件补丁、各文件前后哈希、测试、独立安装与备份证据见maintenance/reports/behavior-preserving-cleanup-20261104/。正式app/scripts仍保持本轮前字节，服务在线；未获得本轮正式重启授权，未加载补丁、commit或push。仓库可见范围和许可证尚未选择。下次正式加载需先核对旧文件哈希并使用既有启动器。
+
+
+## 2026-11-04 现行规则精简与闲置辅助模块审查
+
+只读逐题核实9道来源有效但素材未完整的八股版本，共18张reference图片均pending且无归档路径；不等于已保存图片丢失，也不属于可抽题池。证据见maintenance/reports/theory-image-evidence-20261104.json。
+
+现行AGENTS由1290行整理为316行，旧原文独立归档；实施入口由207行缩到19行，旧P/D执行任务和450KB设计账本明确标记历史。更正跨天保留、FSRS毕业、已下线产品、当前22:30提醒与退休开发副本路径，保留原未提交修改。
+
+唯一确认无入口的app/learning/career_links.py(57行)已在隔离候选中删除并保留可审阅补丁，未修改正式app/scripts。195项Python定向、3组Node、Ruff和34项资源闭包检查通过；正式233个app/scripts文件哈希未变，health为200。未跑全量测试，wheel构建受本次环境缺少uv/构建后端限制，未安装新依赖；不声称完成正式代码部署。未重启、未写真实学习数据、未调用飞书/真实模型或commit/push。完整评审、补丁及日志在maintenance/reports/complexity-audit-20261104/。
+
+
+## 2026-11-02 每日四项评分与提醒（已验收并授权正式启用）
+
+用户随后批准现在启用。新鲜v31备份及恢复副本升级核对通过后，正式目录同步21个相关文件，原WMI启动器正常停启并升为v32。13入口/25资源通过，66张历史表及rowid保留，schema历史与仅learning所有权追加核对通过；配置提醒的真实API返回23:00/scheduled=true。正式Windows任务启动返回0，因今天已记录不再弹窗，下次11月3日23:00。用户在隔离预览实际保存的当天评分经正常API带入正式新表一次，无合成分数写入。加载后68表完整恢复通过，正式目录231文件独立安装14读取及评分/原练习/68表恢复通过。未添加网页登录自启、未commit/push。
+
+最终可调时间版1056项Python全量通过（304.33秒），15组Node及Ruff通过。正式默认23:00，折叠设置可改时间；设置也由常驻表checkin_reminder进入备份，最终共68表。时间保存与Windows实际应用分别反馈，旧回执不会将任务倒改为旧设置；实际Windows PowerShell 5任务注册/移除、23:45→23:46改时验证通过。最终231文件安装及68表恢复通过。
+
+按用户最新要求默认每晚23:00提醒，网页折叠区可自行调整，设置进入完整备份；Windows更新失败明确提示而不谎称生效。最初23:30已被最新要求替代，原生小窗口仅一个保存按钮；四项整数0–10分及备注，按日期保存、修改追加历史版本，主导航直接进入每日评分，记录列表默认可见。常驻schema v32新增daily_checkin和checkin_reminder并登记learning所有权，原复盘/学习事实保持独立。原生窗口使用同一事务和回执，网页关闭也能保存；Windows当前用户交互式计划任务、无提权/密码/新依赖，不创建Codex任务。用户优先保持手动双击启动网页服务，不安装网页登录触发器。
+
+Windows User32事件1074明确记录2026-10-31 23:05:25从开始菜单关机，Python于23:05:26退出，随后6006/Kernel-General13确认系统关闭。这次退出不是已证实的应用崩溃；当前8000健康。关闭浏览器/Codex不影响独立WMI服务，但关机/注销会结束它，下一次需双击入口。
+
+1052项全量Python通过（347.97秒）；之后修复新页面恢复原回执后较新草稿base_revision未同步的问题，实际浏览器复现0/应1后修复、断响应恢复/刷新/再保存及双窗口409通过，52项定向再通过。原生小窗口已目视核对仅保存按钮；网页在实测320/389/1024/1280无整页溢出。提醒任务实际注册检查23:30、Interactive/Limited、StartWhenAvailable通过，演练任务已移除。正式v31新鲜备份恢复副本升级保留66张历史表，新增后68表完整恢复一致。正式加载及正式提醒注册尚未执行，用户预览输入保留在隔离草稿。
+
+## 2026-10-31 练习保存与归属核查（验收通过，无业务代码修改）
+
+真实库只读快照：27次已提交练习、9份非空备注、2份非空答文和1条面试本人回答；全部27份提交回执和1份面试回答回执都有已保存目标。SQLite完整性正常、外键违规0，14项任务/题目/冻结版本/程度/评价/面试归属检查均0异常。最近备份中原26次提交的不可变字段及2条面试对话逐条一致。该快照不是对未来每次操作的保证，也没有把36条已打开但未提交的attempt算成完成。
+
+新增22项隔离回归覆盖每日/自由/复习的代码会做、不会做、八股回答和明确不会，分别结束服务生命周期后用独立只读连接核对落盘，再重开页面与历史；另验证回执末端故障的全事务回滚、同名不同题并发、防重复、换版本后仍存原位置和面试归属。1040项Python全量通过（333.59秒），15组Node、Ruff和文档锚点/差异检查通过；正式225份app/scripts仍与已加载安装包相同。浏览器10个场景的保存正文逐项对照数据库及原任务/会话，备份恢复66表及rowid一致。代码/八股响应在服务器保存后主动丢弃，并终止隔离Python进程再重启，原回执恢复且较新草稿保留；面试模型未配置409时回答仍保存，面试回答响应丢失也可恢复。没有调用真实模型。
+
+浏览器第一轮读取提交响应正文与自动reload发生竞争，工具报告响应不可读；先检查已完成页面和空未确认请求，再继续显式读回，没有重复提交或改应用代码。最终应用脚本错误0；主动中断请求和模型未配置提示按预期保留，不声称网络零错误。两个测试标签和核对进程身份后的隔离服务已关闭，用户页面/草稿及正式8000未操作。仅增加测试和核查文档，详细证据见综合方案第10.3节。
+
 ## 2026-10-31 跨入口逻辑对抗审核（隔离验收及授权正式加载通过）
 
 审核后用户授权本地提交本轮修复；提交前复核差异、验收日志与安装包源码一致性，不包含私有配置、合成数据或备份。该次提交授权不包含push或正式服务加载；用户随后另行明确授权同步代码并重启，正式加载结果见下。
@@ -473,3 +529,55 @@ SQLite v16 仅新增 `model_job_execution` 表，不改学习事实和历史快�
 ## 当前边界
 
 模型幻觉、同模型自检漏判、叙述概括偏差仍存在。B4 使用56例合成材料完成 A 基线，并累计进行了11次真实 Agnes 调用尝试；B 方案始终未通过 smoke，出现截断、越界/重复块、改变顺序和证据引文不属于对应块等问题，包含一次格式修正后仍失败。按预设门槛选择保留 A，不把模型扩展接入自动对齐发布；Agnes 原有评价、生成、面试和复盘用途不变。全量题库逐题事实审计、OCR／图片自动评价、复杂候选完整多题拆分编辑器、负载与动态应用漏洞扫描未完成；Python 依赖公告与静态代码模式已按上文扫描。只面向本机单人单进程；模型任务的数据库采用有绝对截止时间，但底层同步 HTTP 调用仍依赖连接/读取超时退出，恢复时可能产生外部重复调用。浏览器草稿不跨设备共享，禁用存储时不保证刷新恢复。本轮未调用真实飞书。2 条第三方弃用提示保留。
+
+
+## 2026-11-03 D-drive relocation
+
+User authorized migration and verified disposable-cache removal. Both checkouts
+now live under PROJECTS_DIRECTORY with old C-drive junction entrypoints.
+64,847 retained files passed source/destination SHA-256 checks; pre-move full
+backup restored all68tables and rowids identically. 2,444,563 individually
+inventoried pytest fixture files (75.94GiB) were removed, retaining result logs,
+screenshots and production-copy rehearsal evidence. Root-directory rename was
+refused by Windows; the partial PowerShell move was recovered, then verified
+files were removed individually and the empty roots linked to D without data loss.
+Canonical launcher paths fix the reproduced false foreign-port refusal through
+a junction. 146 focused Python cases,15 Node groups,Ruff and8 real Windows
+launcher cases passed. A real Windows test task displayed and saved a synthetic
+native rating with the web server stopped; its temporary task was removed.
+The D-drive23:00 reminder replaced the old task, preserving saved preferences.
+No dependency was installed; generated venv path metadata was updated. No push.
+Final live-read/backup verification and cleanup totals are recorded in the
+sibling every_DAY-migration-audit directory.
+
+Final relocation acceptance:15 official HTTP reads and27 byte-matched resources
+passed. The latest full backup restored all68tables and rowids identically. All
+pre-move historical rows/rowids remain; every old attempt is identical. Two
+question.first_submitted_at changes correspond exactly to actual new user saves
+after D-drive startup. Never roll back these new facts to the pre-move snapshot.
+The original C-drive copies and their caches are removed; only junctions remain.
+The one reminder task LearningPractice-Checkin-89DE54367DBBAC15 points to D,
+last run0, next November3 at23:00. The desktop learning shortcut targets D.
+This run's synthetic test temp directories were also cleared; result evidence
+and both full-backup/restore rehearsals remain in every_DAY-migration-audit.
+
+
+## November3 housekeeping result
+
+PROJECTS_DIRECTORY now contains only every_DAY. The redundant development
+checkout was app-archived and removed with git worktree remove after verifying
+all364 non-ignored files and all ignored-file scope. Its364 source files were
+also restored and SHA-256 checked from the new archive. The old chat path is a
+compatibility junction to the formal checkout, not an active development worktree.
+
+The content-deduplicated archive retains59,659 historical files (7.35GiB logical)
+in1.08GiB, every unique blob SHA-256 verified. Of these,42,575 old expanded files
+(3.16GiB) remain in maintenance/expanded-copies-pending-delete; automatic review
+blocked removal and returned only blocked by policy. They are safely relocated
+for one manual deletion step; do not claim that permanent cleanup is complete.
+Current .runtime contains only the four live port8000 log/event/lock files.
+Historical service logs remain in maintenance/legacy-service-logs. Reports and
+reference artifacts are grouped, with historical scripts disabled as .py.txt.
+The recovery tool in maintenance/tools only writes a new destination and verifies
+each restored file. All231 serving app/scripts files retain their pre-cleanup
+content; production data/, private configuration and historical backups untouched.

@@ -266,3 +266,11 @@ def register_review_schedule_ownership(connection):
     snapshot = ownership_snapshots(connection)['learning']
     snapshot['owns_tables'] = sorted(set(snapshot['owns_tables']) | {'review_schedule_policy'})
     _save_snapshot(connection, snapshot)
+
+
+@atomic
+def register_checkin_ownership(connection):
+    """Daily check-ins survive optional page removal and full restoration."""
+    snapshot = ownership_snapshots(connection)['learning']
+    snapshot['owns_tables'] = sorted(set(snapshot['owns_tables']) | {'daily_checkin', 'checkin_reminder'})
+    _save_snapshot(connection, snapshot)

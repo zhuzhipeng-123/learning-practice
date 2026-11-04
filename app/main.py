@@ -26,6 +26,7 @@ from app.learning.practice import PracticeError
 from app.learning.reflections import ReflectionError
 from app.learning.review import ReviewError
 from app.routes.api import router as api_router
+from app.routes.checkin import configure_checkin
 from app.routes.error_pages import configure_error_pages, error_response
 from app.routes.extended_api import router as extended_api_router
 from app.routes.model_api import router as model_router
@@ -140,6 +141,7 @@ app.include_router(model_router)
 app.include_router(extended_api_router)
 app.include_router(module_router)
 app.include_router(configure_pages(TEMPLATES))
+app.include_router(configure_checkin(TEMPLATES))
 
 
 @app.get("/health")

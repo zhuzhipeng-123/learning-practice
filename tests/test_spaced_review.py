@@ -300,7 +300,8 @@ def test_v30_upgrade_preserves_all_history_and_full_backup(tmp_path, monkeypatch
         for name, rows in before.items():
             after = [tuple(row) for row in database.execute(f'SELECT rowid,* FROM "{name}" ORDER BY rowid')]
             if name == 'schema_version':
-                assert after[:-1] == rows and after[-1][1] == 31
+                assert after[:len(rows)] == rows
+                assert [row[1] for row in after[len(rows):]] == [31, 32]
             elif name == 'plugin_registry':
                 assert [row for row in after if row[1] != 'learning'] == [row for row in rows if row[1] != 'learning']
             else:
@@ -313,13 +314,13 @@ def test_v30_upgrade_preserves_all_history_and_full_backup(tmp_path, monkeypatch
         assert database.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0] == 1
         assert not database.execute('PRAGMA foreign_key_check').fetchall()
         archive = export_learning_data(database, tmp_path/'v31.zip', tmp_path/'media')
-        tables.append('review_schedule_policy')
+        tables.extend(['review_schedule_policy', 'daily_checkin', 'checkin_reminder'])
         frozen = {name:[tuple(row) for row in database.execute(f'SELECT rowid,* FROM "{name}" ORDER BY rowid')] for name in tables}
     finally:
         database.close()
     restore_backup(archive, tmp_path/'restored')
     with sqlite3.connect(tmp_path/'restored/learning.db') as restored:
-        assert len(frozen) == 66
+        assert len(frozen) == 68
         assert {name:[tuple(row) for row in restored.execute(f'SELECT rowid,* FROM "{name}" ORDER BY rowid')] for name in tables} == frozen
 
 

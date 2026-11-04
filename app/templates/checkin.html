@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}给今天的自己打个分 · 学习练习{% endblock %}
+{% block content %}
+<section class="panel" style="max-width:640px;margin:auto">
+<p class="eyebrow">一天的四个切面</p><h2>给今天的自己打个分</h2>
+<details style="margin-bottom:16px"><summary>提醒时间 · 每天 {{ reminder.time }}</summary>
+<form id="checkin-reminder" data-revision="{{ reminder.revision }}"><label>每天几点提醒<input id="reminder-time" type="time" value="{{ reminder.time }}" required></label><button type="submit">保存提醒时间</button><p id="reminder-status" role="status"></p></form>
+</details>
+<form id="checkin" data-day="{{ day }}" data-revision="{{ rating.revision if rating else 0 }}">
+<label>记录日期<input type="date" id="checkin-day" value="{{ day }}" required></label>
+<p class="muted">0到10分，只记录你的感受。四项分别保存，不作为学习成绩。</p>
+{% for field,label in fields %}<label for="score-{{ field }}">{{ label }} · 0–10<input id="score-{{ field }}" name="{{ field }}" type="number" min="0" max="10" step="1" value="{{ rating[field] if rating else '' }}" required></label>{% endfor %}
+<label for="checkin-note">留句话给今天的自己<textarea id="checkin-note" rows="4" maxlength="4000">{{ rating.note if rating else '' }}</textarea></label>
+<p class="muted">{{ '已保存，可修改；修改会保留历史版本。' if rating else '尚未记录。' }}</p>
+<button type="submit">保存</button><p id="checkin-status" role="status"></p>
+<button type="button" id="checkin-reload" hidden>重新读取当天记录（当前输入保留为草稿）</button>
+</form></section>
+<section class="panel" style="max-width:640px;margin:20px auto"><h3>每日记录</h3><p class="muted">最近60个记录日，点击日期查看或修改。</p>
+{% for row in history %}<p><a href="/daily-checkin?day={{ row.activity_date }}">{{ row.activity_date }}</a> · 运动{{ row.exercise }} / 学习{{ row.study }} / 生活{{ row.life }} / 享受{{ row.enjoyment }}</p>{% if row.note %}<p class="muted" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ row.note }}</p>{% endif %}{% else %}<p>保存第一天，记录就从这里开始。</p>{% endfor %}</section>
+<script src="{{ asset_url('checkin.js') }}"></script>
+{% endblock %}

@@ -30,7 +30,7 @@ def run_model_job(job_id: str, database: Database):
 
 @router.post("/attempts/{attempt_id}/reevaluate")
 def reevaluate(attempt_id: str, database: Database,
-               idempotency_key: Annotated[str, Header(alias="Idempotency-Key")]):
+               idempotency_key: RequestKey):
     try:
         return {"job_id": create_reevaluation_job(database, attempt_id, idempotency_key)}
     except ModelJobError as error:

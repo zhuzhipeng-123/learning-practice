@@ -14,7 +14,6 @@ def isolated_app_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Lifespan must never open the user's learning database during a test."""
     monkeypatch.setenv("LEARNING_DATA_DIR", str(tmp_path / "app-data"))
     monkeypatch.setenv("AGNES_API_KEY", "")
-    monkeypatch.setenv('LEARNING_CAREER_CONFIG',str(tmp_path/'missing-career-config.json'))
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', lambda: [
         ('source-code', 'demo-code-document', 'https://example.feishu.cn/wiki/demo-code', 'code'),
         ('source-theory', 'demo-theory-document', 'https://example.feishu.cn/wiki/demo-theory', 'theory'),

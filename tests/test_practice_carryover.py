@@ -277,7 +277,7 @@ def test_abandonment_and_recovery_receipts_survive_a_complete_backup(database, t
     with sqlite3.connect(destination/'learning.db') as restored:
         after = {table: [tuple(row) for row in restored.execute(f'SELECT rowid,* FROM "{table}" ORDER BY rowid')]
                  for table in tables}
-    assert len(tables) == 66 and before == after
+    assert len(tables) == 68 and before == after
 
 
 def test_archive_and_explicit_queue_commands_remain_available_without_entry_plugins(tmp_path, monkeypatch):

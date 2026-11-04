@@ -27,7 +27,7 @@ CAREER_PROFILE_TABLES = frozenset({'career_profile','resume_version','career_exp
 CAREER_DOSSIER_TABLES = frozenset({'career_claim','career_claim_evidence','career_jd_version'})
 CAREER_INTERVIEW_TABLES = frozenset({'career_interview_session','career_interview_turn','career_interview_feedback'})
 CAREER_WIKI_TABLES = frozenset({'career_knowledge_link'})
-CURRENT_REQUIRED_TABLES = TABLES_V19 | {'source_display', 'review_schedule_policy'} | WIKI_TABLES | CAREER_PROFILE_TABLES | CAREER_DOSSIER_TABLES | CAREER_INTERVIEW_TABLES | CAREER_WIKI_TABLES
+CURRENT_REQUIRED_TABLES = TABLES_V19 | {'source_display', 'review_schedule_policy', 'daily_checkin', 'checkin_reminder'} | WIKI_TABLES | CAREER_PROFILE_TABLES | CAREER_DOSSIER_TABLES | CAREER_INTERVIEW_TABLES | CAREER_WIKI_TABLES
 
 SOURCES_TABLES_V20 = frozenset({
     'source', 'source_binding', 'source_dependency', 'source_provenance', 'source_snapshot',

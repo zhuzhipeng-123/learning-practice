@@ -7,7 +7,7 @@ from pathlib import Path
 
 from app.storage.transactions import transaction
 
-CURRENT_VERSION = 31
+CURRENT_VERSION = 32
 MIGRATION_2 = [
     ("CREATE TABLE answer_exposure (attempt_id TEXT NOT NULL REFERENCES attempt(id),"
      "happened_at TEXT NOT NULL, PRIMARY KEY(attempt_id,happened_at))"),
@@ -474,6 +474,23 @@ MIGRATION_31 = [
 ]
 
 
+MIGRATION_32 = [
+    "CREATE TABLE checkin_reminder (id INTEGER PRIMARY KEY CHECK(id=1), reminder_time TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0), updated_at TEXT NOT NULL)",
+    """CREATE TABLE daily_checkin (
+        id TEXT PRIMARY KEY, activity_date TEXT NOT NULL,
+        exercise INTEGER NOT NULL CHECK(typeof(exercise)='integer' AND exercise BETWEEN 0 AND 10),
+        study INTEGER NOT NULL CHECK(typeof(study)='integer' AND study BETWEEN 0 AND 10),
+        life INTEGER NOT NULL CHECK(typeof(life)='integer' AND life BETWEEN 0 AND 10),
+        enjoyment INTEGER NOT NULL CHECK(typeof(enjoyment)='integer' AND enjoyment BETWEEN 0 AND 10),
+        note TEXT NOT NULL CHECK(length(note)<=4000),
+        revision INTEGER NOT NULL CHECK(revision>0), saved_at TEXT NOT NULL,
+        UNIQUE(activity_date,revision))""",
+    "CREATE TRIGGER checkin_immutable BEFORE UPDATE ON daily_checkin BEGIN SELECT RAISE(ABORT,'Check-in history is retained'); END",
+    "CREATE TRIGGER checkin_retain BEFORE DELETE ON daily_checkin BEGIN SELECT RAISE(ABORT,'Check-in history is retained'); END",
+    "CREATE TRIGGER checkin_stable BEFORE INSERT ON daily_checkin WHEN EXISTS(SELECT 1 FROM daily_checkin WHERE id=NEW.id) BEGIN SELECT RAISE(ABORT,'Stable check-in identity'); END",
+]
+
+
 def migrate(connection, backup=True):
     version = connection.execute("SELECT COALESCE(MAX(version),0) FROM schema_version").fetchone()[0]
     if version > CURRENT_VERSION:
@@ -486,7 +503,7 @@ def migrate(connection, backup=True):
         with closing(sqlite3.connect(backup_path)) as destination:
             connection.backup(destination)
     with transaction(connection):
-        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16), (17, MIGRATION_17), (18, MIGRATION_18), (19, MIGRATION_19), (20, []), (21, []), (22, MIGRATION_22), (23, MIGRATION_23), (24, MIGRATION_24), (25, MIGRATION_25), (26, MIGRATION_26), (27, MIGRATION_27), (28, MIGRATION_28), (29, MIGRATION_29), (30, MIGRATION_30), (31, MIGRATION_31)):
+        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16), (17, MIGRATION_17), (18, MIGRATION_18), (19, MIGRATION_19), (20, []), (21, []), (22, MIGRATION_22), (23, MIGRATION_23), (24, MIGRATION_24), (25, MIGRATION_25), (26, MIGRATION_26), (27, MIGRATION_27), (28, MIGRATION_28), (29, MIGRATION_29), (30, MIGRATION_30), (31, MIGRATION_31), (32, MIGRATION_32)):
             if version < target <= CURRENT_VERSION:
                 for statement in statements:
                     connection.execute(statement)
@@ -525,6 +542,9 @@ def migrate(connection, backup=True):
                 if target == 29:
                     from app.core.ownership import register_career_wiki_ownership
                     register_career_wiki_ownership(connection)
+                if target == 32:
+                    from app.core.ownership import register_checkin_ownership
+                    register_checkin_ownership(connection)
                 if target == 31:
                     from app.core.ownership import register_review_schedule_ownership
                     from app.learning.review_schedule import initialize_existing_policies

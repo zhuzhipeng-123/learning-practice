@@ -10,7 +10,8 @@ from app.storage.dependencies import get_database
 
 router = APIRouter(prefix='/api')
 Database = Annotated[sqlite3.Connection, Depends(get_database)]
-RequestKey = Annotated[str, Header(alias='Idempotency-Key')]
+
+
 class ReflectionRequest(BaseModel):
     activity_date: date
     content: str = Field(min_length=1, max_length=30000)

@@ -6,6 +6,11 @@
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+# Old project entrypoints may be a junction to the relocated directory.
+$projectRootItem = Get-Item -LiteralPath $projectRoot
+if ($projectRootItem.LinkType -eq 'Junction') {
+    $projectRoot = [IO.Path]::GetFullPath(@($projectRootItem.Target)[0])
+}
 $pythonPath = Join-Path $projectRoot '.venv\Scripts\python.exe'
 $serviceUrl = "http://127.0.0.1:$Port/"
 $logRoot = Join-Path $projectRoot '.runtime'

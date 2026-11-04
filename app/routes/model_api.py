@@ -2,7 +2,7 @@ import sqlite3
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.llm_config import (
@@ -17,7 +17,6 @@ from app.storage.transactions import transaction
 
 router = APIRouter(prefix="/api")
 Database = Annotated[sqlite3.Connection, Depends(get_database)]
-RequestKey = Annotated[str, Header(alias="Idempotency-Key")]
 
 
 class ModuleSettings(BaseModel):
