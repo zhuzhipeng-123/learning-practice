@@ -8,6 +8,7 @@ from app.config import local_timezone_name
 from app.core.idempotency import IdempotencyConflictError, _load_idempotent, _save_idempotent
 from app.learning.daily_context import composition, freeze_daily_contexts
 from app.learning.learning_clock import local_today
+from app.learning.theory_design_dispatch import collect_daily_designs
 from app.learning.theory_scope import canonical_quotas, resolve_scope
 from app.plugins.today.tasks import _select_questions, _validate_targets
 from app.storage.ids import new_id
@@ -89,7 +90,7 @@ def adopt_legacy_daily_batch(connection, day, request_key, expected_batch):
 
 @atomic
 def draw_daily_batch(connection, day, code_target, theory_target, quotas, request_key, expected_batch=None,
-                     theory_scope=None, theory_catalog_version=None, old_percent=None):
+                     theory_scope=None, theory_catalog_version=None, old_percent=None, *, design_tasks=None):
     payload = {'day': day.isoformat(), 'code_target': code_target, 'theory_target': theory_target,
                'quotas': quotas, 'expected_batch': expected_batch}
     if theory_scope is not None or theory_catalog_version is not None:
@@ -98,6 +99,8 @@ def draw_daily_batch(connection, day, code_target, theory_target, quotas, reques
         payload['old_percent'] = old_percent
     previous = _load_idempotent(connection, request_key, 'daily_batch', payload)
     if previous:
+        if design_tasks is not None:
+            design_tasks.extend(previous['task_ids'])
         return previous
     old_percent = 40 if old_percent is None else old_percent
     if type(old_percent) is not int or not 0 <= old_percent <= 100:
@@ -149,5 +152,6 @@ def draw_daily_batch(connection, day, code_target, theory_target, quotas, reques
     result['daily_contexts'] = freeze_daily_contexts(connection, task_ids, selected=selected)
     result['old_percent'] = old_percent
     result['composition'] = composition(result['daily_contexts'], old_percent)
+    collect_daily_designs(connection, task_ids, design_tasks)
     _save_idempotent(connection, request_key, 'daily_batch', payload, result, now)
     return result

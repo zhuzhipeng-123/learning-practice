@@ -1,4 +1,25 @@
+
 import sqlite3
+from pathlib import Path
+
+from app.core.ownership import register_plugin_ownership
+from app.core.plugin_manifest import PluginManifest
+
+
+def bind_test_runtime(connection):
+    from fastapi.templating import Jinja2Templates
+
+    from app.core.model_execution import run_module_job
+    from app.core.plugin_runtime import application_registry, bind_runtime
+    from app.learning.api import LearningAPI
+
+    root = Path(__file__).resolve().parents[1] / 'app'
+    registry = application_registry(connection, root / 'plugins', {
+        'core.templates': Jinja2Templates(directory=root / 'templates'),
+        'core.model': run_module_job, 'learning.public': LearningAPI(),
+    })
+    bind_runtime(connection, registry)
+    return registry
 
 
 def add_source(connection: sqlite3.Connection, source_id: str = "source-code") -> None:
@@ -11,6 +32,11 @@ def add_source(connection: sqlite3.Connection, source_id: str = "source-code") -
 
 def remove_migrations_after(connection: sqlite3.Connection, version: int) -> None:
     """Remove newer additive schema objects before replaying an old migration."""
+    if version < 33:
+        connection.execute('DROP TRIGGER IF EXISTS theory_attempt_parent_frozen')
+        connection.execute('DROP TABLE IF EXISTS theory_attempt_state')
+        connection.execute('DROP TABLE IF EXISTS theory_task_design')
+        connection.execute('DROP INDEX IF EXISTS task_design_version_key')
     if version < 32:
         connection.execute('DROP TABLE IF EXISTS daily_checkin')
         connection.execute('DROP TABLE IF EXISTS checkin_reminder')
@@ -58,3 +84,15 @@ def remove_migrations_after(connection: sqlite3.Connection, version: int) -> Non
     if version < 13:
         connection.execute("DROP TABLE IF EXISTS alignment_request_run")
         connection.execute("DROP TABLE IF EXISTS alignment_request")
+
+
+HEADERS = {"X-Requested-With": "learning-practice"}
+
+
+def disable(connection, plugin_id):
+    if not connection.execute('SELECT 1 FROM plugin_registry WHERE plugin_id=?', (plugin_id,)).fetchone():
+        register_plugin_ownership(connection, PluginManifest(
+            plugin_id, '0.1.0', f'app.plugins.{plugin_id}.plugin:build_plugin',
+            (), (), (), (), (), (), (), Path('app/plugins', plugin_id).resolve()))
+    connection.execute('UPDATE plugin_registry SET desired_enabled=0 WHERE plugin_id=?', (plugin_id,))
+    connection.commit()

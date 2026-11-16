@@ -5,6 +5,7 @@ import os
 import sqlite3
 import sys
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +46,7 @@ def show_window(connection, day, draft_path):
     frame = ttk.Frame(root, padding=24)
     frame.pack(fill='both', expand=True)
     ttk.Label(frame, text='给今天的自己打个分', font=('Microsoft YaHei UI', 18, 'bold')).pack(anchor='w')
-    ttk.Label(frame, text=f'{day}  ·  四项分别记录，0–10分').pack(anchor='w', pady=(6, 20))
+    ttk.Label(frame, text=f'{day}  ·  运动、学习和生活分别记录 0–10 分').pack(anchor='w', pady=(6, 20))
     values = {}
     for field, label in zip(FIELDS, LABELS, strict=True):
         row = ttk.Frame(frame)
@@ -57,7 +58,8 @@ def show_window(connection, day, draft_path):
     note = tk.Text(frame, height=5, wrap='word', font=('Microsoft YaHei UI', 11), undo=True)
     note.pack(fill='both', expand=True)
     note.insert('1.0', (draft or saved or {}).get('note', ''))
-    revision = draft['expected_revision'] if draft and draft.get('pending') else saved['revision'] if saved else 0
+    saved_revision = saved['revision'] if saved else 0
+    revision = draft.get('expected_revision', saved_revision) if draft else saved_revision
     status = tk.StringVar(value='已恢复未保存的草稿' if draft else '已保存，可修改' if saved else '尚未记录')
     ttk.Label(frame, textvariable=status, wraplength=400).pack(anchor='w', pady=10)
     pending = tuple(draft['pending']) if draft and draft.get('pending') else None
@@ -92,9 +94,10 @@ def show_window(connection, day, draft_path):
             keep_draft()
             result = save_checkin(connection, day, *pending[1], pending[0])
             revision = result['revision']
-            original = pending[1]
+            original_scores, original_note, original_revision = pending[1]
+            original = ({field: original_scores[field] for field in FIELDS}, original_note, original_revision)
             pending = None
-            if list(payload) != list(original):
+            if payload != original:
                 status.set('原记录已保存；较新输入仍在，请再次保存。')
                 keep_draft()
                 return
@@ -104,7 +107,7 @@ def show_window(connection, day, draft_path):
             except OSError:
                 messagebox.showwarning('已保存', '记录已经保存，但旧草稿文件未能清理。', parent=root)
             root.destroy()
-        except (ValueError, UnicodeError, OSError, sqlite3.Error, IdempotencyConflictError) as error:
+        except (ValueError, OSError, sqlite3.Error, IdempotencyConflictError) as error:
             if isinstance(error, (ValueError, IdempotencyConflictError)):
                 pending = None
             # A failed receipt is retried with its original key, never silently overwritten.
@@ -112,9 +115,37 @@ def show_window(connection, day, draft_path):
                 keep_draft()
             except OSError:
                 pass
+            if isinstance(error, IdempotencyConflictError):
+                reload_button.pack(fill='x', pady=(0, 6))
             messagebox.showerror('尚未保存', str(error), parent=root)
 
+    def refresh_revision():
+        nonlocal revision
+        previous_revision = revision
+        try:
+            latest = read_checkin(connection, day)
+            if latest:
+                summary = ' / '.join(f'{label} {latest[field]}' for field, label in zip(FIELDS, LABELS, strict=True))
+                saved_note = latest['note']
+                if len(saved_note) > 450:
+                    saved_note = saved_note[:450] + '…（可在网页评分记录查看完整备注）'
+                latest_text = summary + ('\n\n' + saved_note if saved_note else '')
+            else:
+                latest_text = '当天尚未保存评分。'
+            if not messagebox.askokcancel('核对最新记录',
+                    latest_text + '\n\n确定后保留当前输入。再次点保存才会提交修改。', parent=root):
+                return
+            revision = latest['revision'] if latest else 0
+            keep_draft()
+        except (OSError, sqlite3.Error) as error:
+            revision = previous_revision
+            messagebox.showerror('未能保留核对结果', str(error), parent=root)
+            return
+        reload_button.pack_forget()
+        status.set('已核对最新记录，当前输入保留，可再次保存。')
+
     ttk.Button(frame, text='保存', command=save).pack(fill='x', pady=(4, 6))
+    reload_button = ttk.Button(frame, text='读取最新记录并核对', command=refresh_revision)
     root.protocol('WM_DELETE_WINDOW', close)
     root.attributes('-topmost', True)
     root.after(2000, lambda: root.attributes('-topmost', False))
@@ -136,7 +167,7 @@ def main():
     reminder_time = '23:00'
     settings_db = data / 'learning.db'
     if settings_db.exists():
-        with sqlite3.connect(settings_db.resolve().as_uri()+'?mode=ro', uri=True) as settings:
+        with closing(sqlite3.connect(settings_db.resolve().as_uri() + '?mode=ro', uri=True)) as settings:
             settings.row_factory = sqlite3.Row
             if settings.execute("SELECT 1 FROM sqlite_master WHERE name='checkin_reminder'").fetchone():
                 reminder_time = read_reminder(settings)['time']

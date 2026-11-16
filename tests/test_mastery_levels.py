@@ -14,7 +14,7 @@ from app.learning.practice import (
     submit_unable,
 )
 from app.plugins.reflection.context import reflection_context
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 NOW = datetime(2026, 9, 11, 8, tzinfo=UTC)
 

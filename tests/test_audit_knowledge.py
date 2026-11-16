@@ -23,7 +23,7 @@ from app.plugins.free_practice.practice_generation import generate_variants
 from app.plugins.knowledge_interview.interview_review import preview_review
 from app.plugins.knowledge_interview.interview_setup import prepare_direction
 from tests.helpers import remove_migrations_after
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 NOW = datetime.now(UTC)
 

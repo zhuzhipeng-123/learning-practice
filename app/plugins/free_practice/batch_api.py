@@ -1,21 +1,20 @@
-from typing import Annotated
+from fastapi import APIRouter, HTTPException
 
-from fastapi import APIRouter, Header, HTTPException
-
-from app.plugins.free_practice.api import Database, FreePracticeRequest
+from app.plugins.free_practice.api import FreePracticeRequest
 from app.plugins.free_practice.free_batches import (
     batch_state,
     practice_state,
     queue_batch,
     retry_batch,
 )
+from app.routes.dependencies import BoundedRequestKey, Database
 
 router = APIRouter(prefix='/api/free-practice')
 
 
 @router.post('/batches')
 def create_batch(body: FreePracticeRequest, database: Database,
-                 request_key: Annotated[str, Header(alias='Idempotency-Key', min_length=1, max_length=200)]):
+                 request_key: BoundedRequestKey):
     try:
         return queue_batch(database, body.model_dump(), request_key)
     except ValueError as error:

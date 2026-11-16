@@ -18,7 +18,7 @@ from app.plugins.knowledge_interview.context import interview_context
 from app.storage.database import connect_database
 from app.storage.transactions import transaction
 from tests.interview_fixtures import feedback_json
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 NOW = datetime.now(UTC)
 HEADERS = {'X-Requested-With': 'learning-practice'}
@@ -185,7 +185,7 @@ def test_api_rejects_stale_draft_without_inserting_it():
 def test_weak_point_is_removed_after_adopted_assessment_is_corrected(database):
     from app.learning.interview_conversation import learning_context
     from app.learning.practice import adopt_theory_evaluation
-    from tests.test_repair_business import submitted_theory
+    from tests.practice_fixtures import submitted_theory
     result = submitted_theory(database)
     assert learning_context(database)['weak_points'] == []
     adopt_theory_evaluation(database, result['attempt_id'], 'needs_review', NOW, True)

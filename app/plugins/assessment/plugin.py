@@ -7,11 +7,19 @@ from app.core.plugin_api import PluginSpec
 from app.core.plugin_runtime import require_plugin
 from app.plugins.assessment import evaluation_jobs, question_quality
 from app.plugins.assessment.api import router
+from app.plugins.assessment.theory_design_generation import TheoryQuestionDesignTask
+from app.plugins.assessment.theory_design_intent import prepare_design
+from app.plugins.assessment.theory_design_jobs import schedule_design
+from app.plugins.assessment.theory_design_prompts import GENERATION_PURPOSE, REVIEW_PURPOSE
+from app.plugins.assessment.theory_design_review import TheoryDesignReviewTask
 from app.storage.ids import new_id
 
 
 @dataclass(frozen=True)
 class AssessmentAPI:
+    prepare_design = staticmethod(prepare_design)
+    schedule_design = staticmethod(schedule_design)
+
     @staticmethod
     def check(connection, module, context, reply, config, model, job_id, execution_id, messages, pairs_builder):
         require_plugin(connection, 'assessment')
@@ -45,4 +53,9 @@ def build_plugin(context):
     context.capability('core.model')
     return PluginSpec(capabilities={'assessment.public': AssessmentAPI()}, routers=(router,),
                       static=Path(__file__).parent / 'static',
-                      model_tasks={'theory_evaluation': TheoryEvaluation(), 'question_quality': QuestionQuality()})
+                      model_tasks={
+                          'theory_evaluation': TheoryEvaluation(),
+                          'question_quality': QuestionQuality(),
+                          GENERATION_PURPOSE: TheoryQuestionDesignTask(),
+                          REVIEW_PURPOSE: TheoryDesignReviewTask(),
+                      })

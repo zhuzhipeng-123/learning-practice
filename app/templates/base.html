@@ -18,6 +18,7 @@
       {% for path,label in navigation %}
       <a href="{{ path }}" {{ 'aria-current=page' if request.url.path == path else '' }}>{{ label }}</a>
       {% endfor %}
+      <a href="/search" {{ 'aria-current=page' if request.url.path == '/search' else '' }}>搜索</a>
       <a href="/daily-checkin" {{ 'aria-current=page' if request.url.path == '/daily-checkin' else '' }}>每日评分</a>
       <details class="navigation-more">
         <summary>更多</summary>

@@ -1,4 +1,4 @@
-"""One free-practice operation, shared by direct requests and durable batches."""
+"""Shared free-practice steps; callers retain validation and response contracts."""
 
 from dataclasses import asdict
 
@@ -27,21 +27,31 @@ def execute_free_request(connection, spec, request_key, *, owner_token=None):
     if owner_token is None:
         owner_token = runtime_token(connection)
     require_plugin(connection, 'free_practice', expected_token=owner_token)
-    original = spec['question_source'] == 'original'
-    only_new = True if original else spec['only_new']
+    selected = select_free_request(connection, spec, request_key, owner_token=owner_token)
+    result = allocate_free_request(connection, spec['plan_id'], spec, request_key, selected,
+                                   owner_token=owner_token)
+    return asdict(result) if spec['question_source'] == 'original' else result
+
+
+def select_free_request(connection, spec, request_key, *, owner_token):
+    only_new = True if spec['question_source'] == 'original' else spec['only_new']
+    return select_by_description(connection, spec['theme'], spec['count'], request_key, only_new,
+                                 question_type=spec['question_type'], owner_token=owner_token) if spec['mode'] == 'topic' else None
+
+
+def allocate_free_request(connection, plan_id, spec, request_key, selected, *, owner_token):
     theme = spec['theme'] if spec['mode'] == 'topic' else ''
-    selected = select_by_description(connection, theme, spec['count'], request_key, only_new,
-                                   question_type=spec['question_type'], owner_token=owner_token) if spec['mode'] == 'topic' else None
-    if original:
-        result = asdict(add_free_practice(connection, spec['plan_id'], theme, spec['count'], request_key,
-                       False, True, selected_ids=selected, question_type=spec['question_type'], owner_token=owner_token))
-    else:
-        result = generate_variants(connection, spec['plan_id'], theme, spec['count'], spec['question_type'],
-                                   only_new, request_key, selected, owner_token=owner_token)
-    return result
+    if spec['question_source'] == 'original':
+        return add_free_practice(connection, plan_id, theme, spec['count'], request_key,
+                                 source_checked=False, used_cache=True, selected_ids=selected,
+                                 only_new=True, question_type=spec['question_type'], owner_token=owner_token)
+    return generate_variants(connection, plan_id, theme, spec['count'], spec['question_type'],
+                             spec['only_new'], request_key, selected, owner_token=owner_token)
 
 
 def free_cards(connection, task_ids):
+    from app.learning.theory_design_state import card_designs
+
     cards = []
     for task_id in task_ids:
         row = connection.execute(
@@ -56,4 +66,8 @@ def free_cards(connection, task_ids):
         ).fetchone()
         if row:
             cards.append(dict(row))
+    designs = card_designs(connection, cards)
+    for card in cards:
+        if card['id'] in designs:
+            card['design'] = designs[card['id']]
     return cards

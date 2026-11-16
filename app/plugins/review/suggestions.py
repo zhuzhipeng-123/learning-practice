@@ -90,6 +90,9 @@ def _one(connection, row, attempts, passes, exposures, conflicts, facts, now, sc
         failure = (attempt['code_self_result']=='cannot_solve' or
                    (attempt['code_self_result'] is None and attempt['answer_text'] is None and attempt['explicit_mastery']) or
                    (attempt['evaluation_status']=='complete' and attempt['verdict']=='needs_review'))
+        guided = fact.get('guided_state')
+        if guided is not None:
+            success, failure = guided == 'success', guided == 'failure'
         if success and independent_pass_eligible(connection, attempt, facts=facts):
             latest_success = stamp
             latest_state = decisive_state = 'success'
@@ -98,9 +101,11 @@ def _one(connection, row, attempts, passes, exposures, conflicts, facts, now, sc
             latest_state = decisive_state = 'failure'
         elif success:
             latest_state = 'nonindependent_success'
-        elif not success:
+        elif guided == 'partial':
+            latest_state = 'partial'
+        else:
             latest_pending = stamp
-            latest_state = 'reference' if attempt['verdict']=='unable_to_assess' else 'pending'
+            latest_state = guided or ('reference' if attempt['verdict']=='unable_to_assess' else 'pending')
     valid = [stamp for item in passes if (stamp:=review_instant(item['submitted_at'])) is not None and stamp <= now]
     dates = {item['activity_date'] for item in passes if review_instant(item['submitted_at']) in valid}
     k = len(dates)
@@ -165,5 +170,5 @@ def _one(connection, row, attempts, passes, exposures, conflicts, facts, now, sc
         row['historical_valid_date_count'] = k
         row['valid_date_count'] = schedule['streak_count']
         row['valid_dates'] = schedule['success_dates']
-        row['needs_reinforcement'] = schedule['latest_result'] == 'failure'
+        row['needs_reinforcement'] = failure_last if schedule['latest_result'] == 'partial' else schedule['latest_result'] == 'failure'
     return row

@@ -1,9 +1,9 @@
+
 import sqlite3
 from datetime import UTC, date, datetime
 
 import pytest
 
-from app.domain import QuestionDraft
 from app.learning.interview import (
     InterviewError,
     add_turn,
@@ -16,38 +16,9 @@ from app.learning.reflections import (
     save_model_reflection,
     save_user_reflection,
 )
-from app.learning.sync import publish_snapshot
 from app.plugins.free_practice.free_practice import add_free_practice, find_new_originals
 from app.plugins.today.tasks import create_daily_plan
-from tests.helpers import add_source
-
-
-def seed_questions(database: sqlite3.Connection) -> list[str]:
-    add_source(database, "source-theory")
-    database.execute("UPDATE source SET question_type='theory' WHERE id='source-theory'")
-    drafts = []
-    blocks = []
-    for index, prompt in enumerate(["AdamW 是什么？", "SGD 如何更新？", "Adam 显存如何估算？"]):
-        anchor = f"anchor-{index}"
-        blocks.append({"block_id": anchor, "children": []})
-        drafts.append(
-            QuestionDraft(
-                source_id="source-theory",
-                document_id="document-source-theory",
-                question_type="theory",
-                source_kind="feishu",
-                main_anchor_block_id=anchor,
-                prompt_block_ids=(anchor,),
-                reference_block_ids=(),
-                category_path="计算效率问题 > 优化器",
-                prompt=prompt,
-                reference_text="reference",
-                material_status="complete",
-            )
-        )
-    publish_snapshot(database, "source-theory", "1", "1", blocks, drafts, "v1")
-    database.commit()
-    return [row[0] for row in database.execute("SELECT id FROM question ORDER BY id")]
+from tests.practice_fixtures import seed_questions
 
 
 def test_free_practice_only_uses_unsubmitted_originals(database: sqlite3.Connection) -> None:

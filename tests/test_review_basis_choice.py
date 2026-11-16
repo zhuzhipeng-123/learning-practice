@@ -20,7 +20,7 @@ from app.learning.task_allocation import add_tasks
 from app.main import app
 from app.storage.database import connect_database
 from tests.helpers import add_source
-from tests.test_practice_review import make_plan
+from tests.learning_fixtures import make_plan
 
 NOW = datetime(2026, 9, 11, 8, tzinfo=UTC)
 

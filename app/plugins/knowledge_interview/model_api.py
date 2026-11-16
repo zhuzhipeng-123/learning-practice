@@ -1,21 +1,18 @@
-import sqlite3
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from app.core.model_jobs import ModelJobError
 from app.core.plugin_runtime import execute_model as run_module_job
+from app.routes.dependencies import Database, RequestKey
 from app.routes.model_errors import model_error_response
-from app.storage.dependencies import get_database
 
 
 class InterviewReference(BaseModel):
     turn_id: str | None = Field(default=None, max_length=200)
 
 router = APIRouter(prefix='/api')
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
-RequestKey = Annotated[str, Header(alias='Idempotency-Key')]
 class InterviewGeneration(BaseModel):
     expected_revision: str | None = Field(default=None, max_length=200)
 

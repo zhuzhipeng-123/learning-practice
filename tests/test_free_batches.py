@@ -1,3 +1,4 @@
+
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -23,12 +24,8 @@ from app.plugins.free_practice.free_batches import (
 )
 from app.storage.database import connect_database, initialize_database
 from tests.helpers import remove_migrations_after
-from tests.test_student_workflow import pool
-
-
-def spec(kind='code', **values):
-    return dict(question_source='variant', question_type=kind, mode='random',
-                theme='', count=1, only_new=False, plan_id=None, **values)
+from tests.learning_fixtures import pool
+from tests.practice_fixtures import spec
 
 
 @pytest.fixture

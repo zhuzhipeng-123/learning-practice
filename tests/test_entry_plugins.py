@@ -5,29 +5,18 @@ import subprocess
 import sys
 from contextlib import closing
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.ownership import register_plugin_ownership
-from app.core.plugin_manifest import PluginManifest
 from app.core.plugin_runtime import bind_runtime, release_runtime, runtime_for
 from app.learning.learning_clock import local_today
 from app.main import app
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database, initialize_database
-from tests.test_practice_review import seed_question
-
-
-def disable(connection, plugin_id):
-    if not connection.execute('SELECT 1 FROM plugin_registry WHERE plugin_id=?', (plugin_id,)).fetchone():
-        register_plugin_ownership(connection, PluginManifest(
-            plugin_id, '0.1.0', f'app.plugins.{plugin_id}.plugin:build_plugin',
-            (), (), (), (), (), (), (), Path('app/plugins', plugin_id).resolve()))
-    connection.execute('UPDATE plugin_registry SET desired_enabled=0 WHERE plugin_id=?', (plugin_id,))
-    connection.commit()
+from tests.helpers import disable
+from tests.learning_fixtures import seed_question
 
 
 @pytest.mark.parametrize('plugin_id,page,endpoint', [
@@ -101,7 +90,7 @@ with TestClient(app) as client:
 
 def test_queued_free_batch_cannot_start_in_a_new_runtime(database, monkeypatch):
     from app.plugins.free_practice import free_batches
-    from tests.test_free_batches import spec
+    from tests.practice_fixtures import spec
 
     seed_question(database, 'code')
     scheduled = []
@@ -127,8 +116,8 @@ def test_complete_application_lifetimes_do_not_accumulate_router_lifespan_wrappe
 def test_direct_free_request_keeps_one_owner_across_selection_and_allocation(monkeypatch):
     import json
 
-    from app.plugins.free_practice import api
-    from tests.test_student_workflow import pool
+    from app.plugins.free_practice import free_requests as api
+    from tests.learning_fixtures import pool
 
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
 

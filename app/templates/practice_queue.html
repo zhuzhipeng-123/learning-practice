@@ -3,8 +3,8 @@
   <div class="section-heading"><h3>之前未完成 · {{ queue_count }} 题</h3><span class="muted">跨天保留，可以接着练</span></div>
   {% for batch in queue_batches %}<details data-practice-batch class="queued-batch" {{ 'open' if loop.first }}>
     <summary>{{ batch.plan_date }} 安排 · 还剩 {{ batch.tasks|length }} 题{{ ' · 历史自动安排，未确认' if batch.unconfirmed }}</summary>
-    <p class="muted">原批已完成 {{ batch.completed }} / {{ batch.original_total }} 题{% if batch.abandoned %} · 已移出 {{ batch.abandoned }} 题{% endif %}</p>
-    {{ rows(batch.tasks, contexts=daily_contexts, abandonable=true) }}
+    <p class="muted">原批已完成 {{ batch.completed }} / {{ batch.original_total - batch.abandoned }} 题</p>
+    {{ rows(batch.tasks, contexts=daily_contexts, abandonable=true, designs=designs) }}
     <button class="quiet-action" data-abandon-batch>放弃这批剩余练习</button>
   </details>{% endfor %}
 </section>

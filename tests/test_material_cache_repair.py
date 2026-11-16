@@ -5,8 +5,9 @@ import pytest
 
 from app.core.exports import ExportError, export_learning_data, verify_export
 from app.learning.materials import _collect_one
-from tests.test_native_table_sync import TableResources, full_sync
-from tests.test_structured_materials import native_table_blocks
+from tests.service_fixtures import TableResources
+from tests.source_fixtures import native_table_blocks
+from tests.sync_fixtures import full_sync
 
 IMAGE_BYTES = b'\x89PNG\r\n\x1a\nsynthetic-image-content'
 IMAGE_BLOCK = {'block_id': 'image', 'block_type': 27, 'image': {'token': 'image-token'}}

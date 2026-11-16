@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from app.core.idempotency import _load_idempotent, _save_idempotent
 from app.core.plugin_runtime import require_plugin, runtime_token
 from app.learning.task_allocation import add_tasks
+from app.learning.theory_design_dispatch import prepare_allocated_designs
 from app.storage.transactions import atomic
 
 
@@ -94,6 +95,7 @@ def add_free_practice(
         source_checked=source_checked,
         used_cache=used_cache,
     )
+    prepare_allocated_designs(connection, result.task_ids)
     _save_idempotent(connection, request_key, "free_practice", payload, asdict(result),
                      datetime.now(UTC).isoformat())
     return result

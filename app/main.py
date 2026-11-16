@@ -22,9 +22,11 @@ from app.core.plugin_runtime import (
 )
 from app.learning.api import LearningAPI
 from app.learning.interview import InterviewError
+from app.learning.learning_clock import local_timestamp
 from app.learning.practice import PracticeError
 from app.learning.reflections import ReflectionError
 from app.learning.review import ReviewError
+from app.learning.theory_attempt_binding import TheoryBindingConflict
 from app.routes.api import router as api_router
 from app.routes.checkin import configure_checkin
 from app.routes.error_pages import configure_error_pages, error_response
@@ -52,6 +54,7 @@ def asset_url(name):
 
 
 TEMPLATES.env.globals['asset_url'] = asset_url
+TEMPLATES.env.filters['local_timestamp'] = local_timestamp
 
 
 @asynccontextmanager
@@ -130,7 +133,8 @@ async def domain_error(request, error):
     return error_response(request, 409, str(error))
 
 
-for error_type in (PracticeError, ReviewError, IdempotencyConflictError, InterviewError, ReflectionError, PluginUnavailable):
+for error_type in (PracticeError, ReviewError, IdempotencyConflictError, InterviewError, ReflectionError,
+                   PluginUnavailable, TheoryBindingConflict):
     app.add_exception_handler(error_type, domain_error)
 app.add_middleware(LocalRequestGuard)
 app.add_middleware(RuntimeVersionGuard, source_root=PROJECT_ROOT / 'app')

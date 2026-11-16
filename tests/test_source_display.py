@@ -12,7 +12,7 @@ from app.main import app
 from app.plugins.sources.display import save_source_display
 from app.plugins.today.current_practice import draw_daily_batch
 from app.storage.database import connect_database, initialize_database
-from tests.test_theory_scope import publish_tree
+from tests.sync_fixtures import publish_tree
 
 
 def test_unnamed_documents_use_readable_labels_without_internal_ids(monkeypatch):

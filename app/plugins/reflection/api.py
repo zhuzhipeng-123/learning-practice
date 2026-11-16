@@ -1,15 +1,12 @@
-import sqlite3
 from datetime import UTC, date, datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.learning.reflections import save_model_reflection, save_user_reflection
-from app.storage.dependencies import get_database
+from app.routes.dependencies import Database, OptionalRequestKey
 
 router = APIRouter(prefix='/api')
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
 
 
 class ReflectionRequest(BaseModel):
@@ -22,7 +19,7 @@ class ReflectionRequest(BaseModel):
 
 @router.post("/reflections/{author}")
 def create_reflection(author: str, body: ReflectionRequest, database: Database,
-                       idempotency_key: Annotated[str | None, Header(alias='Idempotency-Key')] = None):
+                       idempotency_key: OptionalRequestKey = None):
     if author == "user":
         reflection_id = save_user_reflection(
             database, body.activity_date, body.content, datetime.now(UTC), idempotency_key, body.expected_id

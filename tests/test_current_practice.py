@@ -30,8 +30,8 @@ from app.plugins.today.current_practice import (
 )
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
-from tests.test_free_batches import spec
-from tests.test_student_workflow import pool
+from tests.learning_fixtures import pool
+from tests.practice_fixtures import spec
 
 
 def test_today_completion_feedback_is_uncached_and_keeps_frozen_new_label(monkeypatch):
@@ -494,7 +494,7 @@ def test_review_lists_keep_both_modules_and_archives_bounded(monkeypatch):
         first = client.get('/review?mastery=ungraded').text
         assert '代码复习 · 65 题' in first and '八股复习 · 55 题' in first
         assert first.count('data-review-question=') == 100
-        assert first.split('id="review-code-history"', 1)[1].split('</details>', 1)[0].count('回答、备注与评价') == 50
+        assert first.split('id="review-code-history"', 1)[1].split('</details>', 1)[0].count('查看练习记录') == 50
         assert 'code_page=2' in first and 'theory_page=2' in first and 'code_history_page=2' in first
         assert 'mastery=ungraded' in first
         history_link = next(link for link in re.findall(r'href="([^"]+)"', first)
@@ -504,7 +504,7 @@ def test_review_lists_keep_both_modules_and_archives_bounded(monkeypatch):
 
         later = client.get('/review?mastery=ungraded&code_page=2&theory_page=2&code_history_page=2&archive=code').text
         assert later.count('data-review-question=') == 20
-        assert later.split('id="review-code-history"', 1)[1].split('</details>', 1)[0].count('回答、备注与评价') == 5
+        assert later.split('id="review-code-history"', 1)[1].split('</details>', 1)[0].count('查看练习记录') == 5
         assert '<details id="review-code-history" open>' in later
         assert 'code_page=1' in later and 'theory_page=1' in later
         def shown(markup, kind):

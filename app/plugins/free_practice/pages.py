@@ -1,7 +1,4 @@
-import sqlite3
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from app.core.pages import page_context
@@ -9,9 +6,7 @@ from app.learning.dashboard import heatmap
 from app.learning.learning_clock import local_today
 from app.learning.source_status import saved_source_status as source_status
 from app.plugins.free_practice.free_requests import ORIGINAL_LIMIT, VARIANT_LIMIT
-from app.storage.dependencies import get_database
-
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
+from app.routes.dependencies import Database
 
 
 def configure_pages(templates):

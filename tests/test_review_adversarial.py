@@ -27,9 +27,9 @@ from app.plugins.knowledge_interview.interview_review import preview_review, rev
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database, initialize_database
 from tests.helpers import remove_migrations_after
-from tests.test_practice_review import make_plan, seed_question
-from tests.test_repair_sync import live_theory, run_live
-from tests.test_review_acceptance import text_block
+from tests.learning_fixtures import make_plan, seed_question
+from tests.source_fixtures import review_text_block as text_block
+from tests.sync_fixtures import live_theory, run_live
 
 NOW = datetime.now(UTC)
 HEADERS = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'request'}
@@ -159,7 +159,7 @@ def test_empty_answer_repair_duplicate_key_and_cross_tab_submit(monkeypatch):
 def test_old_plan_and_forged_plan_stop_before_model_request(monkeypatch):
     def forbidden(*a, **k):
         raise AssertionError('invalid plan must be rejected before using the model')
-    monkeypatch.setattr('app.plugins.free_practice.api.select_by_description', forbidden)
+    monkeypatch.setattr('app.plugins.free_practice.free_requests.select_by_description', forbidden)
     with TestClient(app) as client:
         connection = connect_database(app.state.database_path)
         plan = create_daily_plan(connection, date(2000, 1, 1), 0, 0, {}, 'old')

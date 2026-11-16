@@ -1,3 +1,4 @@
+
 import json
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
@@ -14,27 +15,18 @@ from app.learning.practice import (
     expose_answer,
     start_attempt,
     submit_code,
-    submit_theory,
 )
 from app.learning.review import enter_review
 from app.plugins.assessment.evaluation_jobs import run_evaluation_job
 from app.plugins.free_practice.free_practice import add_free_practice
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database, initialize_database
-from tests.test_later_phases import seed_questions
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
+from tests.practice_fixtures import seed_questions, submitted_theory
 
 NOW = datetime(2026, 9, 1, tzinfo=UTC)
 
 
-def submitted_theory(database):
-    seed_question(database, "theory")
-    task = make_plan(database, "theory")
-    start_attempt(database, task["id"], "daily", NOW)
-    result = submit_theory(database, Submission(
-        task["id"], "answer", NOW, "daily", answer_text="answer",
-    ))
-    return result
 
 
 def test_exposure_survives_normal_submission(database):

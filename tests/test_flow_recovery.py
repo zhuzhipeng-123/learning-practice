@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -11,7 +12,7 @@ from app.learning.interview_assessment import assess_code
 from app.main import app
 from app.plugins.knowledge_interview.interview_setup import prepare_direction, prepare_interview
 from app.storage.dependencies import get_database
-from tests.test_practice_review import seed_question
+from tests.learning_fixtures import seed_question
 
 HEADERS = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'flow-recovery'}
 
@@ -91,6 +92,119 @@ def test_suggestion_repair_is_bounded_and_never_creates_questions(database):
         prepare_direction(database, 'suggest', '', '', [], 'still-invalid', SimpleNamespace(complete=complete))
     assert len(calls) == 2
     assert database.execute('SELECT COUNT(*) FROM question').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('outcome', ['valid', 'repaired', 'invalid_twice'])
+@pytest.mark.parametrize(('module', 'instruction'), [
+    ('interview_preparation', (
+        '上次方向列表未通过格式校验：模型没有返回三个不同的方向，请重试。'
+        '请重新输出三个不同的简短方向标题，每个8至30字，不附解释。'
+        '严格符合原 job_focus 并避开 avoid，只输出 {"directions":["标题1","标题2","标题3"]}。'
+    )),
+    ('interview_feedback', (
+        '总结证据校验失败：面试总结需要引用你的实际回答，不能只给无依据的评价。'
+        '重新检查每条原话的 role，必须来自 user。面试官给出的解释不能算学生会了。'
+        '只输出原协议 JSON，不编造引文；自我修正引用前后两次用户回答。'
+    )),
+    ('daily_reflection', (
+        '修正复盘输出：模型复盘缺少正文。只输出原协议要求的 content 与 covered_ids；'
+        '正文用题目名称，不含内部ID，JSON解析后使用实际换行。代码自评不会是已知薄弱点，不是待评价。'
+        '尚未回答的追问只能说未检验。依据输入已知事实，不复制模型旧总结，不推断未提交的实现。'
+    )),
+], ids=['preparation', 'feedback', 'reflection'])
+def test_module_repair_preserves_frozen_request_and_publication(
+    database, caplog, module, instruction, outcome,
+):
+    from app.core.model_execution import run_module_job
+    from app.learning.learning_clock import local_today
+    from tests.interview_fixtures import feedback_json
+
+    if module != 'interview_preparation':
+        question = seed_question(database, 'theory')
+        session = prepare_interview(database, question, '', '', 'setup-repair')['session_id']
+        turn = add_turn(database, session, 'user', '实际回答', datetime.now(UTC), 'answer-repair')
+    if module == 'interview_preparation':
+        valid_reply = json.dumps({'directions': ['工具恢复', '并发控制', '检索评估']}, ensure_ascii=False)
+    elif module == 'daily_reflection':
+        valid_reply = json.dumps({'content': '练习了理论题。', 'covered_ids': [turn]}, ensure_ascii=False)
+    rejected = '{"未知": "原始输出"}'
+    rejected_again = '{"未知": "再次无效"}'
+    calls = []
+
+    def request_state():
+        return database.execute(
+            'SELECT j.status,j.result_id,r.config_json,r.input_json,r.prompt_hash,'
+            'r.response_text,r.response_model FROM model_job j '
+            'JOIN model_request r ON r.job_id=j.id WHERE r.module=?', (module,),
+        ).fetchone()
+
+    def complete(messages, *, max_tokens):
+        assert not database.in_transaction
+        row = request_state()
+        if not calls:
+            original = json.loads(row['config_json'])
+            assert 'format_repair' not in original
+            assert messages == [{'role': 'system', 'content': original['system_prompt']},
+                                {'role': 'user', 'content': row['input_json']}]
+            assert max_tokens == original['max_tokens']
+        else:
+            original_messages, original_config, first = calls[0]
+            assert len(calls) == 1
+            assert messages == [*original_messages, {'role': 'assistant', 'content': rejected},
+                                {'role': 'user', 'content': instruction}]
+            assert max_tokens == original_config['max_tokens']
+            assert row['result_id'] is None
+            assert row['response_text'] == rejected
+            assert row['response_model'] == 'first-call'
+            assert (row['input_json'], row['prompt_hash']) == (first['input_json'], first['prompt_hash'])
+            expected = {**original_config, 'format_repair': {
+                'rejected_response': rejected, 'instruction': instruction, 'max_tokens': max_tokens,
+            }}
+            assert row['config_json'] == json.dumps(expected, ensure_ascii=False)
+        calls.append((messages, json.loads(row['config_json']), row))
+        if outcome == 'valid' or (len(calls) == 2 and outcome == 'repaired'):
+            content = feedback_json(messages) if module == 'interview_feedback' else valid_reply
+        else:
+            content = rejected if len(calls) == 1 else rejected_again
+        return SimpleNamespace(content=content, model='first-call' if len(calls) == 1 else 'repair-call')
+
+    def run():
+        if module == 'interview_preparation':
+            return prepare_direction(database, 'suggest', '', 'Agent', [], 'repair-contract', model)
+        target = session if module == 'interview_feedback' else local_today().isoformat()
+        return run_module_job(database, module, target, 'repair-contract', model)
+
+    model = SimpleNamespace(complete_json=complete)
+    with caplog.at_level(logging.INFO, logger='learning.model_job'):
+        if outcome == 'invalid_twice':
+            with pytest.raises(ModelJobError):
+                run()
+        else:
+            run()
+
+    row = request_state()
+    assert len(calls) == (1 if outcome == 'valid' else 2)
+    assert row['config_json'] == calls[-1][2]['config_json']
+    assert (row['input_json'], row['prompt_hash']) == (calls[0][2]['input_json'], calls[0][2]['prompt_hash'])
+    events = [json.loads(message.removeprefix('model_job ')) for message in caplog.messages
+              if message.startswith('model_job ')]
+    stages = ['claim', 'call']
+    if outcome != 'valid':
+        stages.append('repair')
+        assert events[2]['module'] == module
+        assert events[2]['model'] == 'repair-call'
+    if outcome == 'invalid_twice':
+        assert row['status'] == 'failed' and row['result_id'] is None
+        assert row['response_text'] == rejected
+        assert row['response_model'] == 'first-call'
+        assert database.execute("SELECT COUNT(*) FROM reflection WHERE author='model'").fetchone()[0] == 0
+        assert database.execute("SELECT COUNT(*) FROM interview_turn WHERE role='assistant'").fetchone()[0] == 0
+        stages.append('fail')
+    else:
+        assert row['status'] == 'complete' and row['result_id']
+        assert row['response_model'] == ('first-call' if outcome == 'valid' else 'repair-call')
+        stages.append('adopt')
+    assert [event['stage'] for event in events] == stages
 
 
 def test_reflection_uses_primary_dialogue_and_explicit_code_assessment(database):

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.storage.database import connect_database
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 
 @pytest.mark.parametrize('kind', ['code','theory'])
@@ -31,7 +31,7 @@ def test_code_composer_only_collects_notes_while_theory_keeps_answer(kind,monkey
             with closing(connect_database(app.state.database_path)) as db:
                 row=db.execute('SELECT answer_text,note FROM attempt WHERE task_id=?',(task,)).fetchone()
                 assert tuple(row)==(None,'Only my note')
-            assert '查看本次备注与自评' in client.get(f'/practice/{task}').text
+            assert '查看本次备注' in client.get(f'/practice/{task}').text
 
 
 @pytest.mark.parametrize('kind', ['code', 'theory'])
@@ -44,7 +44,8 @@ def test_explicit_review_does_not_submit_or_duplicate_learning_records(kind, mon
             question = seed_question(database, kind)
             task_id = make_plan(database, kind)['id']
         page = client.get(f'/practice/{task_id}')
-        assert 'id="enter-review"' in page.text
+        assert 'id="enter-review"' not in page.text
+        assert '题目与参考维护' not in page.text and '回到原文对应题目' not in page.text
         body = {'entered_by': 'explicit_click', 'happened_at': now, 'task_id': task_id}
         path = f'/api/questions/{question}/review'
         first = client.post(path, headers=headers, json=body)
@@ -60,7 +61,7 @@ def test_explicit_review_does_not_submit_or_duplicate_learning_records(kind, mon
             assert database.execute('SELECT status FROM task WHERE id=?',
                                     (task_id,)).fetchone()[0] == 'pending'
         page = client.get(f'/practice/{task_id}')
-        assert '已在复习库' in page.text
+        assert '巩固中' in page.text or '已在复习库' in page.text
         assert '只加入复习，不提交作答' not in page.text
 
 
@@ -94,7 +95,10 @@ def test_code_answer_and_note_are_saved_separately_and_revealed_explicitly(monke
             assert note not in page.text and '<saved-code>' not in page.text
         saved = client.post(f'/api/tasks/{task_id}/saved-answer', headers=headers).json()
         assert saved['answer_text'] == answer and saved['note'] == note
-        assert '回答、备注与评价' in client.get(f'/questions/{question}/history').text
+        assert '查看本次记录' in client.get(f'/questions/{question}/history').text
+        bundled = client.post(f'/api/tasks/{task_id}/expose-answer', headers=headers,
+                              json={'exposed_at': now, 'include_saved': True}).json()
+        assert bundled['reference_text'] and 'saved_record' not in bundled
         from app.core.exports import export_learning_data
         from scripts.restore_backup import restore_backup
         with closing(connect_database(app.state.database_path)) as database:

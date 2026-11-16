@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}搜索 · 学习练习{% endblock %}
+{% block content %}
+<h2>搜索</h2>
+<form class="panel" method="get" action="/search">
+  <label>关键词<input type="search" name="q" maxlength="100" value="{{ term }}" required></label>
+  <label>范围<select name="scope">
+    {% for key,label in [('all','全部'),('source','来源原文'),('record','我的记录')] %}
+    <option value="{{ key }}" {{ 'selected' if scope == key }}>{{ label }}</option>
+    {% endfor %}
+  </select></label>
+  <button class="primary" type="submit">搜索</button>
+  <p class="muted">可搜索已同步的飞书文本，以及你已提交的作答与备注。个人备注会直接显示，按查看解题提示记录。</p>
+</form>
+{% if term %}
+<section class="panel" aria-label="搜索结果">
+  <h3>搜索结果</h3>
+  {% for label,url in documents %}
+  <div class="task-row"><div><span class="tag">来源原文 · 文档</span><p>{{ label }}</p></div>
+    <a href="{{ url }}" rel="noreferrer">打开飞书匹配位置（可能含参考答案）→</a>
+  </div>
+  {% endfor %}
+  {% for item in items %}
+  <article class="task-row search-result"{% if item.kind == 'record' %} data-record-task="{{ item.task_id }}" data-record-attempt="{{ item.id }}"{% endif %}>
+    <div><span class="tag">{{ '来源原文 · 题目' if item.kind == 'source' else '我的记录' }}</span>
+      <p>{{ item.prompt }}</p><p class="muted">{{ item.category_path }}{% if item.stamp %} · {{ item.stamp|local_timestamp }}{% endif %}</p>
+      {% if item.has_note %}
+      <div data-record-note>
+        <p class="muted" data-note-status>正在加载我的备注…</p>
+        <p class="prose" data-note-body style="white-space:pre-wrap;overflow-wrap:anywhere" hidden></p>
+        <button type="button" data-note-retry hidden>重新加载备注</button>
+      </div>
+      {% endif %}
+    </div>
+    {% if item.kind == 'source' %}
+    <a href="/questions/{{ item.id }}/history#knowledge-editor">查看题目与参考入口 →</a>
+    {% elif item.question_type == 'theory' and item.has_answer %}
+    <a href="/practice/{{ item.task_id }}?record={{ item.id | urlencode }}#practice-tools">查看参考与历史回答 →</a>
+    {% endif %}
+  </article>
+  {% endfor %}
+  {% if not documents and not items %}<p>这一页没有匹配结果。</p>{% endif %}
+  {% if previous_url or next_url %}
+  <nav class="review-pagination" aria-label="搜索翻页">
+    {% if previous_url %}<a href="{{ previous_url }}">← 上一页</a>{% endif %}
+    <span>第 {{ page }} 页</span>
+    {% if next_url %}<a href="{{ next_url }}">下一页 →</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endif %}
+<script src="{{ asset_url('search.js') }}"></script>
+{% endblock %}

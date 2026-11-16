@@ -17,7 +17,7 @@ from app.core.plugin_manifest import PluginManifest
 from app.core.plugin_runtime import PluginUnavailable, bind_runtime, release_runtime, runtime_for
 from app.main import app
 from app.storage.database import connect_database, initialize_database
-from tests.test_practice_review import seed_question
+from tests.learning_fixtures import seed_question
 
 
 def test_sources_disabled_preserves_local_practice_and_backup(tmp_path, monkeypatch):
@@ -113,8 +113,8 @@ with TestClient(app) as client:
 def test_source_publication_rejects_response_after_effective_owner_is_gone(database, restart):
     from app.plugins.sources.source_sync import sync_registered_source
     from tests.helpers import add_source
-    from tests.test_docx_parser import heading, text_block
-    from tests.test_docx_reader import FakeClient
+    from tests.service_fixtures import FakeClient
+    from tests.source_fixtures import heading, text_block
 
     add_source(database)
     registry = runtime_for(database)
@@ -144,8 +144,7 @@ def test_source_publication_rejects_response_after_effective_owner_is_gone(datab
 def test_queued_wiki_documents_keep_parent_runtime_and_cannot_replace_new_summary(database):
     from app.plugins.sources.source_refresh import _refresh
     from tests.helpers import add_source
-    from tests.test_docx_parser import heading, text_block
-    from tests.test_wiki_alignment import node
+    from tests.source_fixtures import heading, node, text_block
 
     add_source(database)
     database.execute("UPDATE source SET wiki_url='https://example.test/wiki/root',"
@@ -201,7 +200,7 @@ def test_source_analysis_keeps_parent_owner_through_batches_and_summary(database
     import json
 
     from app.plugins.sources import source_refresh
-    from tests.test_model_budget_repairs import seed_candidates
+    from tests.practice_fixtures import seed_candidates
 
     seed_candidates(database, 5, 'Synthetic reference. ' * 3000)
     database.execute("INSERT INTO sync_run(id,source_id,started_at,status,summary_json) "

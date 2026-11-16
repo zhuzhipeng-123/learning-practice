@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from app.learning.learning_clock import local_today
 from app.main import app
 from app.storage.database import connect_database
-from tests.test_daily_mix import seed_pool
+from tests.practice_fixtures import seed_pool
 
 
 @pytest.mark.parametrize('percent', [0,50,100,-1,101,12.5,'40',True])

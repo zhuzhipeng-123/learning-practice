@@ -13,7 +13,7 @@ from app.learning.practice import PracticeError, add_question_to_review
 from app.learning.reflections import ReflectionError, save_model_reflection, save_user_reflection
 from app.plugins.reflection.context import reflection_context
 from app.plugins.today.plan_editing import update_daily_plan
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 NOW = datetime(2026, 9, 11, 15, 59, tzinfo=UTC)
 

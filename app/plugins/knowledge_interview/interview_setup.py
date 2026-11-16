@@ -91,14 +91,9 @@ def validate_preparation(context, value):
 
 
 def checked_suggestions(connection, context, reply, config, model, job_id, execution_id, messages):
-    from app.core.model_diagnostics import log_event, started_at
-    from app.core.model_jobs import (
-        ModelJobError,
-        load_model_request_owned,
-        update_model_request_owned,
-    )
-    from app.core.model_json import ModelJSONError, complete_json, parse_model_json
-    from app.storage.transactions import transaction
+    from app.core.model_jobs import ModelJobError
+    from app.core.model_json import ModelJSONError, parse_model_json
+
     try:
         validate_preparation(context, parse_model_json(reply.content))
         return reply
@@ -106,17 +101,10 @@ def checked_suggestions(connection, context, reply, config, model, job_id, execu
         instruction = ('上次方向列表未通过格式校验：' + str(error) +
                        '。请重新输出三个不同的简短方向标题，每个8至30字，不附解释。'
                        '严格符合原 job_focus 并避开 avoid，只输出 {"directions":["标题1","标题2","标题3"]}。')
-    # Retain the rejected output and exact correction; never silently truncate a direction.
-    with transaction(connection):
-        stored = json.loads(load_model_request_owned(connection, job_id, execution_id)['config_json'])
-        stored['format_repair'] = {'rejected_response': reply.content, 'instruction': instruction, 'max_tokens': config['max_tokens']}
-        update_model_request_owned(connection, job_id, execution_id,
-                                   config_json=json.dumps(stored, ensure_ascii=False))
-    repair_started = started_at()
-    fixed = complete_json(model, [*messages, {'role':'assistant', 'content':reply.content},
-                                 {'role':'user', 'content':instruction}], config['max_tokens'])
-    log_event(job_id, 'interview_preparation', execution_id, 'repair',
-              started=repair_started, reply=fixed)
+    from app.core.model_execution import repair_module_reply
+
+    fixed = repair_module_reply(connection, 'interview_preparation', reply, config, model,
+                                job_id, execution_id, messages, instruction)
     validate_preparation(context, parse_model_json(fixed.content))
     return fixed
 

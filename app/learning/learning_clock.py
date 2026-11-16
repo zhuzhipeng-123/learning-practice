@@ -7,6 +7,15 @@ def local_now():
     return datetime.now(local_timezone())
 
 
+def local_timestamp(value: str) -> str:
+    try:
+        stamp = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return '时间未知'
+    return (stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC)).astimezone(
+        local_timezone()).strftime('%Y-%m-%d %H:%M')
+
+
 def local_today():
     return local_now().date()
 

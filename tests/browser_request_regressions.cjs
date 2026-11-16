@@ -326,27 +326,49 @@ async function legacyReferenceImageFailure() {
   const card=node('div'); card.dataset={taskId:'legacy-reference', questionId:'question',
     questionVersion:'version', taskStatus:'completed', questionType:'theory', variant:'false'};
   const show=node('button'), reference=node('div'), media=node('div'), referencePanel=node('section');
+  const historyPanel=node('section'), historyBody=node('div'), historyDate=node('div');
+  const notes=node('button'), savedNote=node('p');
+  notes.dataset.attemptId='saved-attempt'; show.dataset.recordId='saved-attempt';
+  historyPanel.hidden=true; referencePanel.hidden=true; savedNote.hidden=true;
   const elements = {'[data-task-id]':card, '#question-content':node('div'), '#result':node('p'),
-    '#show-reference':show, '#reference-text':reference, '#reference-media':media, '#reference':referencePanel};
+    '#show-reference':show, '#reference-text':reference, '#reference-media':media, '#reference':referencePanel,
+    '#practice-saved-answer':historyPanel, '#practice-saved-body':historyBody, '#practice-saved-date':historyDate,
+    '#show-saved':notes, '#saved-note':savedNote};
   const context={document:{querySelector:selector=>elements[selector] || null,
     querySelectorAll:()=>[], createElement:node, addEventListener(){}},
-    localStorage, sessionStorage:localStorage, crypto:{randomUUID}, AbortController, setTimeout, clearTimeout, URL,
+    localStorage, sessionStorage:localStorage, crypto:{randomUUID}, AbortController, setTimeout, clearTimeout, URL, URLSearchParams,
     location:{pathname:'/practice/legacy-reference'}, renderModelText(){}};
   context.window=context;
   vm.createContext(context); vm.runInContext(source, context); vm.runInContext(materialsSource, context);
-  context.requestJSON=async path => {
+  context.requestJSON=async (path, options) => {
     calls.push(path);
+    if (path.includes('/saved-answer')) {
+      assert.match(path, /attempt_id=saved-attempt&note_only=true/);
+      return {note:'my note'};
+    }
+    if (path.endsWith('/expose-answer')) {
+      const data=JSON.parse(options.body);
+      assert.equal(data.include_saved,true);
+      assert.equal(data.record_id,'saved-attempt');
+    }
     return path.endsWith('/expose-answer') ? {
       materials:[{block_id:'legacy-image', path:'legacy.bin', status:'complete'}], reference_text:'legacy reference',
       reference_correction:{content:'A frozen correction',
         sources:['javascript:alert(1)', 'https://user@example.test/private', 'https://example.test/evidence']},
+      saved_record:{answer_text:'my answer', activity_date:'2026-11-14', evaluations:[]}
     } : {materials:[]};
   };
   vm.runInContext(practiceSource, context);
   assert.equal(calls.some(path => path.endsWith('/expose-answer')), false);
+  await notes.onclick();
+  assert.equal(savedNote.textContent,'my note');
+  assert.equal(historyPanel.hidden,true);
+  assert.equal(referencePanel.hidden,true);
   await show.onclick();
   assert.equal(calls.filter(path => path.endsWith('/expose-answer')).length, 1);
   assert.equal(referencePanel.hidden, false);
+  assert.equal(historyPanel.hidden,false);
+  assert.equal(historyBody.textContent,'my answer');
   const correction=media.childNodes[0];
   const links=correction.childNodes.filter(item=>item.tag==='a');
   assert.equal(links.length, 1, 'Only safe historical citations may become clickable links');
@@ -362,22 +384,20 @@ async function legacyReferenceImageFailure() {
 }
 async function practiceChoice(kind) {
   const calls = [], listeners = {};
-  let choice = null, reloads = 0, lostReviewResponse = true, promptFailure = true, retryPrompt;
+  let choice = null, reloads = 0, promptFailure = true, retryPrompt;
   const node = () => ({value:'', dataset:{}, hidden:false, disabled:false, textContent:'',
     addEventListener(type, handler) { this[`on${type}`] = handler; },
     after(){}, append(){}, before(){}, setAttribute(){}, querySelector(){return null;}});
   const card = node(); card.dataset = {taskId:`choice-${kind}`, questionId:'question',
     questionVersion:'version', taskStatus:'in_progress', questionType:kind, variant:'false'};
   const result = node(), question = node(), note = node(), level = node(), button = node();
-  const reviewButton = node();
   const conflict = node(); conflict.dataset.reviewRoundId = 'observed-round';
   conflict.querySelector = () => choice ? {value:choice} : null;
   note.value = 'A draft worth keeping'; level.value = 'unknown';
   button.dataset.codeResult = 'cannot_solve';
   const selectors = {'[data-task-id]':card, '#result':result, '#question-content':question,
     '#answer,#note':note, '#note':note, '#mastery-level':level, '#review-basis-choice':conflict,
-    '#submit-unable':kind === 'theory' ? button : null,
-    '#enter-review':reviewButton};
+    '#submit-unable':kind === 'theory' ? button : null};
   const document = {querySelector: selector => selectors[selector] || null,
     querySelectorAll: selector => selector === '[data-code-result]' && kind === 'code' ? [button] :
       selector === '[data-code-result],#submit-theory' ? [button] : [],
@@ -393,10 +413,6 @@ async function practiceChoice(kind) {
     if (path.includes('prompt-materials') && promptFailure) {
       promptFailure = false;
       throw new Error('Prompt materials temporarily unavailable');
-    }
-    if (path.endsWith('/review') && lostReviewResponse) {
-      lostReviewResponse = false;
-      throw new Error('Response lost after save');
     }
     return path.includes('prompt-materials') ? {materials:[]} : {task_completed:true};
   };
@@ -419,17 +435,6 @@ async function practiceChoice(kind) {
   assert.equal(JSON.parse(submit.options.body).expected_review_round_id, 'observed-round');
   assert.equal(JSON.parse(submit.options.body).note, 'A draft worth keeping');
   assert.equal(reloads, 1);
-  {
-    reviewButton.onclick(); await new Promise(resolve => setImmediate(resolve));
-    const pending = context.learningStore.get(`learning-enter-review-choice-${kind}`);
-    assert.ok(pending, 'Lost review button response must retain the frozen request');
-    reviewButton.onclick(); await new Promise(resolve => setImmediate(resolve));
-    const reviews = calls.filter(call => call.path.endsWith('/review'));
-    assert.equal(reviews.length, 2);
-    assert.equal(reviews[0].options.headers['Idempotency-Key'], reviews[1].options.headers['Idempotency-Key']);
-    assert.equal(reviews[0].options.body, reviews[1].options.body);
-    assert.equal(context.learningStore.get(`learning-enter-review-choice-${kind}`), null);
-  }
 }
 async function personalNotesRecovery(kind='theory') {
   for(const key of ['learning-submit-note-recovery','learning-draft-note-recovery',

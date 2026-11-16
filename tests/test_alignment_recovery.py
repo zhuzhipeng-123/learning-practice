@@ -100,8 +100,8 @@ def test_alignment_api_returns_durable_run_and_conflicts_on_changed_payload(monk
 def test_http_alignment_uses_real_scheduler_and_status_reads_are_read_only(monkeypatch):
     from app.plugins.sources.source_refresh import _jobs, _lock
     from app.plugins.sources.source_refresh import queue_source_refresh as real_queue
-    from tests.test_docx_parser import heading, text_block
-    from tests.test_docx_reader import FakeClient
+    from tests.service_fixtures import FakeClient
+    from tests.source_fixtures import heading, text_block
 
     raw = [heading('module', 2, 'Agent'), heading('question', 3, 'Why use tools?'),
            text_block('answer', 'Tools let a model act on external systems.')]

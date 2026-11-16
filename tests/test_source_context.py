@@ -8,8 +8,8 @@ from app.learning.source_context import source_contexts
 from app.learning.sync import publish_snapshot
 from tests.helpers import add_source
 from tests.learning_fixtures import dialogue
-from tests.test_docx_parser import heading, text_block
-from tests.test_theory_scope import publish_tree
+from tests.source_fixtures import heading, text_block
+from tests.sync_fixtures import publish_tree
 
 
 def publish(db,kind='theory',*,prefix='八股 > Wiki路径',h1='原文一级',h2='原文二级',revision='1'):
@@ -100,7 +100,7 @@ def test_historical_anchor_alias_retains_frozen_location(database):
 
 
 def test_custom_derived_without_frozen_parent_is_not_labelled_as_original(database):
-    from tests.test_practice_review import seed_question
+    from tests.learning_fixtures import seed_question
     seed_question(database,'theory')
     database.execute("UPDATE question SET source_kind='derived'")
     version=database.execute('SELECT current_version_id FROM question').fetchone()[0]

@@ -14,7 +14,7 @@ from app.learning.review_schedule import schedule_states
 from app.learning.task_allocation import add_tasks, ensure_daily_plan
 from app.plugins.today.current_practice import draw_daily_batch
 from app.plugins.today.tasks import _select_questions
-from tests.test_student_workflow import pool
+from tests.learning_fixtures import pool
 
 START = datetime(2026, 1, 1, 12, tzinfo=UTC)
 
@@ -301,9 +301,12 @@ def test_v30_upgrade_preserves_all_history_and_full_backup(tmp_path, monkeypatch
             after = [tuple(row) for row in database.execute(f'SELECT rowid,* FROM "{name}" ORDER BY rowid')]
             if name == 'schema_version':
                 assert after[:len(rows)] == rows
-                assert [row[1] for row in after[len(rows):]] == [31, 32]
+                assert [row[1] for row in after[len(rows):]] == [31, 32, 33]
             elif name == 'plugin_registry':
-                assert [row for row in after if row[1] != 'learning'] == [row for row in rows if row[1] != 'learning']
+                changed_owners = {'learning', 'assessment'}
+                assert [row for row in after if row[1] not in changed_owners] == [
+                    row for row in rows if row[1] not in changed_owners
+                ]
             else:
                 assert after == rows, name
         assert database.execute('SELECT review_round_id FROM review_schedule_policy').fetchall()[0][0] == active
@@ -314,13 +317,14 @@ def test_v30_upgrade_preserves_all_history_and_full_backup(tmp_path, monkeypatch
         assert database.execute('SELECT COUNT(*) FROM valid_review_pass').fetchone()[0] == 1
         assert not database.execute('PRAGMA foreign_key_check').fetchall()
         archive = export_learning_data(database, tmp_path/'v31.zip', tmp_path/'media')
-        tables.extend(['review_schedule_policy', 'daily_checkin', 'checkin_reminder'])
+        tables.extend(['review_schedule_policy', 'daily_checkin', 'checkin_reminder',
+                       'theory_task_design', 'theory_attempt_state'])
         frozen = {name:[tuple(row) for row in database.execute(f'SELECT rowid,* FROM "{name}" ORDER BY rowid')] for name in tables}
     finally:
         database.close()
     restore_backup(archive, tmp_path/'restored')
     with sqlite3.connect(tmp_path/'restored/learning.db') as restored:
-        assert len(frozen) == 68
+        assert len(frozen) == 70
         assert {name:[tuple(row) for row in restored.execute(f'SELECT rowid,* FROM "{name}" ORDER BY rowid')] for name in tables} == frozen
 
 

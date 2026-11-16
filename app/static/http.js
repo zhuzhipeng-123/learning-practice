@@ -137,8 +137,8 @@ window.lockControls = (() => {
   };
 })();
 
-window.savedRequest = async function(storageKey, path, values, method='POST') {
-  let pending = learningStore.get(storageKey);
+window.savedRequest = async function(storageKey, path, values, method='POST', store=learningStore) {
+  let pending = store.get(storageKey);
   if (pending && (pending.path !== path || JSON.stringify(pending.values) !== JSON.stringify(values))) {
     const error = new Error('上次请求结果还未确认。请先点击“重试上次提交”，确认后再继续。');
     error.pending = pending;
@@ -146,36 +146,19 @@ window.savedRequest = async function(storageKey, path, values, method='POST') {
   }
   if (!pending) {
     pending = {path, values, method, key: crypto.randomUUID()};
-    learningStore.set(storageKey, pending);
+    store.set(storageKey, pending);
   }
   try {
     const data = await requestJSON(path, {method:pending.method || method,
       headers:{'Content-Type':'application/json','X-Requested-With':'learning-practice','Idempotency-Key':pending.key},
       body:JSON.stringify(pending.values)});
-    if (learningStore.get(storageKey)?.key === pending.key) learningStore.remove(storageKey);
+    if (store.get(storageKey)?.key === pending.key) store.remove(storageKey);
     return data;
   } catch (error) {
     if (error.definitelyRejected) {
-      if (learningStore.get(storageKey)?.key === pending.key) learningStore.remove(storageKey);
+      if (store.get(storageKey)?.key === pending.key) store.remove(storageKey);
     }
     else error.pending = pending;
     throw error;
   }
 };
-
-document.addEventListener('click', async event => {
-  const button = event.target.closest('[data-cancel-task]');
-  if (!button) return;
-  button.disabled = true;
-  try {
-    await requestJSON(`/api/tasks/${button.dataset.cancelTask}/cancel`, {
-      method:'POST', headers:{'X-Requested-With':'learning-practice'}
-    });
-    const row = button.closest('.task-row'), parent = row.parentElement;
-    row.remove();
-    parent.dispatchEvent(new CustomEvent('learning-task-cancelled', {bubbles:true}));
-  } catch (error) {
-    const status = document.createElement('p'); status.setAttribute('role','status'); status.textContent = error.message;
-    button.after(status); button.disabled = false;
-  }
-});

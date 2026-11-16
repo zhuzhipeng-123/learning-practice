@@ -12,6 +12,7 @@ from app.storage.ownership_schema import (
     LEARNING_TABLES_V19,
     SOURCES_TABLES_V20,
     TABLES_V19,
+    THEORY_DESIGN_TABLES_V33,
     WIKI_TABLES,
 )
 from app.storage.transactions import atomic
@@ -274,3 +275,17 @@ def register_checkin_ownership(connection):
     snapshot = ownership_snapshots(connection)['learning']
     snapshot['owns_tables'] = sorted(set(snapshot['owns_tables']) | {'daily_checkin', 'checkin_reminder'})
     _save_snapshot(connection, snapshot)
+
+
+@atomic
+def register_theory_design_ownership(connection):
+    """Migration 33 keeps theory progress readable without assessment code."""
+    snapshots = ownership_snapshots(connection)
+    learning, assessment = snapshots['learning'], snapshots['assessment']
+    learning['owns_tables'] = sorted(set(learning['owns_tables']) | THEORY_DESIGN_TABLES_V33)
+    assessment['model_purposes'] = sorted(set(assessment['model_purposes']) | {
+        'theory_question_design', 'theory_design_review',
+    })
+    _save_snapshot(connection, learning)
+    _save_snapshot(connection, assessment)
+    owned_table_counts(connection, THEORY_DESIGN_TABLES_V33)

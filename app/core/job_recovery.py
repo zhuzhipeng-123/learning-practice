@@ -44,11 +44,21 @@ def interrupt_free_batches(connection, message='服务重启中断了这批练�
                                (_message(row['error'], message), datetime.now(UTC).isoformat(), row['id']))
 
 
+def interrupt_theory_designs(connection):
+    with transaction(connection):
+        connection.execute(
+            "UPDATE theory_task_design SET status='interrupted',error_code='interrupted',"
+            "error_message='服务重启中断了题意整理，可按原请求继续',updated_at=? "
+            "WHERE status IN ('queued','running')", (datetime.now(UTC).isoformat(),),
+        )
+
+
 def recover_startup_jobs(connection):
     from app.core.plugin_runtime import runtime_for
     registry = runtime_for(connection)
     enabled = set(registry.effective) if registry else set()
     interrupt_model_jobs(connection)
+    interrupt_theory_designs(connection)
     recover_interrupted_alignment_runs(connection, UNAVAILABLE if 'sources' not in enabled else
                                        '服务重启中断了本轮对齐，请按原请求继续')
     interrupt_free_batches(connection, UNAVAILABLE if 'free_practice' not in enabled else

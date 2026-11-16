@@ -1,9 +1,8 @@
 import json
-import sqlite3
-from typing import Annotated, Literal
+from typing import Literal
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
 from app.core.pages import page_context
@@ -12,9 +11,8 @@ from app.learning.materials import material_closure
 from app.learning.source_display import source_displays
 from app.learning.source_links import _valid_feishu_document_url
 from app.plugins.sources.source_coverage import coverage
-from app.storage.dependencies import get_readonly_database
+from app.routes.dependencies import ReadDatabase
 
-ReadDatabase = Annotated[sqlite3.Connection, Depends(get_readonly_database)]
 
 def _candidate_match_details(database, candidates):
     ids = list(dict.fromkeys(question_id for candidate in candidates

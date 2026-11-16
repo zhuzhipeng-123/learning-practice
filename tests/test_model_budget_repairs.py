@@ -1,7 +1,6 @@
+
 import json
 import re
-from dataclasses import asdict
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,23 +20,9 @@ from app.plugins.sources.source_coverage import parsing_context
 from app.plugins.sources.source_refresh import analyze_alignment
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
-from tests.test_free_batches import spec
-from tests.test_practice_variants import model_reply
-from tests.test_repair_business import submitted_theory
-from tests.test_student_workflow import pool
-
-
-def seed_candidates(db, count, reference='Reference'):
-    drafts = pool(db, 1, 'theory')
-    snapshot = db.execute('SELECT id FROM source_snapshot WHERE source_id=?', ('source-theory',)).fetchone()[0]
-    for index in range(count):
-        draft = {**asdict(drafts[0]), 'prompt': f'Candidate-{index:03}', 'main_anchor_block_id': f'anchor-{index:03}',
-                 'reference_text': reference(index) if callable(reference) else reference}
-        db.execute('INSERT INTO parser_candidate(id,source_id,snapshot_id,main_anchor_block_id,draft_json) VALUES (?,?,?,?,?)',
-                   (f'candidate-{index:03}', 'source-theory', snapshot, draft['main_anchor_block_id'], json.dumps(draft)))
-    db.execute("INSERT INTO sync_run(id,source_id,started_at,status) VALUES ('budget-run','source-theory',?,'complete')",
-               (datetime.now(UTC).isoformat(),))
-    db.commit()
+from tests.learning_fixtures import pool
+from tests.practice_fixtures import seed_candidates, spec, submitted_theory
+from tests.service_fixtures import model_reply
 
 
 @pytest.mark.parametrize('count', [0, 1, 100, 101, 201])

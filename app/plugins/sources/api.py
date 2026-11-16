@@ -1,7 +1,6 @@
-import sqlite3
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StrictInt
 
 from app.adapters.lark_cli import LarkCliError
@@ -16,14 +15,11 @@ from app.plugins.sources.source_refresh import (
     source_status,
 )
 from app.plugins.sources.sources import SourceRegistrationError, inspect_and_register_source
+from app.routes.dependencies import Database, ReadDatabase, RequestKey
+from app.routes.dependencies import WriteDatabase as AliasDatabase
 from app.routes.model_errors import model_error_response
-from app.storage.dependencies import get_database, get_readonly_database, get_write_database
 
 router = APIRouter(prefix='/api')
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
-ReadDatabase = Annotated[sqlite3.Connection, Depends(get_readonly_database)]
-AliasDatabase = Annotated[sqlite3.Connection, Depends(get_write_database)]
-RequestKey = Annotated[str, Header(alias='Idempotency-Key')]
 
 class SourceRequest(BaseModel):
     url: str

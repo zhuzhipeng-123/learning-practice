@@ -9,38 +9,42 @@ function promiseCopy(batch, resultBatch) {
   return ['选好范围，开始练习', '确认后保留题单与进度，跨天可以继续。'];
 }
 function cards(container, tasks, cancellable=false) {
-  const pending = [], completed = [], abandoned = [];
+  const pending = [], completed = [];
   for (const task of tasks) {
     const card = document.createElement('div'), content = document.createElement('div');
     card.className = task.status === 'completed' ? 'task-row task-completed' : 'task-row'; card.dataset.kind = task.question_type;
     card.dataset.taskStatus = task.status;
     card.dataset.taskId = task.id;
     card.dataset.cancelledAt = task.cancelled_at || '';
+    if (task.design?.pending) card.dataset.designPending = '';
     const title = document.createElement('h3'), detail = document.createElement('p');
-    title.textContent = `${task.is_variant ? '变种题 · ' : ''}${task.prompt.replace(/\*\*|`/g, '').split('\n').filter(Boolean).join(' ').slice(0, 200)}${task.prompt.length > 200 ? '…' : ''}`;
-    detail.className = 'muted'; detail.textContent = `${({pending:'待练习',in_progress:'进行中',completed:'已完成',cancelled:'已取消'})[task.status] || task.status} · ${task.category_path}`;
+    const prompt = task.design?.question || task.prompt;
+    title.textContent = `${task.is_variant ? '变种题 · ' : ''}${prompt.replace(/\*\*|`/g, '').split('\n').filter(Boolean).join(' ').slice(0, 200)}${prompt.length > 200 ? '…' : ''}`;
+    detail.className = 'muted'; detail.textContent = `${({pending:'待练习',in_progress:'进行中',completed:'已完成'})[task.status] || task.status} · ${task.category_path}`;
     if (task.has_correction) detail.textContent += ' · 本版本有内容校正，请先核对';
-    content.append(title, detail); card.append(content);
+    content.append(title);
+    if (task.design?.status) {
+      const designStatus = document.createElement('small');
+      designStatus.className = 'task-design-status';
+      designStatus.textContent = task.design.status;
+      content.append(designStatus);
+    }
+    content.append(detail); card.append(content);
     {
       const link = document.createElement('a'); link.className = 'button-link'; link.href = task.session_id ? `/interview/${task.session_id}` : `/practice/${task.id}`;
-      link.textContent = task.status === 'cancelled' ? '草稿与记录 →' : task.status === 'completed' ? '查看记录 →' : task.status === 'in_progress' ? '继续练习 →' : '开始练习 →';
+      link.textContent = task.status === 'completed' ? '查看记录 →' : task.status === 'in_progress' ? '继续练习 →' : '开始练习 →';
       card.append(link);
     }
     if (cancellable && ['pending','in_progress'].includes(task.status)) {
       const cancel = document.createElement('button'); cancel.type = 'button'; cancel.dataset.abandonTask = task.id;
       cancel.className = 'quiet-action'; cancel.textContent = '放弃这题'; card.append(cancel);
     }
-    (task.status === 'completed' ? completed : task.status === 'cancelled' ? abandoned : pending).push(card);
+    (task.status === 'completed' ? completed : pending).push(card);
   }
   if (completed.length) {
     const archive = document.createElement('details'), summary = document.createElement('summary');
     archive.className = 'completed-tasks'; summary.textContent = `✓ 已完成 ${completed.length} 题 · 查看记录`;
     archive.append(summary, ...completed); pending.push(archive);
-  }
-  if (abandoned.length) {
-    const archive = document.createElement('details'), summary = document.createElement('summary');
-    archive.className = 'completed-tasks'; summary.textContent = `已放弃 ${abandoned.length} 题 · 草稿与记录`;
-    archive.append(summary, ...abandoned); pending.push(archive);
   }
   container.replaceChildren(...pending);
 }
@@ -49,7 +53,8 @@ function bindPanel(panel) {
   const form = find('form'), source = find('.free-source'), mode = find('.free-mode'), theme = find('.free-theme'), count = find('.free-count');
   const submit = find('.free-submit'), output = find('.free-status'), recovery = find('.free-recovery'), choice = find('.free-choice-status');
   const requestKey = `learning-free-confirmed-batch-${kind}`, preferencesKey = `learning-free-preferences-${kind}`;
-  let state = JSON.parse(document.querySelector('#free-state').textContent)[kind], activated = true, sending = false, timer = null, refreshing = false, revision = 0;
+  let state = JSON.parse(document.querySelector('#free-state').textContent)[kind];
+  let activated = true, sending = false, timer = null, refreshing = false, revision = 0, queueChanged = false;
   const values = () => ({question_source:source.value, mode:mode.value, theme:theme.value,
     count:Number(count.value), only_new:source.value === 'original', question_type:kind});
   const preferences = learningStore.get(preferencesKey);
@@ -107,11 +112,10 @@ function bindPanel(panel) {
     find('.free-current').hidden = !state.result_batch;
     if (state.result_batch) {
       find('.free-current').hidden = false;
-      const remaining = state.result_batch.result.tasks;
+      const remaining = state.result_batch.result.tasks.filter(task => task.status !== 'cancelled');
       const completed = remaining.filter(task => task.status === 'completed').length;
-      const abandoned = remaining.filter(task => task.status === 'cancelled').length;
       find('.free-current h4').textContent = remaining.length
-        ? `${state.result_batch.plan_date || ''} 安排的${label}题 · ${completed} / ${remaining.length} 已完成${abandoned ? ` · 已放弃 ${abandoned} 题` : ''}`
+        ? `${state.result_batch.plan_date || ''} 安排的${label}题 · ${completed} / ${remaining.length} 已完成`
         : '这次没有可用新题';
       cards(find('.free-result'), remaining, true);
       find('.free-abandon-batch').hidden = !remaining.some(task => ['pending','in_progress'].includes(task.status));
@@ -123,7 +127,7 @@ function bindPanel(panel) {
       group.className = 'queued-batch'; group.dataset.practiceBatch = ''; group.open = index === 0;
       summary.textContent = `${previous.plan_date} 安排 · 还剩 ${previous.tasks.length} 题`;
       const progress = document.createElement('p'); progress.className = 'muted';
-      progress.textContent = `原批已完成 ${previous.completed} / ${previous.original_total} 题${previous.abandoned ? ` · 已移出 ${previous.abandoned} 题` : ''}`;
+      progress.textContent = `原批已完成 ${previous.completed} / ${previous.original_total - previous.abandoned} 题`;
       cards(list, previous.tasks, true);
       const abandon = document.createElement('button'); abandon.type = 'button'; abandon.className = 'quiet-action';
       abandon.dataset.abandonBatch = ''; abandon.textContent = '放弃这批剩余练习';
@@ -138,7 +142,9 @@ function bindPanel(panel) {
   }
   async function refresh() {
     if (!activated || refreshing || sending || document.hidden) return;
+    clearTimeout(timer);
     refreshing = true;
+    queueChanged = false;
     const startedRevision = revision;
     try {
       const current = (await requestJSON('/api/free-practice/state', {cache:'no-store'}))[kind];
@@ -155,23 +161,26 @@ function bindPanel(panel) {
   }
   function schedule() {
     clearTimeout(timer);
-    if (active(state.batch)) timer = setTimeout(refresh, 1800);
+    if (queueChanged) timer = setTimeout(refresh, 0);
+    else if (active(state.batch)) timer = setTimeout(refresh, 1800);
   }
   async function send(path, body, retry=false) {
     if (sending) return;
-    activated = true; sending = true; revision += 1; clearTimeout(timer); updateChoice();
+    const startedRevision = ++revision;
+    activated = true; sending = true; clearTimeout(timer); updateChoice();
     let accepted = false;
     recovery.querySelectorAll('button').forEach(button => button.disabled = true);
     output.textContent = retry ? '正在恢复这批练习…' : '正在保存这次练习请求…';
     try {
       const batch = await savedRequest(requestKey, path, body);
       accepted = true;
+      if (startedRevision !== revision) return;
       state.batch = batch;
       if (batch.status === 'complete') state.result_batch = batch;
       if (batch.reused_active) choice.textContent = `已有一批${label}题正在准备，当前继续显示那一批；新设置尚未提交。`;
       render();
     } catch (error) {
-      render();
+      if (startedRevision === revision) render();
       if (!error.pending) output.textContent = error.message;
     } finally { sending = false; updateChoice(); schedule(); }
     if (accepted && !active(state.batch) && !learningStore.get(requestKey)) await refresh();
@@ -188,7 +197,11 @@ function bindPanel(panel) {
   window.addEventListener('pageshow', () => refresh());
   window.addEventListener('focus', () => refresh());
   panel.addEventListener('learning-task-cancelled', () => refresh());
-  window.addEventListener('learning-practice-queue-changed', refresh);
+  window.addEventListener('learning-practice-queue-changed', () => {
+    revision += 1;
+    queueChanged = true;
+    refresh();
+  });
   render(); schedule();
   window.addEventListener('learning-free-restored', refresh);
 }

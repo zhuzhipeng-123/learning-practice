@@ -98,6 +98,8 @@ def _claim_job(connection: sqlite3.Connection, job_id: str, context_loader=None,
         remember_execution(connection, job['purpose'], context['execution_id'])
         context["claimed_at"] = now.isoformat()
         deadline = now + JOB_EXECUTION_BUDGET
+        if hasattr(handler, 'execution_deadline'):
+            deadline = min(deadline, handler.execution_deadline(connection, context["request"]))
         lease_expires = min(now + LEASE_DURATION, deadline)
         connection.execute(
             "INSERT INTO model_job_execution VALUES (?,?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET "
@@ -107,7 +109,7 @@ def _claim_job(connection: sqlite3.Connection, job_id: str, context_loader=None,
              lease_expires.isoformat(), deadline.isoformat()),
         )
         with _deadline_lock:
-            _monotonic_deadlines[context["execution_id"]] = monotonic() + JOB_EXECUTION_BUDGET.total_seconds()
+            _monotonic_deadlines[context["execution_id"]] = monotonic() + (deadline - now).total_seconds()
         connection.execute(
             "UPDATE model_job SET status='running',updated_at=?,error=NULL,next_retry_at=NULL WHERE id=?",
             (context["claimed_at"], job_id),

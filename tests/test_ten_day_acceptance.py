@@ -25,9 +25,9 @@ from app.plugins.sources.source_sync import sync_registered_source
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from tests.helpers import add_source
-from tests.test_docx_reader import FakeClient
-from tests.test_practice_review import seed_question
-from tests.test_review_acceptance import text_block
+from tests.learning_fixtures import seed_question
+from tests.service_fixtures import FakeClient
+from tests.source_fixtures import review_text_block as text_block
 
 TOPICS = [
     ('什么是幂等？', '重复执行相同操作不会导致额外状态变化，常用请求标识去重。'),

@@ -1,3 +1,4 @@
+
 import hashlib
 import json
 import random
@@ -5,7 +6,6 @@ import sqlite3
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,45 +26,9 @@ from app.plugins.sources.local_reparse import _archived_materials
 from app.plugins.today.tasks import _select_questions
 from app.storage.database import connect_database
 from tests.helpers import add_source
-from tests.test_docx_parser import heading, text_block
-from tests.test_practice_review import seed_question
-
-
-class TableMedia:
-    def download_media(self, token, output, identity):
-        output.write_bytes(b'\x89PNG\r\n\x1a\ncell-image')
-
-
-class BrokenTableMedia:
-    def download_media(self, token, output, identity):
-        output.write_bytes(b'not-an-image')
-
-
-class TableSheet:
-    def run_read(self, args):
-        if args[1] == '+workbook-info':
-            return SimpleNamespace(data={
-                'sheets': [{'sheet_id': 'sheet', 'row_count': 2, 'column_count': 2}],
-            })
-        return SimpleNamespace(data={
-            'has_more': False,
-            'annotated_csv': 'name,value\nlatency,42',
-        })
-
-
-def native_table_blocks(unsupported=False):
-    tail = [{'block_id': 'gap', 'block_type': 999}] if unsupported else []
-    return [
-        heading('module', 1, 'Data'), heading('q', 3, 'How is the matrix interpreted?'),
-        {'block_id': 'table', 'block_type': 31, 'children': ['c1', 'c2', 'c3', 'c4'],
-         'table': {'property': {'row_size': 2, 'column_size': 2,
-                                'merge_info': [{'row': 0, 'column': 0, 'row_span': 1, 'column_span': 2}]}}},
-        {'block_id': 'c1', 'block_type': 32, 'children': ['t1']}, text_block('t1', 'name'),
-        {'block_id': 'c2', 'block_type': 32, 'children': ['t2']}, text_block('t2', 'value'),
-        {'block_id': 'c3', 'block_type': 32, 'children': ['t3']}, text_block('t3', 'a,b'),
-        {'block_id': 'c4', 'block_type': 32, 'children': ['image', *[item['block_id'] for item in tail]]},
-        {'block_id': 'image', 'block_type': 27, 'image': {'token': 'cell-image'}}, *tail,
-    ]
+from tests.learning_fixtures import seed_question
+from tests.service_fixtures import BrokenTableMedia, TableMedia, TableSheet
+from tests.source_fixtures import heading, native_table_blocks, text_block
 
 
 def test_native_table_preserves_order_merge_and_nested_attachment(database):

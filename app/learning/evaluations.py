@@ -1,30 +1,16 @@
 import json
-import re
 import sqlite3
 from datetime import UTC, datetime
 from typing import Any
 
 from app.learning.practice import adopt_theory_evaluation
+from app.learning.theory_design_evidence import GUIDED_RUBRIC
 
 ALLOWED_VERDICTS = {"aligned", "needs_review", "unable_to_assess"}
-EXPLICIT_REFERENCE_GAP = re.compile(
-    r"(?:无法|不能|不足以|难以)(?:直接|准确|唯一|据此)?(?:确定|判断|得出|推断)"
-    r"|(?:信息|条件|数据|资料|依据)(?:明显)?不足"
-    r"|(?:cannot|can't|unable to)\s+(?:determine|conclude|infer)"
-    r"|insufficient\s+to\s+(?:determine|conclude|infer)"
-    r"|(?:insufficient|not enough)\s+(?:information|data|evidence)"
-    r"|underdetermined",
-    re.IGNORECASE,
-)
 
 
 class EvaluationValidationError(RuntimeError):
     """Model output cannot be safely adopted."""
-
-
-def reference_explicitly_indeterminate(reference_text: str | None) -> bool:
-    """Conservatively hold an answer when its reference disclaims a conclusion."""
-    return bool(reference_text and EXPLICIT_REFERENCE_GAP.search(reference_text))
 
 
 def validate_evaluation(payload: dict[str, Any], allowed_reference_ids: set[str]) -> None:
@@ -54,6 +40,42 @@ def validate_evaluation(payload: dict[str, Any], allowed_reference_ids: set[str]
         raise EvaluationValidationError('模型结论说通过，但同时列出了错误或核心遗漏，本次未采用；请重试或手动评价')
 
 
+def validate_guided_evaluation(payload, allowed_reference_ids, frozen_input, reference_available):
+    if set(payload) != {'reference_status', 'verdict', 'covered_points', 'missing_points', 'errors',
+                        'brief_feedback', 'evidence_refs', 'parts'}:
+        raise EvaluationValidationError('分题评价的整题字段无效')
+    expected = {part['part_key']: part['state'] for part in frozen_input['user_answer']}
+    parts = payload.get('parts')
+    if not isinstance(parts, list) or len(parts) != len(expected):
+        raise EvaluationValidationError('分题评价必须覆盖当前所有小问')
+    status = payload.get('reference_status')
+    if status is None or (status == 'sufficient' and not reference_available):
+        raise EvaluationValidationError('分题评价的参考充分性与可用资料不一致')
+    seen, verdicts = set(), set()
+    for part in parts:
+        if not isinstance(part, dict) or set(part) != {'part_key', 'answer_state', 'verdict', 'feedback', 'evidence_refs'}:
+            raise EvaluationValidationError('分题评价字段无效')
+        key, state, verdict = part['part_key'], part['answer_state'], part['verdict']
+        if not isinstance(key, str) or key in seen or key not in expected or expected[key] != state:
+            raise EvaluationValidationError('分题评价的题号或作答状态与原作答不匹配')
+        if not isinstance(verdict, str) or verdict not in ALLOWED_VERDICTS or not isinstance(part['feedback'], str):
+            raise EvaluationValidationError('分题判定或反馈无效')
+        refs = part['evidence_refs']
+        if not isinstance(refs, list) or any(not isinstance(ref, str) or ref not in allowed_reference_ids for ref in refs):
+            raise EvaluationValidationError('分题评价引用了未提供的依据')
+        if (state != 'answered' or status != 'sufficient') and verdict != 'unable_to_assess':
+            raise EvaluationValidationError('没有实际回答或参考不足的小问不能给出知识判断')
+        seen.add(key)
+        verdicts.add(verdict)
+    design = frozen_input['theory_design']
+    if payload['verdict'] == 'aligned' and (
+        verdicts != {'aligned'} or design['coverage_status'] != 'full' or design['submission_coverage'] != 'full'
+    ):
+        raise EvaluationValidationError('分项或覆盖不足以支持整题通过')
+    if payload['verdict'] == 'needs_review' and 'needs_review' not in verdicts:
+        raise EvaluationValidationError('没有实际答错的小问，不能采用整题需复习判断')
+
+
 def adopt_model_evaluation(
     connection: sqlite3.Connection,
     attempt_id: str,
@@ -63,8 +85,15 @@ def adopt_model_evaluation(
     expected_adoption: str | None = None,
     protect_adoption: bool = False,
     model_id: str | None = None,
+    *,
+    frozen_input: dict | None = None,
+    reference_available: bool = False,
 ) -> str:
     validate_evaluation(payload, allowed_reference_ids)
+    guided = bool(frozen_input and frozen_input.get('theory_design_format') == 1)
+    if guided:
+        validate_guided_evaluation(payload, allowed_reference_ids, frozen_input, reference_available)
+        payload = {**payload, 'theory_design_format': 1}
     evaluation_id = adopt_theory_evaluation(
         connection,
         attempt_id,
@@ -74,5 +103,6 @@ def adopt_model_evaluation(
         protect_adoption=protect_adoption,
         raw_json=json.dumps(payload, ensure_ascii=False),
         model_id=model_id,
+        rubric_version=GUIDED_RUBRIC if guided else 'v1',
     )
     return evaluation_id

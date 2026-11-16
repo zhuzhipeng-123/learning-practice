@@ -1,3 +1,4 @@
+
 import json
 from datetime import UTC, date, datetime
 from types import SimpleNamespace
@@ -24,12 +25,12 @@ from app.learning.practice import adopt_theory_evaluation
 from app.learning.reflections import save_user_reflection
 from app.main import app
 from app.plugins.assessment.evaluation_jobs import run_evaluation_job
+from tests.helpers import HEADERS
 from tests.interview_fixtures import feedback_json
-from tests.test_practice_review import make_plan, seed_question
-from tests.test_repair_business import submitted_theory
+from tests.learning_fixtures import make_plan, seed_question
+from tests.practice_fixtures import submitted_theory
 
 NOW = datetime.now(UTC)
-HEADERS = {"X-Requested-With": "learning-practice"}
 
 
 def test_json_wrapper_compatibility_is_limited_to_one_complete_value():

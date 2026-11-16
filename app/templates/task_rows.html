@@ -1,13 +1,11 @@
-{% from "previous_note.html" import previous_note, label %}
-{% macro task_items(tasks, cancellable=false, contexts={}, abandonable=false) %}
-{% for task in tasks %}<div class="task-row {{ 'task-completed' if task.status == 'completed' else '' }}" data-task-id="{{ task.id }}" data-cancelled-at="{{ task.cancelled_at or '' }}" data-kind="{{ task.question_type }}" data-task-status="{{ task.status }}"><div><span class="task-state {{ 'is-complete' if task.status == 'completed' else '' }}">{{ {'pending':'待练习','in_progress':'进行中','completed':'✓ 本次已完成','cancelled':'已放弃'}.get(task.status,task.status) }}</span>{{ label(contexts.get(task.id)) }}<h3>{{ task.prompt.replace('**','').replace('`','').replace('\n',' ') | truncate(200) }}</h3>{{ previous_note(task, contexts.get(task.id)) }}</div><a class="button-link" href="{{ '/interview/' + task.session_id if task.session_id else '/practice/' + task.id }}">{{ '草稿与记录' if task.status == 'cancelled' else '查看记录' if task.status == 'completed' else '继续练习' if task.status == 'in_progress' else '开始练习' }} →</a>{% if abandonable and task.status in ['pending','in_progress'] %}<button class="quiet-action" data-abandon-task="{{ task.id }}">放弃这题</button>{% elif cancellable and task.status == 'pending' and not task.session_id %}<button data-cancel-task="{{ task.id }}">取消这道未开始的题</button>{% endif %}</div>{% endfor %}
+{% from "previous_note.html" import label %}
+{% macro task_items(tasks, cancellable=false, contexts={}, abandonable=false, designs={}) %}
+{% for task in tasks %}{% set design = designs.get(task.id) %}<div class="task-row {{ 'task-completed' if task.status == 'completed' else '' }}" data-task-id="{{ task.id }}" data-cancelled-at="{{ task.cancelled_at or '' }}" data-kind="{{ task.question_type }}" data-task-status="{{ task.status }}"{% if design and design.pending %} data-design-pending{% endif %}><div><span class="task-state {{ 'is-complete' if task.status == 'completed' else '' }}">{{ {'pending':'待练习','in_progress':'进行中','completed':'✓ 本次已完成'}.get(task.status,task.status) }}</span>{{ label(contexts.get(task.id)) }}<h3>{{ (design.question if design and design.question else task.prompt).replace('**','').replace('`','').replace('\n',' ') | truncate(200) }}</h3>{% if design %}<small class="task-design-status">{{ design.status }}</small>{% endif %}</div><a class="button-link" href="{{ '/interview/' + task.session_id if task.session_id else '/practice/' + task.id }}">{{ '查看记录' if task.status == 'completed' else '继续练习' if task.status == 'in_progress' else '开始练习' }} →</a>{% if abandonable and task.status in ['pending','in_progress'] %}<button class="quiet-action" data-abandon-task="{{ task.id }}">放弃这题</button>{% elif cancellable and task.status == 'pending' and not task.session_id %}<button data-cancel-task="{{ task.id }}">取消这道未开始的题</button>{% endif %}</div>{% endfor %}
 {% endmacro %}
 
-{% macro rows(tasks, cancellable=false, contexts={}, abandonable=false) %}
+{% macro rows(tasks, cancellable=false, contexts={}, abandonable=false, designs={}) %}
 {% set pending = tasks | selectattr('status','in',['pending','in_progress']) | list %}
 {% set completed = tasks | selectattr('status','equalto','completed') | list %}
-{% set abandoned = tasks | selectattr('status','equalto','cancelled') | list %}
-{{ task_items(pending,cancellable,contexts,abandonable) }}
+{{ task_items(pending,cancellable,contexts,abandonable,designs) }}
 {% if completed %}<details class="completed-tasks"><summary>✓ 本次已完成 {{ completed|length }} 题 · 查看记录</summary>{{ task_items(completed,cancellable,contexts) }}</details>{% endif %}
-{% if abandoned %}<details class="completed-tasks"><summary>已放弃 {{ abandoned|length }} 题 · 草稿与记录</summary>{{ task_items(abandoned,false,contexts) }}</details>{% endif %}
 {% endmacro %}

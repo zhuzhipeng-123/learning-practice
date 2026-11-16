@@ -1,3 +1,4 @@
+
 import sqlite3
 from dataclasses import replace
 from types import SimpleNamespace
@@ -11,14 +12,8 @@ from app.plugins.sources.source_state import observe_missing_questions
 from app.plugins.sources.wiki_alignment import _aggregate, align_source_tree
 from app.plugins.sources.wiki_sources import reconcile_tree
 from tests.helpers import add_source
-from tests.test_docx_parser import heading, text_block
-from tests.test_docx_reader import FakeClient
-from tests.test_sync import blocks, draft
-
-
-def node(token, parent='', child=False, title=None, kind='docx'):
-    return {'node_token': token, 'parent_node_token': parent, 'space_id': 'space',
-            'obj_token': f'doc-{token}', 'obj_type': kind, 'title': title or token, 'has_child': child}
+from tests.service_fixtures import FakeClient
+from tests.source_fixtures import blocks, draft, heading, node, text_block
 
 
 class Wiki:

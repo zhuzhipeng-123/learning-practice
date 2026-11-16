@@ -1,5 +1,27 @@
 (() => {
   const reminder=document.querySelector('#checkin-reminder'), reminderStatus=document.querySelector('#reminder-status');
+  const systemStatus = document.querySelector('#reminder-system-status');
+  let statusRequest = 0;
+  async function readReminderStatus() {
+    if (!systemStatus) return;
+    const sequence = ++statusRequest;
+    const labels = {
+      enabled:'Windows 提醒已启用', missing:'Windows 提醒未安装',
+      disabled:'Windows 提醒已停用', mismatch:'Windows 提醒与保存的设置不一致',
+      unsupported:'当前系统不支持 Windows 提醒', unknown:'暂时无法查询 Windows 提醒'
+    };
+    try {
+      const data = await requestJSON('/api/checkin-reminder/status', {cache:'no-store'});
+      if (sequence !== statusRequest) return;
+      const next = data.next_run ? new Date(data.next_run).toLocaleString('zh-CN', {hour12:false}) : '';
+      systemStatus.textContent = (labels[data.state] || labels.unknown) +
+        (data.state === 'enabled' && next ? ' · 下次 ' + next : '') +
+        (['missing','disabled','mismatch'].includes(data.state) ? '。可保存提醒时间重新应用。' : '。');
+    } catch {
+      if (sequence === statusRequest) systemStatus.textContent = labels.unknown + '。';
+    }
+  }
+  readReminderStatus();
   reminder.onsubmit=async event=>{
     event.preventDefault();const key='learning-checkin-reminder', pending=learningStore.get(key);
     const unlock=lockControls(reminder.querySelectorAll('input,button'));
@@ -8,18 +30,21 @@
       reminder.dataset.revision=String(data.revision);
       document.querySelector('#reminder-time').value=data.time;
       reminder.closest('details').querySelector('summary').textContent=`提醒时间 · 每天 ${data.time}`;
+      readReminderStatus();
       reminderStatus.textContent=data.scheduled?'提醒时间已更新。':'时间已保存，但Windows提醒未能更新，请再次保存重试。';
     } catch(error){reminderStatus.textContent=error.message;}
     finally {unlock();}
   };
   const form=document.querySelector('#checkin'), status=document.querySelector('#checkin-status');
-  const fields=['exercise','study','life','enjoyment'];
+  const scores = Object.fromEntries(Array.from(form.querySelectorAll('[data-score]'),
+    input => [input.name, input]));
+  const fields = Object.keys(scores);
   const key=`learning-checkin-${form.dataset.day}`, draftKey=`${key}-draft`;
-  const read=()=>Object.fromEntries([...fields.map(k=>[k,document.querySelector(`#score-${k}`).value]),['note',document.querySelector('#checkin-note').value]]);
+  const read=()=>Object.fromEntries([...fields.map(k=>[k,scores[k].value]),['note',document.querySelector('#checkin-note').value]]);
   const draft=learningStore.get(draftKey);
   if(draft) {
     if(draft.base_revision !== undefined) form.dataset.revision=String(draft.base_revision);
-    for(const k of fields) document.querySelector(`#score-${k}`).value=draft[k];
+    for(const k of fields) scores[k].value=draft[k];
     document.querySelector('#checkin-note').value=draft.note;
     status.textContent='已恢复未保存的输入。';
   }

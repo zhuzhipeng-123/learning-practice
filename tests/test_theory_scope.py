@@ -1,3 +1,4 @@
+
 import json
 from datetime import date
 
@@ -5,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.learning.learning_clock import local_today
-from app.learning.sync import publish_snapshot
 from app.learning.theory_scope import (
     ROOT_ANCHOR,
     document_scope_ids,
@@ -14,32 +14,19 @@ from app.learning.theory_scope import (
     theory_catalog,
 )
 from app.main import app
-from app.parsers.docx import parse_docx_blocks
 from app.plugins.today.current_practice import draw_daily_batch
 from app.plugins.today.plan_editing import update_daily_plan
 from app.plugins.today.tasks import create_daily_plan, fill_daily_plan
 from app.storage.database import connect_database, initialize_database
 from app.storage.migrations import CURRENT_VERSION
-from tests.helpers import add_source, remove_migrations_after
-from tests.test_docx_parser import heading, text_block
-from tests.test_student_workflow import pool
+from tests.helpers import remove_migrations_after
+from tests.learning_fixtures import pool
+from tests.source_fixtures import heading, text_block
+from tests.sync_fixtures import publish_tree
 
 DAY = date(2026, 9, 20)
 
 
-def publish_tree(database, source_id, revision='1', root='同名模块', include_b=True, moved=False):
-    if not database.execute('SELECT 1 FROM source WHERE id=?', (source_id,)).fetchone():
-        add_source(database, source_id)
-        database.execute("UPDATE source SET question_type='theory' WHERE id=?", (source_id,))
-    blocks = [heading('root', 1, root)]
-    if moved:
-        blocks += [heading('parent', 1, '新父级')]
-    blocks += [heading('a', 2, '子模块 A'), heading('qa', 3, '问题 A'), text_block('aa', '回答 A')]
-    if include_b:
-        blocks += [heading('b', 2, '子模块 B'), heading('qb', 3, '问题 B'), text_block('ab', '回答 B')]
-    parsed = parse_docx_blocks(source_id, 'document-' + source_id, 'theory', blocks)
-    publish_snapshot(database, source_id, revision, revision, blocks, parsed.published, 'scope-test')
-    return theory_catalog(database)
 
 
 def task_sources(database, task_ids):

@@ -12,6 +12,7 @@ from app.core.model_jobs import (
     create_job,
     fail_job,
     job_lease_heartbeat,
+    load_model_request_owned,
     update_model_request_owned,
 )
 from app.core.model_json import complete_json
@@ -23,6 +24,25 @@ from app.core.plugin_runtime import (
 )
 from app.storage.ids import new_id
 from app.storage.transactions import transaction
+
+
+def repair_module_reply(
+    connection, module, reply, config, model, job_id, execution_id, messages, instruction,
+):
+    with transaction(connection):
+        stored = json.loads(load_model_request_owned(connection, job_id, execution_id)['config_json'])
+        stored['format_repair'] = {
+            'rejected_response': reply.content,
+            'instruction': instruction,
+            'max_tokens': config['max_tokens'],
+        }
+        update_model_request_owned(connection, job_id, execution_id,
+                                   config_json=json.dumps(stored, ensure_ascii=False))
+    repair_started = started_at()
+    fixed = complete_json(model, [*messages, {'role': 'assistant', 'content': reply.content},
+                                 {'role': 'user', 'content': instruction}], config['max_tokens'])
+    log_event(job_id, module, execution_id, 'repair', started=repair_started, reply=fixed)
+    return fixed
 
 
 def run_module_job(connection, module, target, request_key, client=None, context_override=None, client_factory=None, expected_revision=None, config_override=None, expected_runtime=None):
@@ -71,6 +91,9 @@ def run_module_job(connection, module, target, request_key, client=None, context
             model = client or (client_factory or client_for_config)(config)
             messages = [{"role": "system", "content": config["system_prompt"]},
                         {"role": "user", "content": request["input_json"]}]
+            if hasattr(handler, 'check_execution'):
+                handler.check_execution(connection, json.loads(request['input_json']), config,
+                                        job_id, execution_id, external=True)
             call_started = started_at()
             reply = (model.complete(messages, max_tokens=config['max_tokens']) if hasattr(handler, 'raw_completion') and handler.raw_completion(config)
                      else complete_json(model, messages, config['max_tokens']))
@@ -85,6 +108,8 @@ def run_module_job(connection, module, target, request_key, client=None, context
             with transaction(connection):
                 assert_job_owner(connection, job_id, execution_id)
                 context = json.loads(request["input_json"])
+                if hasattr(handler, 'check_execution'):
+                    handler.check_execution(connection, context, config, job_id, execution_id, external=False)
                 result_id = handler(connection, context, reply.content)
                 update_model_request_owned(connection, job_id, execution_id,
                                            response_text=reply.content, response_model=reply.model)
@@ -102,7 +127,8 @@ def run_module_job(connection, module, target, request_key, client=None, context
             return _result(connection, job_id)
     except Exception as error:
         log_event(job_id, module, claimed["execution_id"], "fail", error=error)
-        raise fail_job(connection, job_id, claimed["execution_id"], error) from error
+        safe_error = handler.safe_error(error) if hasattr(handler, 'safe_error') else error
+        raise fail_job(connection, job_id, claimed["execution_id"], safe_error) from error
 
 
 def _load_request(connection, job_id):

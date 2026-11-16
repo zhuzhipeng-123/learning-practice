@@ -12,7 +12,10 @@ function page(withObserver, failFirst=false) {
     dataset:{materialQuestion:id, materialVersion:`version-${id}`}, textContent:`Plain ${id}`,
   }));
   const context = {
-    document:{querySelectorAll:selector => selector === '[data-material-version]' ? targets : []},
+    document:{
+      querySelector:() => null,
+      querySelectorAll:selector => selector === '[data-material-version]' ? targets : [],
+    },
     requestJSON:async url => {
       requests.push(url);
       if (failFirst && requests.length === 1) throw new Error('temporary failure');

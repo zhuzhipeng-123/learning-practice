@@ -10,8 +10,8 @@ from app.learning.theory_scope import ROOT_ANCHOR, module_id
 from app.main import app
 from app.plugins.today.current_practice import current_daily_batch, draw_daily_batch
 from app.storage.database import connect_database
-from tests.test_student_workflow import pool
-from tests.test_theory_scope import publish_tree
+from tests.learning_fixtures import pool
+from tests.sync_fixtures import publish_tree
 
 
 def _page_choices(html):

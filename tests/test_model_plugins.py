@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.storage.database import connect_database, initialize_database
-from tests.test_entry_plugins import disable
-from tests.test_practice_review import seed_question
+from tests.helpers import disable
+from tests.learning_fixtures import seed_question
 
 
 @pytest.mark.parametrize('plugin_id,path', [

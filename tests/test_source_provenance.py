@@ -16,8 +16,8 @@ from app.plugins.sources.wiki_sources import reconcile_tree
 from app.storage.database import connect_database
 from app.storage.migrations import CURRENT_VERSION, MIGRATION_18, migrate
 from tests.helpers import remove_migrations_after
-from tests.test_docx_parser import heading, text_block
-from tests.test_source_scope_upgrade import SourceClient
+from tests.service_fixtures import SourceClient
+from tests.source_fixtures import heading, text_block
 
 
 def _tree(child=None):

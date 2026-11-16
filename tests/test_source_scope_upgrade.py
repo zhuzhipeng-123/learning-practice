@@ -1,3 +1,4 @@
+
 from types import SimpleNamespace
 
 import pytest
@@ -8,38 +9,8 @@ from app.plugins.sources.sources import (
     register_source,
 )
 from app.plugins.sources.wiki_alignment import align_source_tree
-from tests.test_docx_parser import heading, text_block
-
-DOCX = 'https://team.feishu.cn/docx/RootDoc'
-WIKI = 'https://team.feishu.cn/wiki/RootNode'
-
-
-class SourceClient:
-    def __init__(self, *, partial=False):
-        self.partial = partial
-
-    def run_read(self, args):
-        if args[:2] == ['drive', '+inspect']:
-            return SimpleNamespace(data={'type': 'docx', 'token': 'RootDoc'})
-        if args[:2] == ['wiki', '+node-get']:
-            return SimpleNamespace(data=self._node('RootNode', 'RootDoc', True))
-        if args[:2] == ['wiki', '+node-list']:
-            return SimpleNamespace(data={'nodes': [self._node('ChildNode', 'ChildDoc', False, 'RootNode')],
-                                         'has_more': self.partial, 'page_token': 'same' if self.partial else None})
-        if args[:2] == ['api', 'GET']:
-            document = args[2].split('/')[5]
-            if args[2].endswith('/blocks'):
-                blocks = [heading('module-' + document, 2, 'Topic ' + document),
-                          heading('question-' + document, 3, 'Explain ' + document + '?'),
-                          text_block('answer-' + document, 'Because ' + document + ' works.')]
-                return SimpleNamespace(data={'items': blocks, 'has_more': False})
-            return SimpleNamespace(data={'document': {'revision_id': 1}})
-        raise AssertionError(args)
-
-    @staticmethod
-    def _node(token, document, has_child, parent=''):
-        return {'node_token': token, 'parent_node_token': parent, 'space_id': 'space',
-                'obj_token': document, 'obj_type': 'docx', 'title': token, 'has_child': has_child}
+from tests.service_fixtures import DOCX, WIKI, SourceClient
+from tests.source_fixtures import heading, text_block
 
 
 def _no_analysis(_connection, _source_id, _result):

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app.learning.review import enter_review
 from app.main import app
 from app.storage.database import connect_database
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 
 @pytest.mark.parametrize('origin', ['daily', 'review'])

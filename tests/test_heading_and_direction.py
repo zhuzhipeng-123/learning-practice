@@ -18,10 +18,9 @@ from app.plugins.sources.local_reparse import preview_theory_reparse, reparse_th
 from app.plugins.today.plan_editing import update_daily_plan
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
-from tests.test_docx_parser import heading, text_block
-from tests.test_repair_sync import live_theory, run_live
-from tests.test_student_workflow import pool
-from tests.test_sync import draft
+from tests.learning_fixtures import pool
+from tests.source_fixtures import draft, heading, text_block
+from tests.sync_fixtures import live_theory, run_live
 
 
 @pytest.mark.parametrize('level', range(1, 7))

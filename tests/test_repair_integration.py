@@ -18,10 +18,10 @@ from app.plugins.sources.source_sync import SyncSupersededError, sync_registered
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import SCHEMA_PATH, connect_database, initialize_database
 from app.storage.migrations import CURRENT_VERSION
-from tests.test_docx_parser import heading, text_block
-from tests.test_practice_review import make_plan, seed_question
-from tests.test_repair_business import submitted_theory
-from tests.test_repair_sync import live_theory, run_live
+from tests.learning_fixtures import make_plan, seed_question
+from tests.practice_fixtures import submitted_theory
+from tests.source_fixtures import heading, text_block
+from tests.sync_fixtures import live_theory, run_live
 
 HEADERS = {"X-Requested-With": "learning-practice"}
 
@@ -88,7 +88,7 @@ def test_completed_answer_and_correction_across_requests(monkeypatch):
         attempt = response.json()["attempt_id"]
         assert client.post(path + "/theory-submit", headers=headers, json=body).json() == response.json()
         page = client.get(f"/practice/{task['id']}")
-        assert page.status_code == 200 and 'id="show-saved"' in page.text
+        assert page.status_code == 200 and '查看参考与历史回答' in page.text
         assert "saved answer" not in page.text and "theory reference" not in page.text
         assert client.post(path + "/attempts", headers=HEADERS, json={"entry_mode": "web", "started_at": now}).status_code == 409
         correction = client.post(f"/api/attempts/{attempt}/evaluation", headers={**HEADERS, "Idempotency-Key": "manual-correction"}, json={"verdict": "needs_review", "expected_adoption": None})

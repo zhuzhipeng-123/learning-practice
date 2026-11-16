@@ -89,8 +89,11 @@ def _one(connection, row, attempts, exposures, facts, now):
                    (attempt['evaluation_status'] == 'complete' and attempt['verdict'] == 'aligned'))
         failure = (attempt['code_self_result'] == 'cannot_solve' or attempt['verdict'] == 'needs_review' or
                    (attempt['code_self_result'] is None and attempt['answer_text'] is None and attempt['explicit_mastery']))
-        latest_state = 'success' if success else 'failure' if failure else (
-            'reference' if attempt['verdict'] == 'unable_to_assess' else 'pending')
+        guided = facts[0].get(attempt['id'], {}).get('guided_state')
+        if guided is not None:
+            success, failure = guided == 'success', guided == 'failure'
+        latest_state = guided or ('success' if success else 'failure' if failure else (
+            'reference' if attempt['verdict'] == 'unable_to_assess' else 'pending'))
         start = review_instant(attempt['started_at'])
         if (stamp < activated or attempt['review_round_id'] != row['review_round_id']
                 or start is None or start < activated):

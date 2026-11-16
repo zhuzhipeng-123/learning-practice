@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 
 from app.core.idempotency import _load_idempotent, _save_idempotent
 from app.learning.learning_clock import utc_bounds_for_local_days
+from app.learning.theory_design_evidence import guided_evidence
 from app.storage.ids import new_id
 from app.storage.transactions import atomic
 
@@ -114,10 +115,15 @@ def activity_timeline(
         (start_at, end_at),
     ).fetchall()
     task_activity.update(row["task_id"] for row in session_tasks)
+    guided = guided_evidence(connection, (row['id'] for row in attempts))
+    records = [dict(row) for row in attempts]
+    for record in records:
+        if record['id'] in guided:
+            record['theory_design'] = guided[record['id']]
     return {
         "activity_date": activity_date.isoformat(),
         "activity_units": len(task_activity),
-        "attempts": [dict(row) for row in attempts],
+        "attempts": records,
         "interview_turns": [dict(row) for row in turns],
     }
 

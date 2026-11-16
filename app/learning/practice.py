@@ -13,6 +13,11 @@ from app.learning.review import (
     get_active_round,
     record_valid_pass,
 )
+from app.learning.theory_attempt_binding import (
+    bind_new_attempt,
+    design_for_attempt,
+    require_submission_binding,
+)
 from app.storage.ids import new_id
 from app.storage.transactions import atomic, transaction
 
@@ -30,17 +35,23 @@ def start_attempt(
     task_id: str,
     entry_mode: str,
     started_at: datetime,
+    *,
+    presentation: str = 'original',
+    design_id: str | None = None,
+    output_hash: str | None = None,
 ) -> str:
-    """Freeze task version and active review round when answering starts."""
+    """Freeze task version, review round, and the wording used for this attempt."""
     task = _load_task_context(connection, task_id)
     if task["status"] == 'cancelled':
-        raise PracticeError('这次待练已移出，草稿仍保留。请到“已移出的练习与草稿”确认找回后再继续')
+        raise PracticeError('这次练习已移出题单。需要再练时，请重新安排这道题。')
     if task["status"] == 'completed':
         raise PracticeError('这次练习已经完成，请查看已保存的记录或从复习库重新开始')
     existing = connection.execute(
         "SELECT id FROM attempt WHERE task_id=? AND submitted_at IS NULL",
         (task_id,),
     ).fetchone()
+    design = design_for_attempt(connection, task, presentation, design_id, output_hash,
+                                existing["id"] if existing is not None else None)
     if existing is not None:
         return existing["id"]
     active_round = get_active_round(connection, task["question_id"])
@@ -65,6 +76,7 @@ def start_attempt(
             "UPDATE task SET status='in_progress', started_at=COALESCE(started_at, ?) WHERE id=?",
             (started_at.astimezone(UTC).isoformat(), task_id),
         )
+        bind_new_attempt(connection, attempt_id, presentation, design, started_at.astimezone(UTC).isoformat())
     return attempt_id
 
 
@@ -73,11 +85,12 @@ def expose_answer(
     connection: sqlite3.Connection,
     task_id: str,
     exposed_at: datetime,
+    *, attempt_id: str | None = None,
 ) -> str:
     """Persist answer exposure before reference material is returned."""
     attempt = connection.execute(
-        "SELECT * FROM attempt WHERE task_id=? ORDER BY (submitted_at IS NULL) DESC,rowid DESC LIMIT 1",
-        (task_id,),
+        "SELECT * FROM attempt WHERE task_id=? AND (? IS NULL OR id=?) "
+        "ORDER BY (submitted_at IS NULL) DESC,rowid DESC LIMIT 1", (task_id, attempt_id, attempt_id),
     ).fetchone()
     if attempt is None:
         raise PracticeError("no attempt exists")
@@ -148,16 +161,18 @@ def submit_code(connection: sqlite3.Connection, submission: Submission) -> dict[
 
 
 @atomic
-def submit_theory(connection: sqlite3.Connection, submission: Submission) -> dict[str, object]:
+def submit_theory(connection: sqlite3.Connection, submission: Submission, *, _guided_proof=None) -> dict[str, object]:
     if not submission.answer_text or not submission.answer_text.strip():
         raise PracticeError("theory answer is required")
     payload = _submission_payload(submission)
     existing = _load_submission_result(connection, submission.request_key, payload)
     if existing is not None:
+        require_submission_binding(connection, existing.get("attempt_id"), submission.request_key, _guided_proof)
         return existing
     if submission.mastery_level is not None and submission.mastery_level not in MASTERY_LEVELS:
         raise PracticeError('unsupported mastery level')
     attempt = _load_attempt_for_submit(connection, submission.task_id)
+    require_submission_binding(connection, attempt["id"], submission.request_key, _guided_proof)
     kind = connection.execute(
         "SELECT q.question_type FROM task t JOIN question q ON q.id=t.question_id WHERE t.id=?",
         (submission.task_id,),
@@ -195,7 +210,7 @@ def submit_theory(connection: sqlite3.Connection, submission: Submission) -> dic
 
 
 @atomic
-def submit_unable(connection: sqlite3.Connection, submission: Submission) -> dict[str, object]:
+def submit_unable(connection: sqlite3.Connection, submission: Submission, *, _guided_proof=None) -> dict[str, object]:
     if submission.mastery_level not in MASTERY_LEVELS:
         raise PracticeError('请选择不会程度')
     if submission.mastery_level == 'proficient':
@@ -203,19 +218,31 @@ def submit_unable(connection: sqlite3.Connection, submission: Submission) -> dic
     payload = {**_submission_payload(submission), 'submission_mode': 'unable'}
     existing = _load_submission_result(connection, submission.request_key, payload)
     if existing is not None:
+        require_submission_binding(connection, existing.get("attempt_id"), submission.request_key, _guided_proof)
         return existing
     attempt = _load_attempt_for_submit(connection, submission.task_id)
+    require_submission_binding(connection, attempt["id"], submission.request_key, _guided_proof)
     task = _load_task_context(connection, submission.task_id)
     kind = connection.execute('SELECT question_type FROM question WHERE id=?', (task['question_id'],)).fetchone()[0]
     if kind != 'theory':
         raise PracticeError('代码题请使用代码自评提交')
-    _check_review_choice(connection, task, submission)
+    partial_design = _guided_proof is not None and connection.execute(
+        "SELECT d.coverage_status!='full' FROM theory_attempt_state s "
+        "JOIN theory_task_design d ON d.id=s.design_id WHERE s.attempt_id=?", (attempt['id'],),
+    ).fetchone()[0]
+    active = get_active_round(connection, task['question_id']) if partial_design else None
+    if not partial_design or submission.review_choice is not None:
+        _check_review_choice(connection, task, submission)
+    if active and active['review_basis_id'] != task['review_basis_id'] and submission.review_choice == 'use_current':
+        raise PracticeError('局部练习不能替换现有复习依据，请保留原复习依据')
     submitted_utc = submission.submitted_at.astimezone(UTC)
     with transaction(connection):
         _complete_attempt(connection, attempt['id'], submission, submitted_utc,
                           local_date(submission.submitted_at).isoformat())
-        round_id = _round_for_unable(connection, task, submission,
-                                     'theory_explicit_unable', submitted_utc)
+        if active and active['review_basis_id'] != task['review_basis_id']:
+            round_id = None
+        else:
+            round_id = _round_for_unable(connection, task, submission, 'theory_explicit_unable', submitted_utc)
         connection.execute('UPDATE attempt SET review_round_id=? WHERE id=?', (round_id, attempt['id']))
         mastery_id = _record_mastery(connection, task, attempt['id'], submission.mastery_level,
                                      submission.request_key, submitted_utc)
@@ -268,6 +295,8 @@ def adopt_theory_evaluation(
     protect_adoption: bool = False,
     raw_json: str | None = None,
     model_id: str | None = None,
+    *,
+    rubric_version: str = 'v1',
 ) -> str:
     if verdict not in {"aligned", "needs_review", "unable_to_assess"}:
         raise ValueError("unsupported verdict")
@@ -287,13 +316,14 @@ def adopt_theory_evaluation(
         if adopted:
             connection.execute("UPDATE evaluation SET adopted=0 WHERE attempt_id=?", (attempt_id,))
         connection.execute(
-            "INSERT INTO evaluation VALUES (?, ?, 'complete', ?, ?, ?, 'repair-v1', 'v1', ?, ?, ?, ?)",
+            "INSERT INTO evaluation VALUES (?, ?, 'complete', ?, ?, ?, 'repair-v1', ?, ?, ?, ?, ?)",
             (
                 evaluation_id,
                 attempt_id,
                 verdict,
                 raw_json,
                 model_id,
+                rubric_version,
                 created_at.isoformat(),
                 previous_id,
                 int(adopted),
@@ -428,7 +458,7 @@ def _load_attempt_for_submit(connection: sqlite3.Connection, task_id: str) -> sq
     ).fetchone()
     if row is None:
         if task['status'] == 'cancelled':
-            raise PracticeError('这次待练已移出，草稿仍保留。请到“已移出的练习与草稿”确认找回后再继续')
+            raise PracticeError('这次练习已移出题单。需要再练时，请重新安排这道题。')
         raise PracticeError('这次作答已结束或尚未开始，请刷新后查看当前状态')
     return row
 

@@ -18,7 +18,7 @@ from app.plugins.knowledge_interview.interview_setup import (
 from app.plugins.today.tasks import create_daily_plan
 from app.services.classic import set_classic
 from app.storage.database import connect_database
-from tests.test_student_workflow import pool
+from tests.learning_fixtures import pool
 
 
 def test_source_catalog_finds_unpracticed_questions_without_revealing_answers(monkeypatch):

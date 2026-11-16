@@ -5,9 +5,10 @@ from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.storage.theory_design_schema import MIGRATION_33
 from app.storage.transactions import transaction
 
-CURRENT_VERSION = 32
+CURRENT_VERSION = 33
 MIGRATION_2 = [
     ("CREATE TABLE answer_exposure (attempt_id TEXT NOT NULL REFERENCES attempt(id),"
      "happened_at TEXT NOT NULL, PRIMARY KEY(attempt_id,happened_at))"),
@@ -503,7 +504,7 @@ def migrate(connection, backup=True):
         with closing(sqlite3.connect(backup_path)) as destination:
             connection.backup(destination)
     with transaction(connection):
-        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16), (17, MIGRATION_17), (18, MIGRATION_18), (19, MIGRATION_19), (20, []), (21, []), (22, MIGRATION_22), (23, MIGRATION_23), (24, MIGRATION_24), (25, MIGRATION_25), (26, MIGRATION_26), (27, MIGRATION_27), (28, MIGRATION_28), (29, MIGRATION_29), (30, MIGRATION_30), (31, MIGRATION_31), (32, MIGRATION_32)):
+        for target, statements in ((2, MIGRATION_2), (3, MIGRATION_3), (4, MIGRATION_4), (5, MIGRATION_5), (6, MIGRATION_6), (7, MIGRATION_7), (8, MIGRATION_8), (9, MIGRATION_9), (10, MIGRATION_10), (11, MIGRATION_11), (12, MIGRATION_12), (13, MIGRATION_13), (14, MIGRATION_14), (15, MIGRATION_15), (16, MIGRATION_16), (17, MIGRATION_17), (18, MIGRATION_18), (19, MIGRATION_19), (20, []), (21, []), (22, MIGRATION_22), (23, MIGRATION_23), (24, MIGRATION_24), (25, MIGRATION_25), (26, MIGRATION_26), (27, MIGRATION_27), (28, MIGRATION_28), (29, MIGRATION_29), (30, MIGRATION_30), (31, MIGRATION_31), (32, MIGRATION_32), (33, MIGRATION_33)):
             if version < target <= CURRENT_VERSION:
                 for statement in statements:
                     connection.execute(statement)
@@ -550,6 +551,9 @@ def migrate(connection, backup=True):
                     from app.learning.review_schedule import initialize_existing_policies
                     register_review_schedule_ownership(connection)
                     initialize_existing_policies(connection, datetime.now(UTC))
+                if target == 33:
+                    from app.core.ownership import register_theory_design_ownership
+                    register_theory_design_ownership(connection)
                 connection.execute("INSERT INTO schema_version VALUES (?,?)", (target, datetime.now(UTC).isoformat()))
 
 
@@ -564,4 +568,4 @@ def _retract_unverified_model_scores(connection):
         connection.execute('UPDATE evaluation SET adopted=0 WHERE id=?', (row['id'],))
         connection.execute("UPDATE reflection SET stale=1 WHERE activity_date=? AND author='model'", (row['activity_date'],))
         from app.learning.review import record_valid_pass
-        record_valid_pass(connection, row['attempt_id'], False)
+        record_valid_pass(connection, row['attempt_id'], False, include_guided=False)

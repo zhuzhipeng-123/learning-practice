@@ -7,7 +7,7 @@ from app.parsers.docx import parse_docx_blocks
 from app.plugins.sources.candidates import approve_candidate
 from app.plugins.sources.source_sync import sync_registered_source
 from app.plugins.sources.wiki_sources import reconcile_tree
-from tests.test_docx_parser import heading, text_block
+from tests.source_fixtures import heading, text_block
 
 
 def sync_source(database, monkeypatch, source, reference):

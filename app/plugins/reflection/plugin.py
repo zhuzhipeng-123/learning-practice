@@ -1,10 +1,9 @@
 """Daily reflection works independently of Today."""
-import sqlite3
+
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from app.core.model_json import parse_model_json
@@ -17,7 +16,7 @@ from app.plugins.reflection.api import router
 from app.plugins.reflection.context import reflection_context
 from app.plugins.reflection.model_api import router as model_router
 from app.plugins.reflection.reflection_quality import checked_reflection, validate_reflection
-from app.storage.dependencies import get_readonly_database
+from app.routes.dependencies import ReadDatabase
 
 
 class ReflectionAPI:
@@ -55,7 +54,7 @@ def build_plugin(context):
     pages = APIRouter()
 
     @pages.get('/reflections', response_class=HTMLResponse)
-    def reflection_page(request: Request, database: Annotated[sqlite3.Connection, Depends(get_readonly_database)]):
+    def reflection_page(request: Request, database: ReadDatabase):
         today = local_today()
         return templates.TemplateResponse(request=request, name='reflection/reflections.html',
                                           context=page_context(request, today=today, reflection=latest_reflections(database, today)))

@@ -2,6 +2,7 @@ from app.core.model_jobs import ModelJobError
 from app.learning.dialogue_evidence import unanswered_questions
 from app.learning.learning_clock import utc_bounds_for_local_days
 from app.learning.reflections import activity_timeline
+from app.learning.theory_design_evidence import whole_answer
 
 
 def reflection_context(connection, day):
@@ -30,9 +31,20 @@ def reflection_context(connection, day):
     if not timeline['activity_units']:
         raise ModelJobError("当天没有可用于反思的学习记录")
     adopted = {item['attempt_id']: item['verdict'] for item in evaluations}
-    wrong = [item for item in timeline['attempts'] if item['explicit_unable'] or
-             item['code_self_result'] == 'cannot_solve' or adopted.get(item['id']) == 'needs_review']
+    wrong = []
     for item in timeline['attempts']:
+        if 'theory_design' in item:
+            snapshot = item['theory_design']
+            if not snapshot:
+                item['assessment_status'] = '分题快照暂不可核验'
+                continue
+            if snapshot['coverage_status'] != 'full' or (
+                adopted.get(item['id']) == 'aligned' and not whole_answer(snapshot)
+            ):
+                item['assessment_status'] = '局部练习，按各小问的实际作答状态回顾'
+                continue
+        if item['explicit_unable'] or item['code_self_result'] == 'cannot_solve' or adopted.get(item['id']) == 'needs_review':
+            wrong.append(item)
         level = {'unknown': '不会', 'vague': '还不熟练', 'partial': '还不熟练', 'proficient': '熟练'}.get(item['mastery_level'])
         if item['explicit_unable']:
             item['assessment_status'] = f'明确不会，掌握程度：{level}'
@@ -41,6 +53,8 @@ def reflection_context(connection, day):
             'aligned':'已采用通过', 'needs_review':'已采用需复习', 'unable_to_assess':'依据不足',
             }.get(adopted.get(item['id']), '待评价')
         item['code_self_result'] = {'can_solve': '会', 'cannot_solve': '不会'}.get(item['code_self_result'])
+    practice_format = '代码练习在外部编写代码，本应用只记录会做/不会做与可选备注；八股有文字回答。unanswered_question_ids 中的追问没有后续用户回答，只能说尚未作答和检验，不能说已经回应或答错。'
+    if any('theory_design' in item for item in timeline['attempts']):
+        practice_format += '分题记录以 theory_design 中实际问法和用户原文为准；明确不会是学习者自述，不是答错。局部练习只说明已练的小问，不判断整题掌握。评价与反馈来自独立记录，不当作用户作答。'
     return {"activity_date": day.isoformat(), "activity_units": timeline["activity_units"], "records": records, 'wrong_answers': wrong,
-            'unanswered_question_ids': unanswered_questions(turns),
-            'practice_format': '代码练习在外部编写代码，本应用只记录会做/不会做与可选备注；八股有文字回答。unanswered_question_ids 中的追问没有后续用户回答，只能说尚未作答和检验，不能说已经回应或答错。'}
+            'unanswered_question_ids': unanswered_questions(turns), 'practice_format': practice_format}

@@ -18,9 +18,9 @@ from app.core.model_json import complete_json, parse_model_json
 from app.learning.evaluations import (
     EvaluationValidationError,
     adopt_model_evaluation,
-    reference_explicitly_indeterminate,
 )
-from app.learning.materials import material_closure
+from app.learning.reference_state import assessment_reference, reference_explicitly_indeterminate
+from app.learning.theory_design_evidence import guided_evidence
 from app.storage.ids import new_id
 from app.storage.transactions import transaction
 
@@ -48,7 +48,7 @@ def create_reevaluation_job(connection, attempt_id, request_key):
         create_job(connection, job_id, f"reevaluation:{request_key}", "theory_evaluation", now)
         connection.execute("INSERT INTO evaluation_job_target VALUES (?,?)", (job_id, attempt_id))
         context = _load_job_context(connection, job_id)
-        freeze_request(connection, job_id, "theory_evaluation", json.loads(_evaluation_prompt(context)))
+        freeze_request(connection, job_id, "theory_evaluation", _evaluation_input(connection, context))
         return job_id
 
 
@@ -85,18 +85,22 @@ def _run_job(connection, job_id, client=None):
                 update_model_request_owned(connection, job_id, execution_id,
                                            response_text=reply.content, response_model=reply.model)
             payload = parse_model_json(reply.content)
-            if isinstance(payload, dict) and not (context["reference_text"] or "").strip() and payload.get("verdict") != "unable_to_assess":
-                raise EvaluationValidationError("缺少可核验参考文字，不能采用通过或需复习判断；请人工评价")
-            if (isinstance(payload, dict) and payload.get('verdict') != 'unable_to_assess'
-                    and not json.loads(request['input_json']).get('reference_correction')
-                    and reference_explicitly_indeterminate(context['reference_text'])):
-                raise EvaluationValidationError('参考明确表示信息不足，不能采用自动评分；请核对参考或手动评价')
+            frozen_input = json.loads(request['input_json'])
+            has_text = bool((context['reference_text'] or '').strip())
+            indeterminate = (not frozen_input.get('reference_correction')
+                             and reference_explicitly_indeterminate(context['reference_text']))
+            if isinstance(payload, dict) and payload.get('verdict') != 'unable_to_assess':
+                if not has_text:
+                    raise EvaluationValidationError("缺少可核验参考文字，不能采用通过或需复习判断；请人工评价")
+                if indeterminate:
+                    raise EvaluationValidationError('参考明确表示信息不足，不能采用自动评分；请核对参考或手动评价')
             with transaction(connection):
                 assert_job_owner(connection, job_id, execution_id)
                 evaluation_id = adopt_model_evaluation(
                     connection, context["attempt_id"], payload, set(context["reference_ids"]),
                     datetime.now(UTC), expected_adoption=context["adopted_id"],
-                    protect_adoption=True, model_id=reply.model,
+                    protect_adoption=True, model_id=reply.model, frozen_input=frozen_input,
+                    reference_available=has_text and not indeterminate,
                 )
                 connection.execute("UPDATE evaluation SET prompt_version=? WHERE id=?", (request["prompt_hash"], evaluation_id))
                 update_model_request_owned(connection, job_id, execution_id, response_text=reply.content)
@@ -127,34 +131,34 @@ def _load_job_context(connection: sqlite3.Connection, job_id: str) -> dict:
     ).fetchone()
     if row is None:
         raise ModelJobError("saved answer for this job was not found")
-    refs = connection.execute(
-        "SELECT reference_ids_json,materials_json FROM version_resources WHERE version_id=?", (row["version_id"],),
-    ).fetchone()
-    image_reference = bool(refs and any(item.get('role') == 'reference' and item.get('kind') == 'media'
-                                       for item in material_closure(json.loads(refs['materials_json']))))
-    from app.learning.reference_corrections import get_correction
-    from app.learning.reference_state import verification
-    state = verification(connection, row['version_id'])
-    correction = get_correction(connection, row['version_id'])
-    reference_ids = json.loads(refs[0] if refs else "[]")
-    if correction:
-        reference_ids.append(correction['id'])
-    return {"attempt_id": row["attempt_id"], "prompt": row["prompt"],
-            "reference_text": row["reference_text"] if state['verified'] and not image_reference and row['material_status'] in {'complete','verified','text_complete'} else None,
-            "answer_text": row["answer_text"],
-            "reference_verification": state, "reference_correction": correction, "reference_ids": reference_ids}
+    reference = assessment_reference(connection, row['version_id'], row['reference_text'], row['material_status'])
+    return {"attempt_id": row["attempt_id"], "prompt": row["prompt"], "answer_text": row["answer_text"], **reference}
 
 
-def _evaluation_prompt(context: dict) -> str:
-    return json.dumps({"question": context["prompt"], "reference": context["reference_text"],
-                       "reference_verification": context['reference_verification'], "reference_correction": context['reference_correction'],
-                       "reference_ids": context["reference_ids"], "user_answer": context["answer_text"]},
-                      ensure_ascii=False)
+def _evaluation_input(connection, context):
+    data = {"question": context["prompt"], "reference": context["reference_text"],
+            "reference_verification": context['reference_verification'], "reference_correction": context['reference_correction'],
+            "reference_ids": context["reference_ids"], "user_answer": context["answer_text"]}
+    attempt_id = context['attempt_id']
+    evidence = guided_evidence(connection, [attempt_id])
+    if attempt_id not in evidence:
+        return data
+    snapshot = evidence[attempt_id]
+    if snapshot is None:
+        raise ModelJobError('分题作答的冻结快照无法核验，原记录已保留')
+    parts = snapshot['parts']
+    data['theory_design_format'] = snapshot['format_version']
+    data['theory_design'] = {**snapshot, 'parts': [
+        {'part_key': part['part_key'], 'question': part['question']} for part in parts]}
+    data['user_answer'] = [{key: part[key] for key in ('part_key', 'state', 'answer_text')} for part in parts]
+    return data
 
 
 def load_job(connection, job_id):
     context = _load_job_context(connection, job_id)
-    context['request'] = freeze_request(connection, job_id, 'theory_evaluation', json.loads(_evaluation_prompt(context)))
+    saved = connection.execute('SELECT * FROM model_request WHERE job_id=?', (job_id,)).fetchone()
+    context['request'] = dict(saved) if saved else freeze_request(
+        connection, job_id, 'theory_evaluation', _evaluation_input(connection, context))
     frozen = json.loads(context['request']['input_json'])
     context['reference_text'] = frozen['reference'] if context['reference_verification']['verified'] else None
     context['reference_ids'] = frozen['reference_ids']

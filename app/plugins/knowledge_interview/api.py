@@ -1,9 +1,8 @@
 import json
-import sqlite3
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.model_jobs import ModelJobError
@@ -14,12 +13,10 @@ from app.learning.interview import (
     end_session,
     start_session,
 )
+from app.routes.dependencies import Database, OptionalRequestKey, RequestKey
 from app.routes.model_errors import model_error_response
-from app.storage.dependencies import get_database
 
 router = APIRouter(prefix='/api')
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
-RequestKey = Annotated[str, Header(alias='Idempotency-Key')]
 class TurnRequest(BaseModel):
     role: Literal["user"]
     content: str = Field(min_length=1, max_length=30000)
@@ -121,7 +118,7 @@ def create_interview(body: InterviewStartRequest, database: Database):
 
 @router.post("/interviews/{session_id}/turns")
 def create_turn(session_id: str, body: TurnRequest, database: Database,
-                idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None):
+                idempotency_key: OptionalRequestKey = None):
     try:
         turn_id = add_turn(database, session_id, body.role, body.content, datetime.now(UTC), idempotency_key, body.expected_revision)
     except InterviewError as error:

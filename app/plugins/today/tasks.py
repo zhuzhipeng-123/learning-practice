@@ -8,6 +8,7 @@ from app.config import local_timezone_name
 from app.core.idempotency import _load_idempotent, _save_idempotent
 from app.learning.daily_context import composition, freeze_daily_contexts
 from app.learning.task_allocation import _plan_result
+from app.learning.theory_design_dispatch import collect_daily_designs
 from app.learning.theory_scope import (
     canonical_quotas,
     is_descendant,
@@ -34,6 +35,7 @@ def create_daily_plan(
     required_date: date | None = None,
     theory_scope: list[str] | None = None,
     theory_catalog_version: str | None = None,
+    *, design_tasks=None,
 ) -> dict[str, Any]:
     payload = {
         "date": plan_date.isoformat(),
@@ -45,6 +47,8 @@ def create_daily_plan(
         payload.update(theory_scope=theory_scope, theory_catalog_version=theory_catalog_version)
     existing = _load_idempotent(connection, request_key, "create_daily_plan", payload)
     if existing is not None:
+        if design_tasks is not None:
+            design_tasks.extend(row['id'] for row in existing['tasks'])
         return existing
     if required_date is not None and plan_date != required_date:
         raise ValueError('日期已变化，请回到今天安排练习')
@@ -89,11 +93,14 @@ def create_daily_plan(
                 json.dumps(scope, ensure_ascii=False, sort_keys=True),
             ),
         )
+        task_ids = []
         for question in selected:
+            task_id = new_id('task')
+            task_ids.append(task_id)
             connection.execute(
                 "INSERT INTO task VALUES (?, ?, ?, ?, 'daily', 'base', 'pending', ?, NULL, NULL, NULL)",
                 (
-                    new_id("task"),
+                    task_id,
                     plan_id,
                     question["id"],
                     question["current_version_id"],
@@ -104,6 +111,7 @@ def create_daily_plan(
         result["shortages"] = shortages
         result['daily_contexts'] = freeze_daily_contexts(connection, [row['id'] for row in result['tasks']], selected=selected)
         result['composition'] = composition(result['daily_contexts'])
+        collect_daily_designs(connection, task_ids, design_tasks)
         _save_idempotent(connection, request_key, "create_daily_plan", payload, result, now)
     return result
 
@@ -218,7 +226,7 @@ def _balance_mix(selected, candidates, quotas, scope, generator, old_percent=40)
 
 
 @atomic
-def fill_daily_plan(connection, plan_id, module_quotas=None, theory_scope=None, theory_catalog_version=None):
+def fill_daily_plan(connection, plan_id, module_quotas=None, theory_scope=None, theory_catalog_version=None, *, design_tasks=None):
     plan = connection.execute("SELECT * FROM daily_plan WHERE id=?", (plan_id,)).fetchone()
     if plan is None:
         raise ValueError("今日计划不存在")
@@ -254,6 +262,7 @@ def fill_daily_plan(connection, plan_id, module_quotas=None, theory_scope=None, 
                            (task_id, plan_id, row["id"], row["current_version_id"], datetime.now().astimezone().isoformat()))
         task_ids.append(task_id)
     if task_ids:
+        collect_daily_designs(connection, task_ids, design_tasks)
         snapshot = {'plan_id': plan_id, 'daily_contexts': freeze_daily_contexts(connection, task_ids, selected=selected)}
         _save_idempotent(connection, new_id('daily-context'), 'daily_context_snapshot',
                          {'task_ids': task_ids}, snapshot, datetime.now().astimezone().isoformat())

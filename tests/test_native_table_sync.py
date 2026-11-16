@@ -1,30 +1,20 @@
+
 import sqlite3
 from contextlib import closing
 from datetime import UTC, date, datetime
-from types import SimpleNamespace
 
 import pytest
 
-from app.adapters.docx_reader import DocxReader
 from app.learning.practice import add_question_to_review
 from app.learning.review import record_valid_pass
-from app.plugins.sources.source_sync import sync_registered_source
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from app.storage.migrations import MIGRATION_17, migrate
 from tests.helpers import add_source, remove_migrations_after
-from tests.test_docx_parser import heading, text_block
-from tests.test_practice_review import seed_question
-from tests.test_structured_materials import (
-    BrokenTableMedia,
-    TableMedia,
-    TableSheet,
-    native_table_blocks,
-)
-
-
-class TableResources(TableMedia, TableSheet):
-    pass
+from tests.learning_fixtures import seed_question
+from tests.service_fixtures import BrokenTableMedia, TableResources
+from tests.source_fixtures import heading, native_table_blocks, text_block
+from tests.sync_fixtures import full_sync
 
 
 def make_v16_dependency_table(database):
@@ -48,14 +38,6 @@ def one_cell_table_blocks():
             text_block('value', 'Synthetic value')]
 
 
-def full_sync(database, monkeypatch, blocks, client=None, revision='synthetic-1'):
-    if not database.execute("SELECT 1 FROM source WHERE id='table-source'").fetchone():
-        add_source(database, 'table-source')
-        database.execute("UPDATE source SET question_type='theory' WHERE id='table-source'")
-        database.commit()
-    monkeypatch.setattr(DocxReader, 'read_latest', lambda *args: SimpleNamespace(
-        revision=revision, blocks=blocks, page_count=1))
-    return sync_registered_source(database, 'table-source', client or TableMedia())
 
 
 def test_native_table_reaches_database_through_complete_source_sync(database, monkeypatch):

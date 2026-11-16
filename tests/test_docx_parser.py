@@ -1,22 +1,7 @@
 import pytest
 
 from app.parsers.docx import parse_docx_blocks
-
-
-def text_block(block_id: str, content: str) -> dict:
-    return {
-        "block_id": block_id,
-        "block_type": 2,
-        "text": {"elements": [{"text_run": {"content": content}}]},
-    }
-
-
-def heading(block_id: str, level: int, content: str) -> dict:
-    return {
-        "block_id": block_id,
-        "block_type": level + 2,
-        f"heading{level}": {"elements": [{"text_run": {"content": content}}]},
-    }
+from tests.source_fixtures import heading, text_block
 
 
 def test_code_heading_with_image_and_reference_is_published() -> None:

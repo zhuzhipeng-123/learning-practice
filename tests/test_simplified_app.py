@@ -13,7 +13,7 @@ from app.learning.practice import add_question_to_review, start_attempt, submit_
 from app.main import app
 from app.storage.database import connect_database
 from scripts.restore_backup import restore_backup
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 
 def test_same_review_request_overlapping_connections_returns_one_receipt(database, monkeypatch):

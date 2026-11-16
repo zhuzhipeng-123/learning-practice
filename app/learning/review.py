@@ -2,6 +2,8 @@ import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
+from app.learning.reference_state import assessment_text, reference_explicitly_indeterminate
+from app.learning.theory_design_evidence import GUIDED_RUBRIC, guided_evidence, whole_answer
 from app.storage.ids import new_id
 
 REQUIRED_VALID_PASSES = 5
@@ -57,6 +59,8 @@ def record_valid_pass(
     connection: sqlite3.Connection,
     attempt_id: str,
     passed: bool,
+    *,
+    include_guided: bool = True,
 ) -> bool:
     """Project one eligible attempt into its frozen review round."""
     attempt = connection.execute(
@@ -67,10 +71,11 @@ def record_valid_pass(
     if attempt is None or attempt["submitted_at"] is None:
         raise ReviewError("attempt has not been submitted")
     if not passed or attempt["review_round_id"] is None:
-        _remove_pass(connection, attempt_id)
+        _remove_pass(connection, attempt_id, include_guided=include_guided)
         return False
-    if not independent_pass_eligible(connection, attempt):
-        _remove_pass(connection, attempt_id)
+    facts = independent_pass_facts(connection, [attempt], include_guided=include_guided)
+    if not independent_pass_eligible(connection, attempt, facts=facts):
+        _remove_pass(connection, attempt_id, include_guided=include_guided)
         return False
     _upsert_daily_pass(connection, attempt['review_round_id'], attempt)
     return recompute_round(connection, attempt['review_round_id'])
@@ -146,19 +151,65 @@ def exposure_times(connection, question_ids=None):
     return result
 
 
-def independent_pass_facts(connection, attempts):
+def independent_pass_facts(connection, attempts, *, include_guided=True):
     """Batch the same qualification inputs for writes and read-only suggestions."""
     ids = json.dumps([attempt['id'] for attempt in attempts])
+    guided_fields = (
+        's.attempt_id guided_id,e.corrected_by_user,e.rubric_version,e.verdict,'
+        "CASE WHEN e.corrected_by_user=1 AND e.verdict='needs_review' AND s.attempt_id IS NOT NULL "
+        "THEN v.reference_text END reference_text,v.material_status,vr.materials_json,rc.version_id corrected_reference,"
+        "COALESCE(rv.verified,q.source_kind='feishu') reference_verified,"
+    ) if include_guided else 'NULL guided_id,'
+    guided_joins = (
+        "LEFT JOIN theory_attempt_state s ON s.attempt_id=a.id AND s.presentation='guided' "
+        "LEFT JOIN version_resources vr ON vr.version_id=v.id AND s.attempt_id IS NOT NULL "
+        "AND e.corrected_by_user=1 AND e.verdict='needs_review' "
+        "LEFT JOIN reference_correction rc ON rc.version_id=v.id AND s.attempt_id IS NOT NULL "
+        "AND e.corrected_by_user=1 AND e.verdict='needs_review' "
+    ) if include_guided else ''
     facts = {row['id']: dict(row) for row in connection.execute(
         'SELECT a.id,t.question_id,v.review_basis_id,r.review_basis_id round_basis_id,'
-        "(a.code_self_result IS NOT NULL OR COALESCE(rv.verified,q.source_kind='feishu') OR EXISTS("
-        "SELECT 1 FROM evaluation e WHERE e.attempt_id=a.id AND e.adopted=1 AND e.corrected_by_user=1 "
-        "AND e.verdict='aligned')) assessment_eligible "
+        f'{guided_fields}'
+        "(a.code_self_result IS NOT NULL OR COALESCE(rv.verified,q.source_kind='feishu') OR "
+        "(e.corrected_by_user=1 AND e.verdict='aligned')) assessment_eligible "
         'FROM attempt a JOIN task t ON t.id=a.task_id JOIN question_version v ON v.id=a.question_version_id '
         'JOIN question q ON q.id=v.question_id LEFT JOIN review_round r ON r.id=a.review_round_id '
         'LEFT JOIN reference_verification rv ON rv.version_id=v.id '
-        'WHERE a.id IN (SELECT value FROM json_each(?))', (ids,))}
+        'LEFT JOIN evaluation e ON e.attempt_id=a.id AND e.adopted=1 '
+        f'{guided_joins}WHERE a.id IN (SELECT value FROM json_each(?))', (ids,))}
+    guided_ids = (row['guided_id'] for row in facts.values() if row['guided_id'])
+    for attempt_id, snapshot in guided_evidence(connection, guided_ids).items():
+        fact = facts[attempt_id]
+        state = _guided_review_state(fact, snapshot)
+        fact['guided_state'] = state
+        fact['assessment_eligible'] = fact['assessment_eligible'] and state == 'success'
     return facts, exposure_times(connection, [row['question_id'] for row in facts.values()])
+
+
+def _guided_review_state(fact, snapshot):
+    if snapshot is None:
+        return 'reference'
+    if snapshot['coverage_status'] != 'full':
+        return 'partial'
+    if all(part['state'] == 'unable' for part in snapshot['parts']):
+        return 'failure'
+    if fact['verdict'] == 'unable_to_assess':
+        return 'reference'
+    manual = fact['corrected_by_user']
+    if not manual and fact['rubric_version'] != GUIDED_RUBRIC:
+        return 'pending'
+    if not manual and not fact['reference_verified']:
+        return 'reference'
+    if fact['verdict'] == 'aligned':
+        return 'success' if whole_answer(snapshot) else 'partial'
+    if fact['verdict'] != 'needs_review' or not fact['reference_verified']:
+        return 'reference'
+    if not manual:
+        return 'failure'
+    text = assessment_text(fact['reference_text'], fact['material_status'], True, fact['materials_json'])
+    if (text or '').strip() and (fact['corrected_reference'] or not reference_explicitly_indeterminate(text)):
+        return 'failure'
+    return 'reference'
 
 
 def independent_pass_eligible(connection, attempt, *, facts=None):
@@ -229,7 +280,7 @@ def _upsert_daily_pass(
     )
 
 
-def _remove_pass(connection: sqlite3.Connection, attempt_id: str) -> None:
+def _remove_pass(connection: sqlite3.Connection, attempt_id: str, *, include_guided: bool) -> None:
     removed = connection.execute(
         "SELECT review_round_id,activity_date FROM valid_review_pass WHERE attempt_id=?",
         (attempt_id,),
@@ -249,7 +300,7 @@ def _remove_pass(connection: sqlite3.Connection, attempt_id: str) -> None:
     ).fetchall()
     candidates = sorted((row for row in candidates if review_instant(row['submitted_at']) is not None),
                         key=lambda row: (review_instant(row['submitted_at']),row['attempt_rowid']))
-    facts = independent_pass_facts(connection, candidates)
+    facts = independent_pass_facts(connection, candidates, include_guided=include_guided)
     for candidate in candidates:
         if independent_pass_eligible(connection, candidate, facts=facts):
             _upsert_daily_pass(connection, removed["review_round_id"], candidate)

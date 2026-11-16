@@ -1,4 +1,4 @@
-import json
+
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -12,15 +12,8 @@ from app.learning.practice import expose_answer, start_attempt, submit_code, sub
 from app.plugins.free_practice.free_practice import add_free_practice, find_new_originals
 from app.plugins.free_practice.practice_generation import generate_variants
 from app.plugins.today.tasks import create_daily_plan
-from tests.test_student_workflow import pool
-
-
-def model_reply(messages, **kwargs):
-    context = json.loads(messages[1]['content'])
-    assert kwargs['max_tokens'] == 6144
-    return SimpleNamespace(content=json.dumps({'questions': [
-        {'base_question_id': q['id'], 'prompt': '新的约束下如何求解？' + q['prompt'],
-         'reference_text': '先检查边界，再给出解法并说明复杂度。'} for q in context['questions']]}), model='fake')
+from tests.learning_fixtures import pool
+from tests.service_fixtures import model_reply
 
 
 @pytest.mark.parametrize('kind', ['code', 'theory'])

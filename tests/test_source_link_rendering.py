@@ -16,9 +16,8 @@ from app.plugins.sources.sources import (
     register_source,
 )
 from app.storage.database import connect_database
-from tests.test_docx_parser import heading
-from tests.test_source_scope_upgrade import DOCX, WIKI, SourceClient
-from tests.test_sync import draft
+from tests.service_fixtures import DOCX, WIKI, SourceClient
+from tests.source_fixtures import draft, heading
 
 
 @pytest.mark.parametrize(('failure', 'status', 'message'), [

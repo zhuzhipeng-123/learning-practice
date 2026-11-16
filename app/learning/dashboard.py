@@ -151,7 +151,10 @@ def heatmap(connection, today, scope='all'):
         value = counts.get(day.isoformat(), {"total": 0, "code": 0, "theory": 0})
         cells.append({"date": day.isoformat(), "weekday": day.weekday(), "month": day.month,
                       **value, "level": min(4, value["total"])})
-    return {"scope": scope, "weeks": [cells[i:i + 7] for i in range(0, len(cells), 7)],
+    months = {}
+    for cell in cells:
+        months.setdefault(cell['date'][:7], []).append(cell)
+    return {"scope": scope, "months": list(reversed(list(months.items()))), "weeks": [cells[i:i + 7] for i in range(0, len(cells), 7)],
             "active_days": len(counts), "activities": sum(row["total"] for row in counts.values())}
 
 

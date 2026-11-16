@@ -1,8 +1,6 @@
 import json
-import sqlite3
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from app.core.pages import page_context
@@ -11,9 +9,8 @@ from app.learning.dashboard import activity_counts, heatmap, theory_document_opt
 from app.learning.learning_clock import local_today
 from app.learning.practice_queue import pending_batches
 from app.learning.source_status import saved_source_status as source_status
-from app.storage.dependencies import get_readonly_database
-
-Database = Annotated[sqlite3.Connection, Depends(get_readonly_database)]
+from app.learning.theory_design_state import card_designs
+from app.routes.dependencies import ReadDatabase as Database
 
 
 def configure_pages(templates):
@@ -36,7 +33,7 @@ def configure_pages(templates):
             "JOIN question q ON q.id=t.question_id "
             "JOIN question_version v ON v.id=t.question_version_id "
             "WHERE t.plan_id=(SELECT id FROM daily_plan WHERE plan_date=?) "
-            "AND t.target_kind='base' "
+            "AND t.target_kind='base' AND t.status!='cancelled' "
             "ORDER BY t.created_at, t.id",
             (today.isoformat(),),
         ).fetchall()
@@ -47,6 +44,7 @@ def configure_pages(templates):
             current_daily_batch,
             legacy_daily_batch,
         )
+
         current_batch = current_daily_batch(database, plan_id) if plan_id else None
         legacy_batch = legacy_daily_batch(database, plan_id) if plan_id else None
         preference_plan = confirmed_daily_preference_plan(database, today)
@@ -60,7 +58,9 @@ def configure_pages(templates):
         remaining = [task for task in [*queued_tasks, *tasks] if task['status'] in {'pending', 'in_progress'}]
         next_practice = min(remaining, key=lambda task: (task['status'] != 'in_progress',
             task['started_at'] or task['created_at'], task['id']), default=None)
-        contexts = daily_contexts(database, [*tasks, *legacy_tasks, *queued_tasks])
+        displayed_tasks = [*tasks, *legacy_tasks, *queued_tasks]
+        contexts = daily_contexts(database, displayed_tasks)
+        designs = card_designs(database, displayed_tasks)
         base_counts = {kind: sum(task['question_type'] == kind for task in base_tasks) for kind in ('code', 'theory')}
         catalog = theory_catalog(database)
         saved_scope = json.loads(preference_plan['theory_scope_json'] or '{}') if preference_plan else {}
@@ -80,7 +80,7 @@ def configure_pages(templates):
                                  queue_batches=queue, queue_count=len(queued_tasks), pending_total=len(remaining),
                                  next_practice=next_practice,
                                  today_completed=activity_counts(database, today, today, 'daily').get(today.isoformat(), {}).get('total', 0),
-                                 daily_contexts=contexts, composition=composition({task['id']: contexts[task['id']] for task in tasks},
+                                 daily_contexts=contexts, designs=designs, composition=composition({task['id']: contexts[task['id']] for task in tasks},
                                      (current_batch or {}).get('old_percent',40)),
                                  base_counts=base_counts, base_completed=sum(task['status'] == 'completed' for task in base_tasks),
                                  theory_documents=[node for node in documents if node['total']],

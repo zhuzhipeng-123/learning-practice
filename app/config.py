@@ -51,3 +51,8 @@ def agnes_base_url() -> str:
 
 def agnes_default_model() -> str:
     return os.environ.get("AGNES_MODEL", DEFAULT_AGNES_MODEL).strip() or DEFAULT_AGNES_MODEL
+
+
+def theory_design_enabled() -> bool:
+    value = os.environ.get('LEARNING_THEORY_DESIGN_ENABLED', '1').strip().lower()
+    return value not in {'0', 'false', 'no', 'off'}

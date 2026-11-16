@@ -15,8 +15,8 @@ from app.core.plugin_manifest import PluginManifest
 from app.core.plugin_runtime import bind_runtime, release_runtime, runtime_for
 from app.main import app
 from app.storage.database import connect_database, initialize_database
-from tests.test_entry_plugins import disable
-from tests.test_practice_review import seed_question
+from tests.helpers import disable
+from tests.learning_fixtures import seed_question
 
 
 def test_module_settings_read_only_state_and_restart_contract():

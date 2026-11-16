@@ -1,11 +1,12 @@
-import sqlite3
+import json
+import os
 import subprocess
 from datetime import date
 from threading import Lock
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, StrictInt
+from pydantic.json_schema import SkipJsonSchema
 
 from app.config import PROJECT_ROOT
 from app.core.idempotency import IdempotencyConflictError
@@ -20,7 +21,7 @@ from app.learning.checkin import (
     save_reminder,
 )
 from app.learning.learning_clock import local_today
-from app.storage.dependencies import get_readonly_database, get_write_database
+from app.routes.dependencies import BoundedRequestKey, ReadDatabase, WriteDatabase
 
 router = APIRouter()
 _reminder_lock = Lock()
@@ -49,9 +50,29 @@ def apply_reminder(connection):
             return {**current, 'scheduled': False}
 
 
+def inspect_reminder(expected_time):
+    if os.name != 'nt':
+        return {'state': 'unsupported'}
+    try:
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                                 '-File', str(PROJECT_ROOT/'scripts/checkin-reminder.ps1'), '-Action', 'Inspect'],
+                                capture_output=True, timeout=8, check=True)
+        status = json.loads(result.stdout)
+        if status['state'] == 'enabled' and status['time'] != expected_time:
+            return {**status, 'state': 'mismatch'}
+        return status
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return {'state': 'unknown'}
+
+
+@router.get('/api/checkin-reminder/status')
+def checkin_reminder_status(database: ReadDatabase):
+    return inspect_reminder(read_reminder(database)['time'])
+
+
 @router.put('/api/checkin-reminder')
-def reminder(body: ReminderRequest, database: Annotated[sqlite3.Connection, Depends(get_write_database)],
-             key: Annotated[str, Header(alias='Idempotency-Key', min_length=1, max_length=200)]):
+def reminder(body: ReminderRequest, database: WriteDatabase,
+             key: BoundedRequestKey):
     try:
         save_reminder(database, body.time, body.expected_revision, key)
         return apply_reminder(database)
@@ -63,25 +84,29 @@ class CheckinRequest(BaseModel):
     exercise: StrictInt = Field(ge=0, le=10)
     study: StrictInt = Field(ge=0, le=10)
     life: StrictInt = Field(ge=0, le=10)
-    enjoyment: StrictInt = Field(ge=0, le=10)
+    # Accept saved request bodies from browser tabs opened before the change.
+    enjoyment: SkipJsonSchema[StrictInt | None] = Field(default=None, ge=0, le=10)
     note: str = Field(default='', max_length=4000)
     expected_revision: StrictInt = Field(ge=0)
 
 
 @router.put('/api/checkins/{day}')
-def save(day: date, body: CheckinRequest, database: Annotated[sqlite3.Connection, Depends(get_write_database)],
-         key: Annotated[str, Header(alias='Idempotency-Key', min_length=1, max_length=200)]):
+def save(day: date, body: CheckinRequest, database: WriteDatabase,
+         key: BoundedRequestKey):
+    scores = {field: getattr(body, field) for field in FIELDS}
+    if body.enjoyment is not None:
+        scores['enjoyment'] = body.enjoyment
     try:
-        return save_checkin(database, day, {k: getattr(body, k) for k in FIELDS}, body.note, body.expected_revision, key)
-    except (ValueError, UnicodeError, IdempotencyConflictError) as error:
+        return save_checkin(database, day, scores, body.note, body.expected_revision, key)
+    except (ValueError, IdempotencyConflictError) as error:
         raise HTTPException(409, str(error)) from error
 
 
 def configure_checkin(templates):
     @router.get('/daily-checkin')
-    def page(request: Request, database: Annotated[sqlite3.Connection, Depends(get_readonly_database)], day: date | None = None):
+    def page(request: Request, database: ReadDatabase, day: date | None = None):
         day = day or local_today()
         return templates.TemplateResponse(request=request, name='checkin.html', context=page_context(
-            request, day=day, rating=read_checkin(database, day), history=recent_checkins(database), reminder=read_reminder(database), fields=zip(FIELDS, LABELS, strict=True)),
+            request, day=day, rating=read_checkin(database, day), history=recent_checkins(database), reminder=read_reminder(database), fields=tuple(zip(FIELDS, LABELS, strict=True))),
             headers={'Cache-Control': 'no-store'})
     return router

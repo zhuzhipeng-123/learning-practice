@@ -14,12 +14,12 @@ from app.core.ownership import OwnershipError, register_plugin_ownership
 from app.core.plugin_manifest import PluginManifest
 from app.domain import Submission
 from app.learning.interview import add_turn, start_session
-from app.learning.practice import start_attempt, submit_code
+from app.learning.practice import submit_code
 from app.storage.database import connect_database, initialize_database
 from app.storage.migrations import CURRENT_VERSION, MIGRATION_19, migrate
 from app.storage.ownership_schema import TABLES_V18
 from scripts.restore_backup import restore_backup
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 
 def synthetic_owner(database, tmp_path):
@@ -55,7 +55,13 @@ def test_v18_upgrade_preserves_every_old_table_row_and_makes_backup(tmp_path, mo
     task = make_plan(database, 'code')
     now = datetime(2026, 9, 11, 1, tzinfo=UTC)
     session = start_session(database, task['id'], now)
-    start_attempt(database, task['id'], 'daily', now)
+    # Start the attempt using the v18 row format before migrating its saved facts.
+    database.execute(
+        "INSERT INTO attempt(id,task_id,question_version_id,entry_mode,started_at) VALUES ('v18-attempt',?,?,'daily',?)",
+        (task['id'], task['question_version_id'], now.isoformat()),
+    )
+    database.execute("UPDATE task SET status='in_progress',started_at=? WHERE id=?", (now.isoformat(), task['id']))
+    database.commit()
     submit_code(database, Submission(task['id'], 'v18-code-answer', now, 'daily',
                                      code_self_result='cannot_solve', mastery_level='unknown', note='Preserve old note'))
     add_turn(database, session, 'user', 'Preserve old interview answer', now)

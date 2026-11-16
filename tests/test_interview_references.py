@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from app.learning.interview import add_turn, start_session
 from app.main import app
 from app.plugins.knowledge_interview.interview_answers import generate_reference, view_reference
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 
 def reference_fixture(database, text='', materials=None):

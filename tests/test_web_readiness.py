@@ -12,7 +12,7 @@ from app.learning.interview_conversation import live_conversation
 from app.main import app
 from app.plugins.assessment.question_quality import CHECKS, code_examples, validate_quality
 from app.storage.database import connect_database
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, seed_question
 
 
 def interview(database):

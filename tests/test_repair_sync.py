@@ -1,3 +1,4 @@
+
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -14,21 +15,8 @@ from app.plugins.sources.source_state import observe_missing_questions
 from app.plugins.sources.source_sync import sync_registered_source
 from app.storage.database import connect_database, initialize_database
 from tests.helpers import add_source
-from tests.test_docx_parser import heading, text_block
-from tests.test_sync import blocks, draft
-
-
-def live_theory(database):
-    add_source(database, "live")
-    database.execute("UPDATE source SET question_type='theory' WHERE id='live'")
-    database.commit()
-
-
-def run_live(database, monkeypatch, revision, content, client=None):
-    monkeypatch.setattr(DocxReader, "read_latest", lambda *args: SimpleNamespace(
-        revision=str(revision), blocks=content, page_count=1,
-    ))
-    return sync_registered_source(database, "live", client)
+from tests.source_fixtures import blocks, draft, heading, text_block
+from tests.sync_fixtures import live_theory, run_live
 
 
 def test_transient_writer_lock_before_sync_run_recovers(tmp_path, monkeypatch, plugin_host):

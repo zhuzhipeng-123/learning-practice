@@ -1,17 +1,13 @@
-import sqlite3
 from datetime import UTC, datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter
 
 from app.core.model_jobs import ModelJobError
 from app.learning.practice import expose_answer
+from app.routes.dependencies import Database, RequestKey
 from app.routes.model_errors import model_error_response
-from app.storage.dependencies import get_database
 
 router = APIRouter(prefix='/api')
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
-RequestKey = Annotated[str, Header(alias='Idempotency-Key')]
 from app.plugins.assessment.evaluation_jobs import create_reevaluation_job, run_evaluation_job
 
 

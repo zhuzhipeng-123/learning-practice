@@ -1,0 +1,80 @@
+<section id="theory-design" class="theory-practice" data-design-id="{{ theory_design.id }}"
+  aria-label="八股分题作答">
+  {% if task.status in ['pending', 'in_progress'] %}
+  <div id="theory-waiting" class="theory-waiting">
+    <p id="theory-design-status" role="status">正在读取本次问法…</p>
+    <div class="theory-actions">
+      <button type="button" id="theory-original-start">按原题作答</button>
+      <button type="button" id="theory-check" hidden>重新读取</button>
+      <button type="button" id="theory-generation-retry" hidden>重试题目整理</button>
+    </div>
+  </div>
+  <div id="theory-editor" hidden>
+    <div class="theory-heading">
+      <h3>分题作答</h3>
+      <p id="theory-scope" class="muted" hidden></p>
+    </div>
+    <nav id="theory-steps" class="theory-steps" aria-label="小问进度"></nav>
+    <details id="theory-background" class="practice-options" open hidden>
+      <summary>共享背景</summary>
+      <p class="theory-text"></p>
+    </details>
+    <section class="theory-current" aria-labelledby="theory-question">
+      <h4 id="theory-question" class="theory-text"></h4>
+      <div id="theory-original-slot"></div>
+      <div class="practice-writing">
+        <label for="theory-answer">本问回答</label>
+        <textarea id="theory-answer" rows="5" maxlength="30000" aria-describedby="theory-save-status"></textarea>
+      </div>
+      <div class="theory-actions theory-navigation">
+        <button type="button" id="theory-unable" aria-pressed="false">这小问暂时不会</button>
+        <div class="theory-actions">
+          <button type="button" id="theory-previous">上一问</button>
+          <button type="button" id="theory-next">下一问</button>
+        </div>
+      </div>
+      <details class="practice-options theory-help">
+        <summary>需要帮助</summary>
+        <div class="theory-actions">
+          <button type="button" data-theory-help="clarification">没看懂题意</button>
+          <button type="button" data-theory-help="hint">给点提示</button>
+          <button type="button" data-theory-help="explanation">查看 AI 讲解</button>
+        </div>
+        <p id="theory-help-text" class="theory-text" role="status" hidden></p>
+      </details>
+    </section>
+    <div class="practice-writing">
+      <label for="theory-note">本题备注（可选）</label>
+      <textarea id="theory-note" rows="2" maxlength="20000" aria-describedby="theory-save-status"></textarea>
+    </div>
+    <div class="theory-actions theory-submit">
+      <label for="theory-mastery">掌握程度（可选）
+        <select id="theory-mastery">
+          <option value="">选择掌握程度</option>
+          <option value="unknown">不会</option>
+          <option value="partial">还不熟练</option>
+          <option value="proficient">熟练</option>
+        </select>
+      </label>
+      <button type="button" id="theory-save">保存进度</button>
+      <button type="button" id="theory-submit" class="primary">保存整题回答</button>
+    </div>
+    <button type="button" id="theory-mark-empty" class="secondary-action" hidden></button>
+  </div>
+  {% endif %}
+  <div id="theory-recovery" class="theory-recovery" hidden>
+    <p id="theory-save-status" role="status"></p>
+    <button type="button" id="theory-recover-request" hidden>恢复上次保存</button>
+    <button type="button" id="theory-reload-progress" hidden>读取最新进度</button>
+    <a id="theory-view-completed" class="button-link" href="" hidden>查看当前练习状态</a>
+    <details id="theory-conflict" class="practice-options" open hidden>
+      <summary>服务端已保存的最新进度</summary>
+      <pre class="theory-text"></pre>
+      <button type="button" id="theory-rebase">保留本页改动，使用最新版本</button>
+    </details>
+    <details id="theory-retained" class="practice-options" open hidden>
+      <summary>本标签页未提交的输入</summary>
+      <pre class="theory-text"></pre>
+    </details>
+  </div>
+</section>

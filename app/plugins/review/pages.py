@@ -1,18 +1,15 @@
-import sqlite3
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.core.pages import page_context
 from app.learning.learning_clock import local_now
 from app.learning.review import review_hint_flags
 from app.plugins.review.suggestions import review_suggestions
-from app.storage.dependencies import get_readonly_database
-
-Database = Annotated[sqlite3.Connection, Depends(get_readonly_database)]
+from app.routes.dependencies import ReadDatabase as Database
 
 REVIEW_PAGE_SIZE = 50
 
@@ -68,7 +65,8 @@ def configure_pages(templates):
                     code_page: int = Query(1, ge=1), theory_page: int = Query(1, ge=1),
                     code_history_page: int = Query(1, ge=1), theory_history_page: int = Query(1, ge=1),
                     archive: Literal['code', 'theory'] | None = None,
-                    view: Literal['all','suggested'] = 'all'):
+                    view: Literal['all','suggested'] = 'all',
+                    saved_task: str | None = Query(None, max_length=200)):
         database.execute('BEGIN')
         now = local_now()
         suggestions = review_suggestions(database, now=now)
@@ -114,12 +112,16 @@ def configure_pages(templates):
                 item['hint'] = '最近24小时查看过参考答案或含答案的历史记录；现在可以练，独立答对次数暂不增加。'
             else:
                 item['hint'] = '先独立作答，通过后记录今天的一次进步。'
+        saved = database.execute(
+            "SELECT t.id,q.question_type FROM task t JOIN question q ON q.id=t.question_id "
+            "WHERE t.id=? AND t.status='completed'", (saved_task,),
+        ).fetchone() if saved_task else None
         return templates.TemplateResponse(
             request=request,
             name="review/review.html",
             headers={'Cache-Control':'no-store'},
             context=page_context(request, rounds=rounds, mastery_filter=mastery,
-                                 pagination=pagination, open_archive=archive, review_view=view,
+                                 pagination=pagination, open_archive=archive, review_view=view, saved=saved,
                                  suggestion_counts={group:sum(row['group']==group for row in suggestions)
                                                     for group in ('due','later_today','waiting','today_complete','upcoming')}),
         )

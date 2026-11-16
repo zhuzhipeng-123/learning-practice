@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -33,6 +34,7 @@ def test_install_verifier_runs_directly_outside_project_directory(tmp_path):
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout)
     assert result['all_routes_ok'] is True
+    assert result['routes']['/daily-checkin'] == 200
     assert result['all_resources_present'] is True
     assert result['resources']['static:plugins/sources/candidate.js'] is True
 
@@ -182,7 +184,7 @@ def test_registered_source_cannot_silently_keep_a_different_question_type(databa
         register_source(database, url, 'document', 'theory')
 
 
-def test_today_keeps_footprint_collapsed_and_reflection_on_its_own_page():
+def test_today_displays_monthly_footprint_and_keeps_reflection_on_its_own_page():
     with TestClient(app) as client:
         html = client.get('/').text
     assert html.index('class="page-heading"') < html.index('heatmap-panel')
@@ -190,18 +192,21 @@ def test_today_keeps_footprint_collapsed_and_reflection_on_its_own_page():
     assert html.index('id="daily-practice"') < html.index('id="daily-plan"')
     assert html.index('id="daily-plan"') < html.index('heatmap-panel')
     assert 'id="daily-reflection"' not in html
-    assert '<details class="panel progressive-panel"><summary><span>学习足迹</span>' in html
+    assert '<section class="panel heatmap-panel" aria-labelledby="learning-footprint">' in html
+    assert 'class="heatmap-months"' in html and html.count('class="heatmap-month"') >= 6
+    assert 'heatmap-scroll' not in html
+    assert '?scope=daily" class="heatmap-cell' in html
     assert 'id="personal-reflection"' not in html
     with TestClient(app) as client:
         assert 'id="personal-reflection"' in client.get('/reflections').text
 
 
-def test_practice_keeps_frozen_correction_entry_without_daily_history_or_classic_actions(monkeypatch):
+def test_practice_leaves_reference_maintenance_and_classic_actions_to_history(monkeypatch):
     from app.learning.learning_clock import local_today
     from app.plugins.knowledge_interview.interview_setup import prepare_pool_interview
     from app.plugins.today.current_practice import draw_daily_batch
     from app.storage.database import connect_database
-    from tests.test_student_workflow import pool
+    from tests.learning_fixtures import pool
 
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
@@ -221,14 +226,19 @@ def test_practice_keeps_frozen_correction_entry_without_daily_history_or_classic
         assert '这道题的全部记录' not in html
         assert '标为经典面试题' not in html
         assert 'toggle-classic' not in html
-        assert '修正本次冻结版本的参考' in html
-        assert f'/questions/{task["question_id"]}/history?version={task["question_version_id"]}#knowledge-editor' in html
+        assert '修正本次冻结版本的参考' not in html
+        assert '题目与参考维护' not in html and '#knowledge-editor' not in html
+        assert f'/questions/{task["question_id"]}/history#attempt-history' not in html
+        assert '查看练习记录' not in html
         assert f'data-question-version="{task["question_version_id"]}"' in html
         prompt_materials = client.get(
             f'/api/questions/{task["question_id"]}/versions/{task["question_version_id"]}/prompt-materials',
         ).json()['materials']
         assert [item['block_id'] for item in prompt_materials] == ['prompt-image-a', 'prompt-image-b']
         history = client.get(f'/questions/{task["question_id"]}/history').text
+        assert 'id="knowledge-editor"' in history
+        assert f'<option value="{task["question_version_id"]}"' in history
+        assert '查看参考并编辑' in history
         assert 'data-classic-question=' in history
         assert '标为经典面试题' in history
         classic = client.post(
@@ -249,7 +259,7 @@ def test_practice_keeps_frozen_correction_entry_without_daily_history_or_classic
 
 def test_classic_request_replay_keeps_newer_tab_choice(monkeypatch):
     from app.storage.database import connect_database
-    from tests.test_student_workflow import pool
+    from tests.learning_fixtures import pool
 
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     with TestClient(app) as client:
@@ -276,6 +286,8 @@ def test_classic_request_replay_keeps_newer_tab_choice(monkeypatch):
 
 def test_narrow_layout_and_rich_content_have_local_overflow_guards():
     css = Path('app/static/app.css').read_text(encoding='utf-8')
+    # Guard declarations and selector relationships independently of line wrapping.
+    css = re.sub(r'\s*([{};])\s*', r'\1', css)
     model_text = Path('app/static/model_text.js').read_text(encoding='utf-8')
     knowledge_editor = Path('app/static/knowledge_editor.js').read_text(encoding='utf-8')
     assert '@media(max-width:390px)' in css

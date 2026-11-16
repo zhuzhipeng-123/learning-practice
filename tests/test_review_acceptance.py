@@ -16,13 +16,8 @@ from app.parsers.docx import parse_docx_blocks
 from app.plugins.free_practice.practice_selection import validate_selection
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
-from tests.test_practice_review import seed_question
-
-
-def text_block(key, text, kind=2):
-    name = {2: 'text', 3: 'heading1', 4: 'heading2', 5: 'heading3'}.get(kind, 'text')
-    return {'block_id': key, 'block_type': kind,
-            name: {'elements': [{'text_run': {'content': text}}]}}
+from tests.learning_fixtures import seed_question
+from tests.source_fixtures import review_text_block as text_block
 
 
 @pytest.mark.parametrize('zone', ['UTC', 'Asia/Shanghai', 'Asia/Tokyo'])
@@ -151,7 +146,7 @@ def test_topic_matching_returns_pool_larger_than_draw():
 
 def test_random_sampling_changes_members_and_request_retry_stays_stable(database):
     from app.plugins.free_practice.free_practice import add_free_practice
-    from tests.test_student_workflow import pool
+    from tests.learning_fixtures import pool
     pool(database, 20)
     plan = create_daily_plan(database, date(2026, 9, 12), 0, 0, {}, 'plan')
     candidates = [row[0] for row in database.execute('SELECT id FROM question')]

@@ -12,8 +12,7 @@ from app.learning.review import enter_review
 from app.learning.task_allocation import add_tasks, ensure_daily_plan
 from app.main import app
 from app.storage.database import connect_database
-from tests.learning_fixtures import new_version
-from tests.test_student_workflow import pool
+from tests.learning_fixtures import new_version, pool
 
 HEADERS = {'X-Requested-With': 'learning-practice'}
 
@@ -200,7 +199,7 @@ def test_submission_identity_and_time_are_server_owned(monkeypatch, mode):
             assert zone is UTC
             return fixed
 
-    monkeypatch.setattr('app.routes.api.datetime', ServerClock)
+    monkeypatch.setattr('app.routes.practice_api.datetime', ServerClock)
     with TestClient(app) as client:
         item, sibling = seed_pair('code' if mode.startswith('code') else 'theory')
         start(client, item)

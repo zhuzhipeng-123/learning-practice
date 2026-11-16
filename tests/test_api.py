@@ -6,8 +6,8 @@ from app.learning.sync import publish_snapshot
 from app.main import app
 from app.plugins.sources.bootstrap import register_initial_sources
 from app.storage.database import connect_database
-from tests.test_practice_review import seed_question
-from tests.test_sync import blocks, draft
+from tests.learning_fixtures import seed_question
+from tests.source_fixtures import blocks, draft
 
 
 def test_api_plan_and_code_submission_flow(monkeypatch) -> None:

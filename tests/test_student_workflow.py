@@ -26,18 +26,8 @@ from app.plugins.today.plan_editing import update_daily_plan
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from tests.helpers import add_source
-from tests.test_practice_review import seed_question
-from tests.test_sync import blocks, draft
-
-
-def pool(database, count=5, kind='theory'):
-    source = 'source-' + kind
-    add_source(database, source)
-    database.execute('UPDATE source SET question_type=? WHERE id=?', (kind, source))
-    drafts = [replace(draft(), source_id=source, document_id='document-' + source, question_type=kind,
-                      category_path='Old module', prompt=f'Question {i}', main_anchor_block_id=f'q{i}') for i in range(count)]
-    publish_snapshot(database, source, '1', '1', blocks(), drafts, 'v1')
-    return drafts
+from tests.learning_fixtures import pool, seed_question
+from tests.source_fixtures import blocks
 
 
 def test_edit_targets_increase_reduce_and_keep_started_answer(database):
@@ -153,7 +143,7 @@ def test_day_rollover_changes_home_date_and_heatmap_without_new_activity(monkeyp
     day = date(2026, 9, 12)
     monkeypatch.setattr('app.plugins.today.pages.local_today', lambda: day)
     monkeypatch.setattr('app.core.pages.local_today', lambda: day)
-    monkeypatch.setattr('app.routes.api.local_today', lambda: day)
+    monkeypatch.setattr('app.routes.task_api.local_today', lambda: day)
     with TestClient(app) as client:
         first = client.get('/')
         assert 'data-local-date="2026-09-12"' in first.text

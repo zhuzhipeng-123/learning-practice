@@ -74,7 +74,7 @@ def test_semantic_failure_has_one_revision_and_no_partial_publication(database, 
     from app.learning.learning_clock import local_today
     from app.plugins.free_practice.practice_generation import generate_variants
     from app.plugins.today.tasks import create_daily_plan
-    from tests.test_student_workflow import pool
+    from tests.learning_fixtures import pool
     pool(database, 2, 'theory')
     plan = create_daily_plan(database, local_today(), 0, 0, {}, 'qa-plan')
     calls = []
@@ -196,7 +196,7 @@ def test_corrections_are_version_bound_and_preserved_in_backup(database, tmp_pat
     from app.core.exports import export_learning_data, verify_export
     from app.learning.reference_corrections import get_correction, save_correction
     from app.storage.database import backup_database
-    from tests.test_student_workflow import pool
+    from tests.learning_fixtures import pool
     pool(database, 2, 'theory')
     versions = [r[0] for r in database.execute('SELECT id FROM question_version')]
     original = [tuple(r) for r in database.execute('SELECT * FROM question_version')]
@@ -217,7 +217,7 @@ def test_correction_supplied_to_generation_and_checker(database, monkeypatch):
     from app.learning.reference_corrections import save_correction
     from app.plugins.free_practice.practice_generation import generate_variants
     from app.plugins.today.tasks import create_daily_plan
-    from tests.test_student_workflow import pool
+    from tests.learning_fixtures import pool
     pool(database, 1, 'theory')
     version = database.execute('SELECT id FROM question_version').fetchone()[0]
     save_correction(database, version, '此处使用带来源的局部校正，不能照抄原来的错误。', ['https://example.test/paper'])

@@ -1,4 +1,4 @@
-"""Resident metadata and explicit prior-note reading for frozen daily tasks."""
+"""Resident metadata and explicit prior-note reading for practice tasks."""
 import json
 from datetime import UTC, datetime
 
@@ -7,11 +7,11 @@ from app.learning.review import review_instant
 from app.storage.transactions import atomic
 
 
-def daily_contexts(connection, tasks, *, use_receipts=True):
-    daily = [task for task in tasks if task['origin'] == 'daily']
-    if not daily:
+def daily_contexts(connection, tasks, *, use_receipts=True, include_other_origins=False):
+    tasks = [task for task in tasks if include_other_origins or task['origin'] == 'daily']
+    if not tasks:
         return {}
-    ids = json.dumps(sorted({task['question_id'] for task in daily}))
+    ids = json.dumps(sorted({task['question_id'] for task in tasks}))
     first = dict(connection.execute('SELECT id,first_submitted_at FROM question '
         'WHERE id IN (SELECT value FROM json_each(?))', (ids,)))
     attempts = {}
@@ -26,10 +26,10 @@ def daily_contexts(connection, tasks, *, use_receipts=True):
         for row in connection.execute(
             "SELECT result_json FROM idempotency_record WHERE operation IN ('daily_batch','create_daily_plan','daily_context_snapshot') "
             "AND json_extract(result_json,'$.plan_id') IN (SELECT value FROM json_each(?)) ORDER BY rowid",
-            (json.dumps(sorted({task['plan_id'] for task in daily})),)):
+            (json.dumps(sorted({task['plan_id'] for task in tasks})),)):
             frozen.update(json.loads(row[0]).get('daily_contexts', {}))
     result = {}
-    for task in daily:
+    for task in tasks:
         cutoff = review_instant(task['created_at'])
         history = attempts.get(task['question_id'], [])
         previous = [row for row in history if row['task_id'] != task['id'] and
@@ -84,7 +84,7 @@ def composition(contexts, old_percent=40):
 @atomic
 def read_previous_note(connection, task_id):
     task = connection.execute('SELECT * FROM task WHERE id=?', (task_id,)).fetchone()
-    context = daily_contexts(connection, [task] if task else []).get(task_id)
+    context = daily_contexts(connection, [task] if task else [], include_other_origins=True).get(task_id)
     if not context or context['kind'] != 'old':
         raise ValueError('本次任务没有旧题备注')
     if context['note_unavailable']:

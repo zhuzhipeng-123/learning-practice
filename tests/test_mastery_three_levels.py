@@ -25,8 +25,7 @@ from app.plugins.review.suggestions import review_suggestions
 from app.storage import migrations
 from app.storage.database import connect_database, initialize_database
 from scripts.restore_backup import restore_backup
-from tests.learning_fixtures import mastery, publish_paths, review
-from tests.test_practice_review import make_plan, seed_question
+from tests.learning_fixtures import make_plan, mastery, publish_paths, review, seed_question
 
 NOW = datetime(2026, 9, 11, 8, tzinfo=UTC)
 

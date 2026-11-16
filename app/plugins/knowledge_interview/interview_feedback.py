@@ -1,10 +1,7 @@
 """Render feedback only from explicitly quoted learner evidence."""
 
-import json
-
 from app.core.model_jobs import ModelJobError
-from app.core.model_json import ModelJSONError, complete_json, parse_model_json
-from app.storage.transactions import transaction
+from app.core.model_json import ModelJSONError, parse_model_json
 
 KINDS = {'strength': '已表现出的能力', 'mistake': '回答中的问题', 'gap': '仍需检验', 'correction': '已经修正的认识'}
 
@@ -60,15 +57,9 @@ def checked_feedback(connection, context, reply, config, model, job_id, executio
     except (ModelJobError, ModelJSONError) as error:
         instruction = ('总结证据校验失败：' + str(error) + '。重新检查每条原话的 role，必须来自 user。'
                        '面试官给出的解释不能算学生会了。只输出原协议 JSON，不编造引文；自我修正引用前后两次用户回答。')
-    from app.core.model_diagnostics import log_event, started_at
-    from app.core.model_jobs import load_model_request_owned, update_model_request_owned
-    with transaction(connection):
-        stored = json.loads(load_model_request_owned(connection, job_id, execution_id)['config_json'])
-        stored['format_repair'] = {'rejected_response': reply.content, 'instruction': instruction, 'max_tokens': config['max_tokens']}
-        update_model_request_owned(connection, job_id, execution_id,
-                                   config_json=json.dumps(stored, ensure_ascii=False))
-    repair_started = started_at()
-    fixed = complete_json(model, [*messages, {'role':'assistant', 'content':reply.content}, {'role':'user', 'content':instruction}], config['max_tokens'])
-    log_event(job_id, 'interview_feedback', execution_id, 'repair', started=repair_started, reply=fixed)
+    from app.core.model_execution import repair_module_reply
+
+    fixed = repair_module_reply(connection, 'interview_feedback', reply, config, model,
+                                job_id, execution_id, messages, instruction)
     validate_feedback(context, parse_model_json(fixed.content))
     return fixed

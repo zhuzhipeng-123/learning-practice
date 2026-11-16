@@ -15,8 +15,8 @@ from app.plugins.today.current_practice import draw_daily_batch
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
 from scripts.restore_backup import restore_backup
-from tests.test_entry_plugins import disable
-from tests.test_student_workflow import pool
+from tests.helpers import disable
+from tests.learning_fixtures import pool
 
 
 def old_question(database, note, kind='code'):
@@ -109,9 +109,11 @@ def test_prior_note_api_and_pages_hide_body_on_get(monkeypatch):
             page=client.get(path)
             assert page.status_code==200
             assert note not in page.text
-            if path!='/review':
+            if path.startswith('/practice/'):
                 assert '复习题' in page.text and f'data-previous-note="{task}"' in page.text
-            else: assert f'data-previous-note="{task}"' not in page.text
+            else:
+                assert f'data-previous-note="{task}"' not in page.text
+                assert '上次未填写备注' not in page.text
         with closing(connect_database(app.state.database_path)) as db:
             assert db.execute('SELECT COUNT(*) FROM question_exposure').fetchone()[0]==0
         path=f'/api/tasks/{task}/previous-note'

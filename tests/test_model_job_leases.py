@@ -84,8 +84,13 @@ def test_late_format_repair_cannot_overwrite_reclaimed_execution(database, monke
         return original(*args, **kwargs)
 
     monkeypatch.setattr(setup, 'checked_suggestions', gated_repair)
-    old_model = SimpleNamespace(complete=lambda *args, **kwargs: SimpleNamespace(
-        content='{}', model='old-model', usage={'total_tokens': 7}))
+    old_calls = []
+
+    def complete_old(messages, **kwargs):
+        old_calls.append(messages)
+        return SimpleNamespace(content='{}', model='old-model', usage={'total_tokens': 7})
+
+    old_model = SimpleNamespace(complete=complete_old)
 
     def run_old():
         try:
@@ -119,6 +124,7 @@ def test_late_format_repair_cannot_overwrite_reclaimed_execution(database, monke
 
     assert not worker.is_alive()
     assert len(errors) == 1 and isinstance(errors[0], ModelJobError)
+    assert len(old_calls) == 1
     row = database.execute("SELECT j.status,r.response_text,r.config_json FROM model_job j "
                            "JOIN model_request r ON r.job_id=j.id WHERE j.id=?", (job_id,)).fetchone()
     assert row['status'] == 'complete'

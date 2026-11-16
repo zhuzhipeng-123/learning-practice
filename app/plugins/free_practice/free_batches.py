@@ -13,6 +13,8 @@ from app.core.plugin_runtime import PluginUnavailable, require_plugin, runtime_t
 from app.learning.learning_clock import local_today
 from app.learning.practice_queue import pending_batches
 from app.learning.task_allocation import ensure_daily_plan
+from app.learning.theory_design_dispatch import dispatch_allocated_designs
+from app.learning.theory_design_state import card_designs
 from app.plugins.free_practice.free_requests import execute_free_request, free_cards, validate_spec
 from app.storage.database import connect_database
 from app.storage.ids import new_id
@@ -63,8 +65,14 @@ def practice_state(connection):
         states[kind] = {'batch': batch_state(connection, latest['id']) if latest else None,
                         'result_batch': batch_state(connection, complete['id']) if complete else None}
         excluded = states[kind]['result_batch']['result']['task_ids'] if complete else []
-        states[kind]['earlier'] = pending_batches(connection, origin='free_practice',
-                                                question_type=kind, exclude_ids=excluded)
+        earlier = pending_batches(connection, origin='free_practice',
+                                  question_type=kind, exclude_ids=excluded)
+        tasks = [task for batch in earlier for task in batch['tasks']]
+        designs = card_designs(connection, tasks)
+        for task in tasks:
+            if task['id'] in designs:
+                task['design'] = designs[task['id']]
+        states[kind]['earlier'] = earlier
     return states
 
 
@@ -167,6 +175,8 @@ def run_batch(location, batch_id, owner_token=None):
                 return
             connection.execute("UPDATE free_practice_batch SET status='complete',result_json=?,error=NULL,updated_at=? WHERE id=?",
                 (json.dumps(result, ensure_ascii=False), datetime.now(UTC).isoformat(), batch_id))
+        if spec['question_source'] == 'original':
+            dispatch_allocated_designs(connection, result['task_ids'])
     except PluginUnavailable:
         logging.getLogger(__name__).info('Free-practice batch retained for explicit recovery: %s', batch_id)
     except Exception as error:
@@ -177,7 +187,7 @@ def run_batch(location, batch_id, owner_token=None):
             if runtime_token(connection) != owner_token:
                 return
             require_plugin(connection, 'free_practice', expected_token=owner_token)
-            connection.execute("UPDATE free_practice_batch SET status='failed',error=?,updated_at=? WHERE id=?",
+            connection.execute("UPDATE free_practice_batch SET status='failed',error=?,updated_at=? WHERE id=? AND status='running'",
                 (message, datetime.now(UTC).isoformat(), batch_id))
     finally:
         connection.close()

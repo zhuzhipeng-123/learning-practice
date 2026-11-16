@@ -24,9 +24,8 @@ from app.plugins.knowledge_interview.interview_setup import prepare_pool_intervi
 from app.plugins.today.current_practice import draw_daily_batch, restore_daily
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
-from tests.test_free_batches import spec
-from tests.test_practice_review import seed_question
-from tests.test_student_workflow import pool
+from tests.learning_fixtures import pool, seed_question
+from tests.practice_fixtures import spec
 
 
 @pytest.mark.parametrize('interview', [False, True])

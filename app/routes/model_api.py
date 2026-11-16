@@ -1,8 +1,6 @@
-import sqlite3
 from datetime import UTC, datetime
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.llm_config import (
@@ -12,11 +10,10 @@ from app.core.llm_config import (
     save_module_config,
 )
 from app.core.model_budget import OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MIN
-from app.storage.dependencies import get_database
+from app.routes.dependencies import Database
 from app.storage.transactions import transaction
 
 router = APIRouter(prefix="/api")
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
 
 
 class ModuleSettings(BaseModel):

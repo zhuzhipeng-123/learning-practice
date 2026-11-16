@@ -3,32 +3,9 @@ from dataclasses import replace
 
 import pytest
 
-from app.domain import QuestionDraft
 from app.learning.sync import SyncIntegrityError, publish_snapshot
 from tests.helpers import add_source
-
-
-def draft(prompt: str = "Move zeroes", reference: str = "Use two pointers") -> QuestionDraft:
-    return QuestionDraft(
-        source_id="source-code",
-        document_id="document-source-code",
-        question_type="code",
-        source_kind="feishu",
-        main_anchor_block_id="anchor-move-zero",
-        prompt_block_ids=("anchor-move-zero", "image-move-zero"),
-        reference_block_ids=("reference-move-zero",),
-        category_path="hot100 > Move Zeroes",
-        prompt=prompt,
-        reference_text=reference,
-        material_status="complete",
-    )
-
-
-def blocks(text: str = "Move zeroes") -> list[dict[str, object]]:
-    return [
-        {"block_id": "root", "children": ["anchor-move-zero"]},
-        {"block_id": "anchor-move-zero", "children": [], "text": text},
-    ]
+from tests.source_fixtures import blocks, draft
 
 
 def test_repeat_sync_does_not_duplicate_question_or_version(

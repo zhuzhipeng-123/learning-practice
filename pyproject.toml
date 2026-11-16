@@ -8,7 +8,6 @@ dependencies = [
   "starlette>=1.7,<2",
   "httpx>=0.28,<1",
   "jinja2>=3.1,<4",
-  "python-multipart>=0.0.20,<1",
   "python-dotenv>=1,<2",
   "tzdata>=2025.1",
   "uvicorn[standard]>=0.35,<1",
@@ -28,6 +27,9 @@ package = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["app", "scripts"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"docs/theory-question-design.md" = "app/learning/resources/theory-question-design.md"
 
 [dependency-groups]
 dev = [

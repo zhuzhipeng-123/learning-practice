@@ -6,6 +6,7 @@
 <h2>我的题库</h2><p class="muted">查找题目、查看记录；飞书更新和来源维护按需展开。</p>
 {% if source_bootstrap_warning %}<section class="panel"><h3>修正本地题源配置</h3><p class="muted">修正本机的初始化题源文件后，点击重新读取。此操作只登记来源，不会开始飞书对齐。</p><button type="button" id="retry-source-config">重新读取本地配置</button><p id="source-config-result" role="status" hidden></p></section>{% endif %}
 
+<p><a href="/search">搜索飞书原文和我的记录 →</a></p>
 <details class="panel" id="published-questions" open><summary>可练习题目 · 共 {{ catalog.total }} 题</summary>
   <p class="muted">可先搜索未练过的题，再标记经典面试题；这里不展示参考答案。</p>
   <form method="get" action="/sources#published-questions"><label>题型<select name="question_type"><option value="all" {{ 'selected' if catalog.question_type == 'all' }}>全部</option><option value="code" {{ 'selected' if catalog.question_type == 'code' }}>代码</option><option value="theory" {{ 'selected' if catalog.question_type == 'theory' }}>八股</option></select></label><label>搜索题干或分类<input name="question_q" value="{{ catalog.term }}" maxlength="100"></label><button type="submit">查找题目</button></form>

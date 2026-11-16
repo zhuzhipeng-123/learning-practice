@@ -29,10 +29,9 @@ from app.learning.practice import (
 from app.main import app
 from app.plugins.assessment.evaluation_jobs import create_reevaluation_job, run_evaluation_job
 from app.storage.database import connect_database, initialize_database
-from tests.helpers import remove_migrations_after
-from tests.test_model_modules import HEADERS
-from tests.test_practice_review import make_plan, seed_question
-from tests.test_repair_business import submitted_theory
+from tests.helpers import HEADERS, remove_migrations_after
+from tests.learning_fixtures import make_plan, seed_question
+from tests.practice_fixtures import submitted_theory
 
 
 def evaluator(verdict="aligned"):

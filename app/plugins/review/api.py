@@ -1,21 +1,16 @@
-import sqlite3
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Response
 
 from app.core.idempotency import IdempotencyConflictError
 from app.learning.learning_clock import local_now, local_today
 from app.learning.review_tasks import start_review_task
 from app.plugins.review.suggestions import review_suggestions
-from app.storage.dependencies import get_database, get_readonly_database
+from app.routes.dependencies import Database, ReadDatabase, RequestKey
 
 router = APIRouter(prefix='/api')
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
-RequestKey = Annotated[str, Header(alias='Idempotency-Key')]
 
 
 @router.get('/review/suggestions')
-def suggestions(response: Response, database: Annotated[sqlite3.Connection, Depends(get_readonly_database)]):
+def suggestions(response: Response, database: ReadDatabase):
     response.headers['Cache-Control'] = 'no-store'
     fields = ('question_id','review_round_id','basis_id','question_version_id','old_basis','algorithm',
               'suggested_at','reason','eligible_now','blocker','blocker_label','action_url','group',

@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from app.core.idempotency import IdempotencyConflictError
-from app.domain import QuestionDraft, Submission
+from app.domain import Submission
 from app.learning.practice import (
     add_question_to_review,
     start_attempt,
@@ -12,49 +12,8 @@ from app.learning.practice import (
     submit_theory,
 )
 from app.learning.review import record_valid_pass
-from app.learning.sync import publish_snapshot
 from app.plugins.today.tasks import create_daily_plan
-from tests.helpers import add_source
-
-
-def seed_question(database: sqlite3.Connection, question_type: str) -> str:
-    source_id = f"source-{question_type}"
-    add_source(database, source_id)
-    database.execute("UPDATE source SET question_type=? WHERE id=?", (question_type, source_id))
-    draft = QuestionDraft(
-        source_id=source_id,
-        document_id=f"document-{source_id}",
-        question_type=question_type,  # type: ignore[arg-type]
-        source_kind="feishu",
-        main_anchor_block_id=f"anchor-{question_type}",
-        prompt_block_ids=(f"anchor-{question_type}",),
-        reference_block_ids=(f"reference-{question_type}",),
-        category_path="category",
-        prompt=f"{question_type} prompt",
-        reference_text=f"{question_type} reference",
-        material_status="complete",
-    )
-    blocks = [{"block_id": f"anchor-{question_type}", "children": []}]
-    publish_snapshot(database, source_id, "1", "1", blocks, [draft], "v1")
-    database.commit()
-    return database.execute(
-        "SELECT id FROM question WHERE question_type=?",
-        (question_type,),
-    ).fetchone()[0]
-
-
-def make_plan(database: sqlite3.Connection, question_type: str) -> sqlite3.Row:
-    targets = (1, 0) if question_type == "code" else (0, 1)
-    result = create_daily_plan(
-        database,
-        date(2026, 9, 11),
-        targets[0],
-        targets[1],
-        {},
-        "plan-key",
-        random_seed=4,
-    )
-    return database.execute("SELECT * FROM task WHERE id=?", (result["tasks"][0]["id"],)).fetchone()
+from tests.learning_fixtures import make_plan, seed_question
 
 
 def test_daily_plan_is_stable_and_idempotent(database: sqlite3.Connection) -> None:

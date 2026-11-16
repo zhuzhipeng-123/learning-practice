@@ -1,13 +1,239 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>学习练习 · 使用与维护</title>
-<style>:root{font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:#23352c;background:#f5f7f3;line-height:1.8}*{box-sizing:border-box}body{margin:0}a{color:#28644e;text-underline-offset:4px}header,main,footer{max-width:980px;margin:auto;padding:28px}header{border-bottom:1px solid #dce5dd}header p{margin:0;color:#647568}h1{font-size:34px;margin:6px 0 16px;line-height:1.3}h2{font-size:22px;margin:0 0 12px}h3{font-size:16px;margin:0 0 8px}nav{display:flex;gap:20px;flex-wrap:wrap}section{margin-bottom:28px;padding:24px;background:white;border:1px solid #dce5dd;border-radius:12px}.steps{display:grid;grid-template-columns:1fr 1fr;gap:16px}.steps article{padding:18px;background:#f6f8f5;border-radius:8px}p{margin:8px 0}code,pre{font-family:Consolas,monospace;font-size:13px}pre{padding:16px;background:#eff4ef;overflow:auto;border-radius:8px}.muted,footer{color:#647568;font-size:13px}summary{cursor:pointer;font-weight:600}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid #e5ebe5;vertical-align:top}#spaced-review th:first-child{width:34%}a:focus-visible,summary:focus-visible{outline:2px solid #81af94;outline-offset:4px}@media(max-width:640px){header,main,footer{padding:20px}.steps{grid-template-columns:1fr}h1{font-size:28px}section{padding:18px}}</style></head><body>
-<header><p>本地个人学习工具</p><h1>选题，练习，再复习。</h1><p>飞书维护题目与参考资料，本机保存作答、备注和复习记录。</p><p>每日题单的复习题比例0–100%，仍由你自己设置。新规则按到期时间安排巩固，记得稳定后转入低频维护；上次备注点击后再看，本次输入独立保存。代码题只写备注并自评。本轮已通过验收，并于10月31日授权加载正式服务；原有题单和学习记录保留。</p><nav><a href="http://127.0.0.1:8000/">打开学习练习 →</a><a href="#start">安装与启动</a><a href="#records">记录与备份</a><a href="#maintenance">维护</a></nav></header>
-<main><section id="current-scope"><h2>目前保留哪些功能</h2><p class="muted">11月4日维护已启用：清理闲置代码、归并重复提交和请求声明，原有练习流程与学习记录保留。</p><p>题库与来源、每日与自由练习、知识面试、复习、评价、复盘、每日评分和备份。未完成题跨天继续，新题单不会取消旧题；当前评分提醒为每天22:30。</p><details><summary>旧设计与开发说明</summary><p>旧Wiki、求职档案、项目面试和知识关联页面已经下线；历史数据仍进入完整备份。旧批次方案和原型仅作历史记录，不是待开发任务。当前规则以<a href="AGENTS.md">AGENTS.md</a>为准，开发从<a href="docs/implementation-prompt.md">当前执行入口</a>开始。</p></details></section><section id="relocation"><h2>在项目目录中运行</h2><pre>项目目录（克隆或解压后的文件夹）</pre><p>在项目目录完成安装后，Windows用户双击“打开学习练习”即可启动。<code>app</code>、<code>scripts</code>、<code>tests</code>是程序组成部分；<code>data</code>保存本机学习记录和备份，<code>.runtime</code>保存运行日志。</p><p>源码不包含真实题库、密钥、私人配置或学习备份。换电脑时，请单独迁移自己的数据并重新配置飞书权限。</p><p class="muted">关闭网页或Codex不影响Windows独立评分提醒。首次使用默认23:00，可在每日评分调整；已有设置继续使用（本机当前22:30）。电脑需开机且当前用户已登录，网页仍手动启动。</p></section><section id="daily-checkin"><h2>每天给自己打个分</h2><p class="muted">首次使用默认23:00，时间可自行调整；已有设置继续使用（本机当前22:30）</p><p>运动、学习、生活、享受，各填0–10分，再留一句备注。提醒时间可在“每日评分 → 提醒时间”自行调整。Windows独立弹出小窗口，只有“保存”；关闭窗口保留草稿，不需要先开网页或Codex。页面主导航的“每日评分”可查看和修改每日记录，修改保留历史版本。</p><p>电脑关机时无法弹窗，下次可运行时补提醒最近一晚；早上补的是昨天，今晚22:30仍会提醒记录今天。已保存的对应日期不再提醒。评分独立保存，不覆盖复盘、作答和复习。</p></section><section id="interview-audit"><h2>面试回答，也要接上后续巩固</h2><p class="muted">10月31日后续审核修复 · 已授权加载正式服务</p><p>正式服务已补齐首次面试回答后的巩固安排；回答本身不增加独立通过。面试仍在进行时，每日抽题、复习开练和面试选题避开同题，结束后再安排新练习。原会话与已保存请求仍可恢复，已有题单、复习版本和历史记录保留。</p></section><section id="spaced-review"><h2>练过之后，按时巩固</h2><p class="muted">已于10月31日授权加载正式服务</p><p>第一次保存实际练习后安排后续巩固，初学这次不补算复习通过。以后抽题时，新题与到期复习题按你设置的比例组成；未到期的题先留到下次，某类不足时显示实际数量。</p><table><thead><tr><th>学习状态</th><th>下一步</th></tr></thead><tbody><tr><td>未学习、未入复习</td><td>进入新题候选。</td></tr><tr><td>巩固中</td><td>到期后进入复习候选；先闭卷练，再展开备注或参考。</td></tr><tr><td>已毕业 · 低频维护</td><td>从日常巩固列表收起，到维护日期再出现。题目与历史一直保留。</td></tr><tr><td>再次不会</td><td>回到巩固，重新安排较近的复习。</td></tr></tbody></table><div class="steps"><article><h3>什么时候毕业？</h3><p>连续3个不同日期独立通过，最后一次距此前实际学习至少7天，且下次复习间隔达到30天。间隔按每次表现计算，通常最长90天。</p><p class="muted">3／7／30是本应用的初始产品标准，不代表永久掌握。代码仍按本人自评，八股需要采用通过评价；待评价和依据不足不算不会。</p></article><article><h3>先保存，再按需看记录</h3><p>代码题默认只有“会做，保存”和“不会做，保存”两个主操作。掌握程度可选；参考、历史与维护收进“参考与记录”。上次备注默认收起，展开才记录提示曝光。</p><p class="muted">本次完成、可选程度、独立通过和复习毕业分别显示；看提示后24小时内仍可练，但不增加独立通过。</p></article></div></section><section><h2>没做完，明天接着练</h2><p>10月30修订：每日和自由练习跨天保留原题、版本、进度与草稿。默认继续上次练习，新增题单由你确认；已有待练题保留，新题避开重复，确认前显示预计待练总量。</p><div class="steps"><article><h3>明确放弃，只取消安排</h3><p>放弃不算练习或不会，不自动加入复习。从未提交的题仍是新题；曾练过的题保留原历史。草稿与已保存内容不会被清掉。</p></article><article><h3>日期记录实际学习</h3><p>昨天安排的题今天补完，记入今天学习量；原题单独立显示完成、放弃和剩余数量。已移出的任务可逐题查看与确认找回，不批量恢复历史取消任务。</p></article></div></section><section><h2>只保留常用的学习流程</h2><div class="steps"><article><h3>今天 / 自由练习</h3><p>打开今天，先看进度并接着练下一题。待练习优先显示，已完成收起；题量和范围按需调整。</p></article><article><h3>复习库</h3><p>代码、八股分组。先选题练习，再按需展开复习安排、计数说明和历史轮次。</p></article><article><h3>题库与来源</h3><p>从“更多”进入题库，搜索题目、打开记录。飞书更新、来源设置和待整理候选各自展开。</p></article><article><h3>面试 / 复盘</h3><p>围绕薄弱点或自选方向进行知识面试。当天复盘独立填写，完成今日题单后也可直接进入。</p></article></div></section>
-<section id="start"><h2>安装与启动</h2><p>需要 Python 3.12。进入项目目录后，使用现有 uv 环境安装依赖：</p><pre>uv sync --dev
-Copy-Item .env.example .env</pre><p>在本机 <code>.env</code> 配置 <code>AGNES_API_KEY</code>；密钥不要提交到 Git。已安装的项目继续使用原环境。</p><p>双击项目内的 <strong>打开学习练习.cmd</strong>。Windows 独立启动后台，关闭启动终端后继续运行；日常无需打开 Codex。每次开机或注销后，需要再次双击启动；只打开网址不会启动后台。浏览器访问 <a href="http://127.0.0.1:8000/">http://127.0.0.1:8000/</a>。</p><p class="muted">技术栈：Python 3.12、FastAPI、Jinja2、原生 JavaScript、SQLite。服务仅监听本机地址。</p></section>
-<section id="records"><h2>回答、备注和草稿在哪里？</h2><p class="muted">10月31日保存核查通过：已提交内容能在原任务或面试会话读回，题目历史链接到对应记录。保存结果未确认时，先恢复原提交；后来补写的草稿继续保留。尚未提交的输入仍属于浏览器草稿。</p><p>八股练习将回答和备注放在同一个作答区：分别输入、一起保存，共用一条草稿提示。代码题只写备注，并选择会做或不会做；不需要填写答案。旧答文和旧草稿保留。可选掌握程度中可选择三档：<strong>不会／还不熟练／熟练</strong>，随回答一起保存，也可在提交后单独调整。旧“模糊、一般”归入“还不熟练”展示，原记录保留；程度是你的自评，不代替作答评价或复习通过。历史页先展示当次记录与复习进度，再提供经典标记和资料校正。</p><p class="muted">保存后先看结果并继续下一题；人工评价、重新评价和程度调整按需展开。未确认请求会展开原恢复入口。作答结果和掌握程度分别表达，不根据程度自动判定答对。</p><table><thead><tr><th>内容</th><th>保存与查看</th></tr></thead><tbody><tr><td>已提交回答、代码、自评、备注</td><td>保存在本地学习库。复习库或练习页 → 回答、备注与评价 → 对应记录。每次提交独立保留。</td></tr><tr><td>尚未提交的输入</td><td>留在当前浏览器。过期或已完成任务仍可找回剩余草稿、复制另存。另一页面更新过的草稿不能被旧页面清除。</td></tr><tr><td>暂时不会</td><td>八股保存掌握程度与备注，未提交答文仍为草稿；代码保存备注和自评。实际保存练习后安排巩固；不会缩短后续间隔。</td></tr><tr><td>只加入复习</td><td>只收录题目，不提交输入、不计完成。开始作答后才入库的当次记录，不会追溯绑定新复习轮次。</td></tr></tbody></table><p>在设置与备份页下载完整备份，并点击核验。题目、历史版本、作答、复习、复盘和登记附件一起保留；<strong>浏览器草稿不在服务器 ZIP 备份里</strong>。</p><details><summary>已移除模块的历史数据</summary><p>Wiki、求职档案、项目面试和知识关联的业务代码及入口已移除。它们原有的历史表、数据归属和登记附件仍由常驻层保留并进入完整备份。飞书 Wiki 题源读取不受影响。可恢复源码与专属测试已逐文件校验归档，Git 也保留原提交。</p></details></section>
-<section id="maintenance"><h2>维护与恢复</h2><p class="muted">10月31日布局复核：8类页面在手机与桌面四种宽度下通过检查。继续练习优先，参考、设置与维护按需展开；本轮没有追加操作，也不需要再次升级数据库。启动器兼容本机未返回监听状态的情况，识别已占用端口时仍保留项目进程校验。</p><p class="muted">完成状态显示修复已于10月31日一起加载正式服务：返回列表或重新聚焦时更新进度，题单与已完成行显示“本次已完成”。完成表示这次练习已保存，不代替答对、掌握程度或复习毕业。</p><p>启动、停止请求、异常退出时间和退出码记录在 <code>.runtime/server-8000-events.jsonl</code>，错误详情在 <code>.runtime/server-8000-error.log</code>；重启保留已有日志。意外退出后仍通过同一个双击入口恢复，不自动重启或自动加载新代码。关机、注销会结束服务，下次登录后重新打开即可。</p><p>代码变化后，旧进程会阻止继续写入。先保存输入、核验备份，再使用项目启动器正常停启：</p><pre>.\scripts\service.ps1 -Action Stop -Port 8000 -NoBrowser
-.\scripts\service.ps1 -Action Start -Port 8000 -NoBrowser</pre><details><summary>在全新目录演练恢复</summary><pre>.venv\Scripts\python.exe scripts/restore_backup.py BACKUP.zip --destination NEW_DIRECTORY</pre><p>目标必须是尚不存在的新目录，且位于当前数据目录之外。恢复前会冻结并核验压缩包，不覆盖正在使用的学习库。</p></details><details><summary>开发验证</summary><pre>.venv\Scripts\python.exe -m pytest -q -W error
-.venv\Scripts\python.exe -m ruff check .
-.venv\Scripts\python.exe scripts/verify_install.py</pre><p>回归使用隔离数据和外部服务替身；真实飞书对齐、在线模型评测及生产操作按各自授权执行。</p></details></section>
-<section><h2>当前实现与历史依据</h2><p class="muted">2026年10月30日：跨天续练、按批保留、放弃与逐题找回已通过隔离验收。放弃不计完成，也不推进完成条；新题与旧题仍按实际提交历史判定。967项全量Python、15组前端回归、4类页面四宽度、65表完整备份恢复及223文件独立安装通过。此修订已按授权加载正式8000，65表及rowid核对不变；历史取消任务可逐题确认找回。</p><p class="muted">2026年10月29日：在“调整今日题单”→“旧题比例 · 自己配置”设置0–100%，确认新题单才生效。941项全量Python及8项补充接口用例、14组前端回归和独立安装通过；此修订已按授权加载正式服务；今天题单的题目、版本、顺序和状态核对未变。修改比例后，确认新题单才会重新抽取。</p><p class="muted">2026年10月27日：60/40配比、固定新旧标签与上次备注可见已完成隔离验收；928项全量Python、14组前端行为回归、四宽度页面、完整备份恢复及219文件独立安装通过。上次备注非空时记录提示曝光，空备注不影响独立通过；本次草稿分开保留。代码题仅备注界面通过930项全量回归和14组前端行为验证。正式重启已完成：15入口、26份资源与65表核对通过，重启后备份恢复及正式目录219文件独立安装通过。</p><p><a href="IMPLEMENTATION_STATUS.md">实施状态</a> · <a href="docs/project-review-and-implementation-plan.md#103-pd-队列2026-10-18-可插拔模块wiki-与求职训练">详细验收记录</a> · <a href="AGENTS.md">项目规则</a></p><p class="muted">2026年10月25日：作答分组、三档掌握程度及主操作收敛已按授权加载正式服务。901项全量回归通过，正式页面、重启前后65表记录和完整备份恢复核对通过。10月24日收敛：移除四项暂不用的业务模块；复盘独立；题单区分待练习和已完成；复习与来源页减少默认展开内容。具体验证结果以实施状态及详细验收记录为准。</p></section></main><footer>复杂性留在后台，页面先告诉你下一步做什么。</footer></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>学习练习 · 使用手册</title>
+  <link rel="icon" href="app/static/favicon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --paper: #f5f7f3;
+      --ink: #23352c;
+      --accent: #28644e;
+      --muted: #647568;
+      --line: #dce5dd;
+      --white: #ffffff;
+      font: 16px/1.85 "Segoe UI", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    a { color: var(--accent); text-underline-offset: 4px; }
+    a:focus-visible, summary:focus-visible { outline: 2px solid #81af94; outline-offset: 4px; }
+    .skip { position: absolute; left: -9999px; }
+    .skip:focus { left: 20px; top: 10px; background: white; padding: 8px; z-index: 2; }
+    .masthead, .shell, footer { width: min(1160px, 100%); margin: auto; }
+    .masthead { padding: 34px 28px 24px; border-bottom: 1px solid var(--line); }
+    .masthead p { margin: 0; }
+    .kicker { color: var(--muted); font-size: 12px; letter-spacing: .12em; }
+    h1 { font: 600 clamp(32px, 5vw, 52px)/1.3 Georgia, "SimSun", serif; margin: 12px 0 18px; }
+    h2 { font-size: 25px; line-height: 1.4; margin: 0 0 18px; }
+    h3 { font-size: 18px; margin: 22px 0 6px; }
+    p { margin: 10px 0; }
+    .lead { max-width: 750px; font-size: 18px; }
+    .shell { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 36px; padding: 32px 28px 64px; }
+    .toc { align-self: start; position: sticky; top: 20px; border-left: 2px solid var(--line); padding-left: 18px; }
+    .toc strong { display: block; font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+    .toc nav { display: grid; gap: 10px; }
+    .toc a { text-decoration: none; font-size: 14px; }
+    main { min-width: 0; }
+    section { margin: 0 0 28px; padding: 28px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+    [id] { scroll-margin-top: 22px; }
+    .journey { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 2px solid var(--accent); margin-top: 26px; }
+    .journey div { padding: 15px 18px 0 0; }
+    .journey strong { display: block; color: var(--accent); }
+    .journey small, .muted, figcaption { color: var(--muted); font-size: 13px; }
+    figure { margin: 0; }
+    figure a { display: block; }
+    figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+    figcaption { padding-top: 12px; }
+    code, pre { font-family: Consolas, "Courier New", monospace; font-size: 13px; }
+    code { overflow-wrap: anywhere; }
+    pre { background: #eff4ef; padding: 18px; border-radius: 8px; overflow-x: auto; line-height: 1.8; }
+    pre code { overflow-wrap: normal; }
+    ul, ol { padding-left: 24px; }
+    li { margin: 7px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 12px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th:first-child { width: 25%; }
+    .table-scroll { overflow-x: auto; }
+    .note { border-left: 3px solid #81af94; padding: 8px 16px; background: #f6f8f5; margin: 18px 0; }
+    details { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 16px; }
+    summary { cursor: pointer; font-weight: 600; }
+    .links { display: flex; flex-wrap: wrap; gap: 12px 22px; margin-top: 18px; }
+    footer { padding: 0 28px 36px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 850px) {
+      .shell { display: block; }
+      .toc { position: static; margin-bottom: 28px; }
+      .toc nav { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+    }
+    @media (max-width: 600px) {
+      .masthead { padding: 25px 18px; }
+      .shell { padding: 24px 14px 36px; }
+      section { padding: 20px; }
+      h2 { font-size: 22px; }
+      .lead { font-size: 16px; }
+      .journey { grid-template-columns: 1fr; }
+      .journey div { padding: 12px 0; border-bottom: 1px solid var(--line); }
+      pre { padding: 14px; }
+      th, td { padding: 10px 6px; }
+      footer { padding: 0 18px 28px; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main-content">跳到使用手册</a>
+  <header class="masthead">
+    <p class="kicker">LEARNING PRACTICE / 本地学习手册</p>
+    <h1>选题，练习，再复习。</h1>
+    <p class="lead">飞书维护题目与参考资料，本机保存回答与备注。每天接着上次的题练习，把需要巩固的内容留给下一次复习。</p>
+    <div class="links"><a href="http://127.0.0.1:8000/">打开本机学习页面 →</a><a href="#start">首次安装</a><a href="README.md">仓库说明</a></div>
+  </header>
+  <div class="shell">
+    <aside class="toc">
+      <strong>使用手册</strong>
+      <nav aria-label="手册目录">
+        <a href="#current-scope">功能与界面</a><a href="#start">安装与启动</a>
+        <a href="#usage">日常练习</a><a href="#spaced-review">复习规则</a>
+        <a href="#records">记录与备份</a><a href="#architecture">代码结构</a>
+        <a href="#verification">开发验证</a><a href="#maintenance">维护与恢复</a>
+      </nav>
+    </aside>
+    <main id="main-content">
+      <section id="current-scope">
+        <h2>围绕一次真实练习，保留完整记录。</h2>
+        <p>题库来源、每日／自由练习、知识面试、复习、评价、复盘、每日评分与备份共同组成学习流程。代码与八股分别安排；未完成题跨天继续，新题单由你确认。</p>
+        <div class="journey">
+          <div><strong>题源</strong><small>手动对齐飞书，冻结本次题目版本。</small></div>
+          <div><strong>作答</strong><small>先保存回答、备注与自评，再按需评价。</small></div>
+          <div><strong>巩固</strong><small>到期再练，参考和历史由你主动展开。</small></div>
+        </div>
+      </section>
+      <section id="preview">
+        <h2>复习库</h2>
+        <p>从复习库打开一题，保存后回到原来的筛选和页码。刚练过的题会标出，八股题可以从保存提示继续评价。</p>
+        <figure>
+          <a href="docs/images/review-desktop.png"><img src="docs/images/review-desktop.png" alt="合成题目展示的复习库：分组、安排说明和练习入口" width="1440" height="1000"></a>
+          <figcaption>桌面界面截图，使用隔离合成数据。点击图片查看原尺寸；不含个人题库、回答或密钥。</figcaption>
+        </figure>
+      </section>
+      <section id="start">
+        <h2>安装与启动</h2>
+        <p>准备 Python 3.12 和 <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a>，下载或克隆项目后，在项目根目录执行：</p>
+        <pre><code>uv sync --locked --dev
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }</code></pre>
+        <p>在本机 <code>.env</code> 填写 <code>AGNES_API_KEY</code>。读取飞书还需要安装、登录 <code>lark-cli</code>，并使用有题源读取权限的身份。源码不附带真实题库；进入“题库与来源”登记自己的来源。</p>
+        <h3>Windows 日常启动</h3>
+        <p>双击项目内的 <strong>打开学习练习.cmd</strong>。已有健康实例时直接打开页面，否则在后台启动服务。浏览器访问 <a href="http://127.0.0.1:8000/">http://127.0.0.1:8000/</a>，无需打开 Codex。</p>
+        <p>关闭网页或启动终端后，后台仍可运行。关机、注销或进程退出后，需要再次双击入口；只打开网址不会启动后台，服务不会自动重启。</p>
+        <details><summary>命令行启动与已有环境</summary>
+          <pre><code>uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000</code></pre>
+          <p>已安装虚拟环境但当前没有 uv 时，可直接使用：</p>
+          <pre><code>.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000</code></pre>
+          <p>只运行一个本机应用进程，不要配置多个 Uvicorn worker。更详细的环境与迁移说明见 <a href="PORTABLE_SETUP.html">安装说明</a>。</p>
+        </details>
+      </section>
+      <section id="usage">
+        <span id="daily-use"></span>
+        <h2>从今天的题单开始</h2>
+        <ol>
+          <li>手动对齐题源，先处理待确认边界或缺失资料；来源更新保留旧版本与学习历史。</li>
+          <li>在“今天”设置代码／八股数量、八股文档范围和旧题比例（0–100%），确认新题单后生效。</li>
+          <li>代码题写备注并选择“会做，保存”或“不会做，保存”；八股题把回答和备注一起保存。</li>
+          <li>保存后继续下一题，再按需查看参考、调整自评、进行面试或填写独立复盘。</li>
+        </ol>
+        <p>自由练习的代码／八股面板各自选择范围和数量，确认后恢复原题单。随机原题从从未提交且未入复习的候选中抽取；按描述选题、生成变种题都需要主动点击。变种保留源题版本和生成依据，不进入飞书原题池。</p>
+        <p>未完成题跨天保留，新增题单不取消旧题，并避开待练及正在面试的同题。点击放弃会立即移出本次题单。上次备注在题目内按需展开。学习足迹默认展开并按月排列，点击日期查看实际提交。</p>
+        <h3 id="interview-audit">面试与复盘</h3>
+        <p>面试可选方向、推荐方向、经典题或错题深挖。对话中的实际回答先保存，再生成追问；模型失败不丢失回答，结果未确认时恢复原请求。第一次实际回答安排巩固，回答本身不补算独立通过。</p>
+        <p>个人复盘与模型复盘分开保存。各业务环节有独立模型和提示词设置；已有请求保留当时的配置，修改设置只影响新请求。生成题的模型核对并非事实正确保证，仍需核对重要结论。</p>
+        <h3 id="daily-checkin">每日评分</h3>
+        <p>运动、学习和生活各填 0–10 分，可选填备注。旧评分和历史版本继续保存在原库中。Windows 原生小窗口可直接保存，修改保留历史；评分与作答、复盘、复习分别存储。</p>
+        <p>首次默认 23:00，可在“每日评分 → 提醒时间”调整。此处也会显示 Windows 提醒是否启用，以及能查到的下次提醒时间。若原生窗口提示记录已更新，点击“读取最新记录并核对”，确认后可用当前输入再次保存。提醒独立于网页与 Codex，需要电脑开机且当前用户已登录。关机错过后会在下次可运行时补提醒最近一晚，早上补的是昨天；已保存日期不重复提醒。</p>
+      </section>
+      <section id="spaced-review">
+        <h2>练过之后，按时巩固</h2>
+        <p>第一次保存实际练习或面试回答后安排后续巩固，初学这次不补算复习通过。以后按你选择的比例分配新题和到期复习题，未到期的题留到以后；数量不足会说明。</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>学习状态</th><th>下一步</th></tr></thead>
+          <tbody>
+            <tr><td>未学习、未入复习</td><td>进入新题候选。</td></tr>
+            <tr><td>巩固中</td><td>到期后再练，先独立作答，再按需查看参考。</td></tr>
+            <tr><td>已毕业 · 低频维护</td><td>到维护时间再出现，题目与历史记录保留。</td></tr>
+            <tr><td>再次不会</td><td>返回巩固，重新安排较近的复习。</td></tr>
+          </tbody>
+        </table></div>
+        <p>巩固毕业需要连续 <strong>3 个不同日期</strong>独立通过、最后实际学习间隔至少 <strong>7 天</strong>，且下次间隔至少 <strong>30 天</strong>。FSRS 根据表现安排间隔，通常最长 90 天。这是本应用的初始标准，不代表永久掌握；旧轮次和历史通过记录不会按新规则重算。</p>
+        <p>代码按本人自评，八股需要采用通过评价；待评价和资料不足不算不会。查看参考、以前备注或含答案历史后的 24 小时内仍可练习，但不增加独立通过，同一天多次通过只算一天。</p>
+        <p class="note">本次任务完成、可选掌握程度、有效复习通过和复习毕业是不同状态。三档自评“不会／还不熟练／熟练”不代替答案评价；旧程度记录仍保留。</p>
+      </section>
+      <section id="records">
+        <h2>回答、备注、草稿与备份</h2>
+        <p>在“搜索”输入关键词，可查已同步的飞书文本和自己提交过的作答、备注。结果会标明来源。看到对应结果时，自己的备注会直接显示，并按查看解题提示记录。作答正文和参考答案仍需点击展开。</p>
+        <p>八股和代码的练习页都能单独查看备注。八股的历史回答只在主动点击「查看参考与历史回答」后与同版本参考一起显示。代码练习显示备注、自评与参考。首次保存练习时安排后续巩固，题源维护可从题库进入。</p>
+        <p>“结果未确认”不等于保存失败：先恢复原提交，后来补写的内容继续作为未提交草稿。草稿保存在当前浏览器，不计学习完成；不跨设备共享，也不在服务端 ZIP 备份里。浏览器禁止存储时，不保证关闭或刷新后恢复草稿。</p>
+        <p>“设置与备份”显示本机最近备份和最近手动核验，并检查记录数量变化与备份后的新作答。导出完整学习备份后可执行隔离检查。数据库、题目历史版本、作答、评价、复习、复盘、每日评分与归档素材一起保留。不要用备份覆盖正在使用的学习库。</p>
+        <details><summary>在全新目录演练恢复</summary>
+          <pre><code>.venv\Scripts\python.exe scripts/restore_backup.py BACKUP.zip --destination NEW_DIRECTORY</code></pre>
+          <p>目标必须是尚不存在的新目录，并位于当前数据目录之外。恢复会冻结并核验压缩包后写入新目录；换电脑还需要重建虚拟环境、配置密钥与飞书权限。</p>
+        </details>
+      </section>
+      <section id="architecture">
+        <h2>代码结构与数据边界</h2>
+        <p>Python 3.12、FastAPI、Jinja2、原生 JavaScript 和 SQLite。可选模块通过既有注册器装配，共享学习事实保持常驻；路由与外部 I/O 分开。自由练习接口与后台批次共用选题和分配步骤，各自保留确认、恢复与响应约定。浏览器的任务取消和放弃集中在练习队列脚本中。</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>目录</th><th>职责</th></tr></thead>
+          <tbody>
+            <tr><td><code>app/adapters</code></td><td>飞书进程与 Agnes HTTP 边界。</td></tr>
+            <tr><td><code>app/core</code></td><td>插件装配、模型执行、幂等和备份；静态模型协议与运行配置分开维护。 面试方向、面试反馈与每日复盘共用一次格式修复的执行流程。</td></tr>
+            <tr><td><code>app/learning</code></td><td>学习事实、练习、复习及共同保护。</td></tr>
+            <tr><td><code>app/plugins</code></td><td>sources、today、free_practice、review、knowledge_interview、assessment、reflection。</td></tr>
+            <tr><td><code>app/routes</code></td><td>练习、任务、知识编辑与冻结素材路由；共享 HTTP 依赖声明与练习页数据组装。</td></tr>
+            <tr><td><code>app/parsers</code> / <code>app/storage</code></td><td>内容解析；SQLite、事务与历史迁移。</td></tr>
+            <tr><td><code>scripts</code> / <code>tests</code></td><td>启动、恢复与验证工具。测试共用插件注册入口，各自管理数据库连接。</td></tr>
+          </tbody>
+        </table></div>
+        <p><code>data/</code> 保存本机学习资料，可用 <code>LEARNING_DATA_DIR</code> 指定位置。默认时区为 <code>Asia/Shanghai</code>，支持 <code>LEARNING_TIMEZONE</code>；相对配置路径从项目根目录解析。配置项见 <a href=".env.example">.env.example</a>。</p>
+        <p><code>.env</code>、<code>local-config.*</code>、数据、媒体、备份、<code>.runtime/</code> 日志及 <code>maintenance/</code> 核查证据属于本机资料，不进入公开源码。</p>
+      </section>
+      <section id="verification">
+        <h2>开发验证</h2>
+        <p>另需 Node.js 24。安装锁定开发依赖后，本地与 Windows CI 使用相同入口：</p>
+        <pre><code>uv run --locked python scripts/check.py</code></pre>
+        <p>依次运行 Ruff、全部 Python 测试和自动发现的 Node 逻辑回归，任一步失败立即停止。缺少 Node 不会被跳过；默认包括 Windows 隔离启动器测试。</p>
+        <details><summary>只选择部分 Python 用例，或检查安装资源</summary>
+          <pre><code>uv run --locked python scripts/check.py -- tests/test_main.py -x
+uv run --locked python scripts/verify_install.py</code></pre>
+          <p>选择用例时，Ruff 与全部 Node 脚本仍会执行。已有环境可直接用 <code>python scripts/check.py</code>。自动回归替换外部服务，使用临时数据；实际浏览器验收与真实模型质量评测另行记录。</p>
+        </details>
+        <details><summary>八股题意整理与拆分</summary>
+          <p><a href="docs/theory-question-design.md">好问题与题内拆分规范</a>是 Agnes 整理题目的依据。在「今天」或「自由练习」确认新八股原题题单后，最多同时整理四道，每道从排队开始最多等三分钟。单道确有需要时可拆为二至八个小问，清楚的题直接用原作答界面。先判断原题是否清楚、材料是否足够，再澄清问法或拆分。附图未提供给模型时，只采用文字能支持的问法，并标明局部覆盖。题单会显示整理状态。通过独立核对的问法在上，打开练习后可在它下方看原题。整理期间或超时后可按原题作答，开始后问法固定。列表和每日目标按母题计数，已保存的分题进度进入备份。可用 <code>LEARNING_THEORY_DESIGN_ENABLED=0</code> 暂停新整理。</p>
+          <p><a href="docs/theory-question-implementation-plan.md">实施与验收计划</a>列出 9 个阶段、跨功能兼容边界、60 类自动测试场景及真实浏览器验收。后续开发从<a href="docs/theory-question-handoff.md">分阶段执行提示词与进度表</a>开始，按实际证据逐阶段验收。</p>
+        </details>
+        <p>演示样例统一维护在 <code>app/parsers/fixtures/p0_questions.json</code>，测试与命令行演示共用同一读取入口。</p>
+        <p>实际命令、结果与未验证项只在 <a href="IMPLEMENTATION_STATUS.md">实施状态</a>维护，历史通过数量不代表当前版本。当前整理记录见 <a href="docs/simplification-progress.md">整理进度</a>。</p>
+      </section>
+      <section id="maintenance">
+        <h2>维护与恢复</h2>
+        <p>遇到超时先恢复原请求，保留新输入。模型结果可能错误，图片依赖的回答不能自动可靠评分，复杂候选的完整多题拆分编辑器尚未实现。外部模型调用可能在恢复时重复发出，学习结果仅由当前执行者采用一次。</p>
+        <details><summary>更新代码后的手动停启</summary>
+          <p>旧进程检测到程序变化后会阻止继续写入。先保留输入、导出并核验备份，再正常停启；退出与错误日志保留在 <code>.runtime/server-8000-events.jsonl</code> 和 <code>.runtime/server-8000-error.log</code>。</p>
+          <pre><code>.\scripts\service.ps1 -Action Stop -Port 8000 -NoBrowser
+.\scripts\service.ps1 -Action Start -Port 8000 -NoBrowser</code></pre>
+        </details>
+        <details><summary>每日评分提醒与资源预算</summary>
+          <p>提醒安装／查看／移除：<code>scripts/checkin-reminder.ps1 -Action Install|Status|Remove</code>。日常时间调整优先使用页面入口。</p>
+          <p>按描述选题按预算分批扫描完整候选池，失败后恢复冻结请求；期间题库版本改变会要求重新确认。当前应用预算：单次输入 120,000 字符、输出 128–8192 token、原题每批最多 30 道、变种最多 3 道。这些是应用预算，不是模型能力结论。</p>
+        </details>
+        <details id="relocation"><summary>目录迁移与旧模块</summary>
+          <p>项目以实际 <code>PROJECT_ROOT</code> 为根目录。不要从目录链接递归清理文件；迁移时保留自己的数据与备份，不搬用另一台电脑的虚拟环境。</p>
+          <p>旧 Wiki、求职档案、项目面试及知识关联产品已移除，历史表和素材仍完整备份；飞书 Wiki 题源读取继续保留。旧方案和原型不是待开发任务。</p>
+        </details>
+        <div class="links"><a href="AGENTS.md">当前项目规则</a><a href="docs/implementation-prompt.md">当前开发入口</a><a href="docs/archive/README.md">历史资料索引</a></div>
+      </section>
+    </main>
+  </div>
+  <footer>学习记录留在本机。许可证尚未选定，发布前由维护者决定。</footer>
+</body>
+</html>

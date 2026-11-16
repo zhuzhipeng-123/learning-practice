@@ -1,21 +1,18 @@
-import sqlite3
 from datetime import date
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.idempotency import IdempotencyConflictError
 from app.core.plan_requests import require_today_plan as _require_today_plan
 from app.learning.learning_clock import local_today
 from app.learning.source_status import saved_source_status as source_status
+from app.learning.theory_design_dispatch import dispatch_allocated_designs
 from app.plugins.today.plan_editing import update_daily_plan
 from app.plugins.today.tasks import create_daily_plan, fill_daily_plan
-from app.storage.dependencies import get_database
+from app.routes.dependencies import Database, OptionalRequestKey, RequestKey
 
 router = APIRouter(prefix='/api')
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
-RequestKey = Annotated[str, Header(alias='Idempotency-Key')]
 
 class PlanRequest(BaseModel):
     plan_date: date
@@ -37,9 +34,16 @@ class FillRequest(BaseModel):
     theory_catalog_version: str | None = Field(None, max_length=100)
 
 
+def _allocate(database, operation, *args, **kwargs):
+    pending = []
+    result = operation(database, *args, design_tasks=pending, **kwargs)
+    dispatch_allocated_designs(database, pending)
+    return result
+
+
 @router.put('/plans/{plan_id}')
 def edit_plan(plan_id: str, body: PlanRequest, database: Database,
-              idempotency_key: Annotated[str | None, Header(alias='Idempotency-Key')] = None):
+              idempotency_key: OptionalRequestKey = None):
     plan = database.execute('SELECT plan_date FROM daily_plan WHERE id=?', (plan_id,)).fetchone()
     if not plan or plan[0] != body.plan_date.isoformat():
         raise HTTPException(409, '只可调整今天的计划，历史计划保留')
@@ -53,10 +57,10 @@ def edit_plan(plan_id: str, body: PlanRequest, database: Database,
             from app.plugins.today.current_practice import draw_daily_batch
             if not idempotency_key:
                 raise ValueError('新题单需要请求标识，请刷新后重试')
-            return draw_daily_batch(database, body.plan_date, body.code_target, body.theory_target,
+            return _allocate(database, draw_daily_batch, body.plan_date, body.code_target, body.theory_target,
                                     body.module_quotas, idempotency_key, body.expected_batch,
                                     body.theory_scope, body.theory_catalog_version, body.old_percent)
-        return update_daily_plan(database, plan_id, body.code_target, body.theory_target, body.module_quotas,
+        return _allocate(database, update_daily_plan, plan_id, body.code_target, body.theory_target, body.module_quotas,
                                  idempotency_key, body.expected_state, local_today(),
                                  body.theory_scope, body.theory_catalog_version)
     except (ValueError, IdempotencyConflictError) as error:
@@ -67,7 +71,7 @@ def edit_plan(plan_id: str, body: PlanRequest, database: Database,
 def fill_plan(plan_id: str, database: Database, body: FillRequest | None = None):
     _require_today_plan(database, plan_id)
     try:
-        return fill_daily_plan(database, plan_id, body.module_quotas if body else None,
+        return _allocate(database, fill_daily_plan, plan_id, body.module_quotas if body else None,
                                body.theory_scope if body else None,
                                body.theory_catalog_version if body else None)
     except ValueError as error:
@@ -83,11 +87,12 @@ def create_plan(
     try:
         if body.fresh_batch:
             from app.plugins.today.current_practice import draw_daily_batch
-            return draw_daily_batch(database, body.plan_date, body.code_target, body.theory_target,
+            return _allocate(database, draw_daily_batch, body.plan_date, body.code_target, body.theory_target,
                                     body.module_quotas, idempotency_key, body.expected_batch,
                                     body.theory_scope, body.theory_catalog_version, body.old_percent)
-        result = create_daily_plan(
+        result = _allocate(
             database,
+            create_daily_plan,
             body.plan_date,
             body.code_target,
             body.theory_target,

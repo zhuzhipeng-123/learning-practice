@@ -1,18 +1,10 @@
-from typing import Any
+
 
 import pytest
 
 from app.adapters.docx_reader import DocxReader
-from app.adapters.lark_cli import LarkCliResult
 from app.learning.sync import SyncIntegrityError
-
-
-class FakeClient:
-    def __init__(self, replies: list[dict[str, Any]]) -> None:
-        self.replies = replies
-
-    def run_read(self, arguments: list[str]) -> LarkCliResult:
-        return LarkCliResult(data=self.replies.pop(0), identity="bot")
+from tests.service_fixtures import FakeClient
 
 
 def test_reader_follows_all_pages_and_checks_revision() -> None:

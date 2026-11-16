@@ -5,8 +5,8 @@ from app.core.idempotency import IdempotencyConflictError, _load_idempotent, _sa
 from app.storage.ids import new_id
 from app.storage.transactions import atomic
 
-FIELDS = ('exercise', 'study', 'life', 'enjoyment')
-LABELS = ('运动', '学习', '生活', '享受')
+FIELDS = ('exercise', 'study', 'life')
+LABELS = ('运动', '学习', '生活')
 
 
 def reminder_day(now, reminder_time='23:00'):
@@ -30,11 +30,12 @@ def recent_checkins(connection):
 @atomic
 def save_checkin(connection, day, scores, note, expected_revision, request_key):
     day = date.fromisoformat(str(day)).isoformat()
-    if (set(scores) != set(FIELDS) or any(type(scores[k]) is not int or not 0 <= scores[k] <= 10 for k in FIELDS)
+    if (set(scores) - {'enjoyment'} != set(FIELDS)
+            or any(type(score) is not int or not 0 <= score <= 10 for score in scores.values())
             or not isinstance(note, str) or len(note) > 4000 or '\x00' in note
             or type(expected_revision) is not int or expected_revision < 0
             or not isinstance(request_key, str) or not 1 <= len(request_key) <= 200):
-        raise ValueError('四项都需填写0–10的整数；备注最多4000字')
+        raise ValueError('运动、学习和生活都需填写 0–10 的整数，备注最多 4000 字')
     note.encode('utf-8')
     payload = {'day': day, 'scores': scores, 'note': note, 'expected_revision': expected_revision}
     saved = _load_idempotent(connection, request_key, 'daily_checkin', payload)
@@ -45,8 +46,14 @@ def save_checkin(connection, day, scores, note, expected_revision, request_key):
     if expected_revision != revision:
         raise IdempotencyConflictError('当天评分已在其他窗口更新。输入仍保留，请重新读取记录并核对后保存')
     identity, stamp = new_id('checkin'), datetime.now(UTC).isoformat()
-    connection.execute('INSERT INTO daily_checkin VALUES (?,?,?,?,?,?,?,?,?)',
-                       (identity, day, *(scores[k] for k in FIELDS), note, revision + 1, stamp))
+    # Old pending requests keep their original score in the receipt hash.
+    # Schema 32 still requires a stored value, so carry it forward on later edits.
+    legacy_score = scores.get('enjoyment', current['enjoyment'] if current else 0)
+    connection.execute(
+        'INSERT INTO daily_checkin (id, activity_date, exercise, study, life, enjoyment, '
+        'note, revision, saved_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        (identity, day, *(scores[k] for k in FIELDS), legacy_score, note, revision + 1, stamp),
+    )
     result = {'id': identity, 'activity_date': day, 'revision': revision + 1, 'saved_at': stamp}
     _save_idempotent(connection, request_key, 'daily_checkin', payload, result, stamp)
     return result

@@ -25,9 +25,8 @@ from app.plugins.sources.source_state import observe_missing_questions
 from app.plugins.today.tasks import create_daily_plan, fill_daily_plan
 from app.storage.database import connect_database
 from tests.helpers import add_source
-from tests.test_docx_parser import heading, text_block
-from tests.test_repair_sync import live_theory, run_live
-from tests.test_sync import blocks, draft
+from tests.source_fixtures import blocks, draft, heading, text_block
+from tests.sync_fixtures import live_theory, run_live
 
 
 def seed_ten_days(connection, today, monkeypatch):
@@ -168,7 +167,7 @@ def test_alignment_includes_model_analysis_and_persists_failure(database, monkey
 
 def test_day_details_distinguishes_cannot_and_pending_theory(database, monkeypatch):
     from app.learning.practice import submit_theory
-    from tests.test_practice_review import seed_question
+    from tests.learning_fixtures import seed_question
     seed_question(database, 'code')
     seed_question(database, 'theory')
     now = datetime(2026, 9, 12, 8, tzinfo=UTC)
@@ -187,7 +186,7 @@ def test_day_details_distinguishes_cannot_and_pending_theory(database, monkeypat
 
 def test_day_details_uses_only_adopted_theory_verdict(database, monkeypatch):
     from app.learning.practice import adopt_theory_evaluation, submit_theory
-    from tests.test_practice_review import seed_question
+    from tests.learning_fixtures import seed_question
     seed_question(database, 'theory')
     now = datetime(2026, 9, 12, 8, tzinfo=UTC)
     task = create_daily_plan(database, now.date(), 0, 1, {}, 'verdicts')['tasks'][0]['id']

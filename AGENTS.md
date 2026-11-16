@@ -34,10 +34,18 @@ Keep optional modules separable through the existing registry and public APIs.
   Historical evidence is under ignored maintenance/. The verified archive
   maintenance/evidence-20261103.zip and its reports must remain. Expanded archived
   copies were not deleted because automatic review blocked that operation.
+  Final cleanup of simplify-evidence was also rejected; cleanup-plan.json and
+  cleanup-status.json identify the exact retained targets. Do not retry these
+  removals through another tool. On November6 the user chose code handoff with
+  the cleanup list retained; keep these files and archives unless freshly directed.
 - Check-in is a native Windows task, independent of Codex and the HTTP service.
   Current saved preference is 22:30 (UTC+08), editable on Daily Check-in. Keep
   StartWhenAvailable; morning catch-up belongs to the preceding evening. Scores
-  are four separate integers 0-10 and a note; revisions append and retain receipts.
+  are three separate integers 0-10 (exercise, study and life) and a note.
+  Keep the schema-32 enjoyment column for old revisions and frozen requests.
+  It is absent from current controls and history views. Native revision
+  conflicts let the user compare the latest record while retaining the draft.
+  The reminder status reads the Windows task without changing its settings.
 - The existing desktop launcher uses app/static/launcher-frieren.png and .ico.
   Preserve its target/arguments/working directory. Browser favicon is separate.
 
@@ -59,6 +67,13 @@ Keep optional modules separable through the existing registry and public APIs.
   distinct-day independent successes, last actual gap >=7 days and next interval
   >=30 days. Maintenance is low-frequency review; later failure returns to
   consolidation. Older ended rounds and immutable passes are not reinterpreted.
+- A practice opened from the review list returns to the same list after a
+  confirmed save. Preserve filters, page and the selected row when present.
+  Keep a link to the saved answer for pending theory evaluation.
+- Unified local search covers synced Feishu text and submitted answers/notes.
+  Show personal notes as their results enter view. Fetch the exact submitted
+  note, record exposure, and keep saved answers and references behind explicit
+  reveal. Links to Feishu open original sources.
 - Previous notes and answer-bearing history/reference views need explicit reveal.
   Preserve all three exposure channels, the elapsed 24-hour independence window,
   original frozen receipts and newer browser drafts. Reads do not grade or allocate.
@@ -77,6 +92,21 @@ Keep optional modules separable through the existing registry and public APIs.
 
 ## Behavior-preserving maintenance
 
+Template/CSS readability edits preserve text-bearing element contents, Jinja
+expressions, DOM attributes, CSS declarations and cascade order. Compare frozen
+rendered output and browser layout before/after at desktop and narrow widths.
+
+The current incremental cleanup is tracked in docs/simplification-progress.md.
+Move shared test builders into the existing purpose-specific fixture modules;
+their implementation, test assertions and production behavior must stay intact.
+Each helper family is a separate verified batch before proceeding to the next.
+Use tests/source_fixtures.py for pure source block/draft builders,
+tests/learning_fixtures.py for learning facts, tests/practice_fixtures.py for
+practice scenarios, tests/sync_fixtures.py for source sync scenarios, and
+tests/service_fixtures.py for external-service doubles. Common database/plugin
+helpers and request headers live in tests/helpers.py. Fixture modules and tests
+must not import test modules as helper libraries; move dependencies first.
+
 Reduce code in small verified batches. Remove retired helpers only after checking
 imports, dynamic plugin entrypoints, public capabilities, routes, scripts and tests.
 Consolidate actual repetition while preserving request models, server-owned identity
@@ -87,6 +117,42 @@ file counts. Publication and formal service restarts need explicit authorization
 Submission routes share the server-owned Submission constructor; validated client
 fields must not override task identity, request identity or server timestamps.
 When reusing request-header aliases, keep mandatory and optional headers distinct.
+Resident HTTP endpoints are grouped by practice, task management, knowledge
+editing and frozen materials; app/routes/api.py only assembles those routers.
+Keep request models with their owning endpoints and preserve HTTP contracts.
+Use tests/helpers.py's bind_test_runtime for test plugin registration. Keep
+connection setup and teardown in the owning fixtures. The repair_module_reply
+function in app/core/model_execution.py saves the owned repair snapshot and sends
+one repair request after committing it. Interview preparation, interview feedback
+and daily reflection keep their own validation and repair instructions.
+Practice-page queries/context live in app/routes/practice_context.py; preserve
+query order, frozen version selection, conditional reads and template keys.
+Free-practice callers share selection/allocation steps in free_requests.py. Keep
+direct/batch type validation, plan timing, errors, owner checks and outputs distinct.
+HTTP utilities own requests/storage/drafts; practice_queue.js owns delegated task
+cancellation and abandonment/recovery. Preserve script order and bubbling events.
+Static module metadata and fixed protocols live in core/model_definitions.py;
+llm_config re-exports existing names and owns credentials/settings/request freezing.
+Prompt strings, concatenation order, newlines and frozen hashes are compatibility.
+Shared HTTP dependency aliases live in app/routes/dependencies.py. Preserve the
+original get_database/get_readonly_database/get_write_database callable identities.
+Keep unbounded required, bounded required (1-200 characters) and optional request
+keys distinct. Optional aliases still require an explicit None parameter default.
+
+Abandonment sends the observed unfinished task selection on the first click.
+Remove abandoned rows from daily and free-practice lists and expose previous
+notes only inside practice. Free-practice queue changes invalidate older in-flight
+list reads and batch replies. Keep stored task facts and idempotent receipts.
+Daily and free-practice footprint calendars show the whole date range in monthly grids
+that wrap to fit the viewport. Theory cards report the visible wording and
+generation state. When a guided exercise opens, keep the original prompt directly
+below its rewritten question. A topic-only label with supporting source text
+requires an actionable question. Decide necessity and evidence scope before
+drafting a change. Mixed reference text and completed images allow
+text-supported wording with partial coverage. Prompt images and incomplete
+material still block text-based generation. A count mismatch can use the existing single
+revision within the same deadline. Review finding fields contain blocking issues
+only, and a revision still requires a complete explanation for each question.
 
 ## Execution and verification
 
@@ -112,7 +178,61 @@ Stream lark-cli stdout/stderr with limits, timeout and owned-child cleanup.
 Historical model settings and requests remain frozen; current prompt edits affect
 only new requests. Update AGENTS.md and README.html with substantial changes.
 
+## Theory question design and acceptance
+
+The active Agnes guide is docs/theory-question-design.md. A good question
+supplies necessary context, asks one main thinking
+task and leaves retrieval/explanation to the learner. Keep clear questions intact;
+clarify or split only where useful. A split stays inside the original task: the
+list, daily target and completion/review facts count the parent once. Preserve
+child answers and coverage; partial coverage is not mastery of the whole parent.
+AI explanations are hidden companion material, never replacements for source
+references or automatic grading evidence. Freeze the guide and generated wording
+with each new request.
+The source-mapped implementation and test plan is
+docs/theory-question-implementation-plan.md; the staged execution prompt and
+progress ledger are in docs/theory-question-handoff.md. P0-P8 there belong only
+to this feature. The four-question version is live on the official local service
+as of November 14, after backup, restored-copy rehearsal and verified migration.
+It stores progress in schema 33 and checks part revisions against the archived
+SQLite snapshot. Confirmed daily and free original theory allocations freeze
+requests with the allocation, then enqueue them after commit. Up to four
+questions run concurrently. Each question has one three-minute budget across
+queuing, generation, review, and repair. The original stays playable at expiry,
+and late output cannot publish. Keep the bounded queue and independent review
+per changed candidate. Split only when useful, with two to eight parts per
+parent question. A keep decision uses the original form without generating
+or publishing guidance. Status reads are inert and undelivered jobs remain
+explicitly recoverable. Startup retains interrupted work for explicit retry. Once answering starts,
+keep the selected wording fixed. Guided drafts use revision checks. The guided
+final submission stores its snapshot, completes the parent through the existing
+submission service, and writes both receipts in one transaction. New guided
+evaluations freeze the actual questions and per-part answers beside the original
+reference. Guided review facts require whole coverage for independent success.
+Partial results retain learning time without changing the review card's grade.
+Explicit help records parent exposure before returning answer-bearing material.
+The guided page keeps each tab's working answers and frozen requests in session
+storage. Server writes compare revisions. A conflict preserves local edits and
+requires explicit review of the latest progress before saving again. The page
+keeps the original question and restores the review filter and page after a
+confirmed submission. Tabbit Chromium verified the 12 browser scenarios with
+local model substitutes. The final full suite and a source-independent wheel
+installation verified the packaged templates, scripts and exact guide in both
+model requests. The schema 33 restore tests also cover continued draft saving
+without assessment. Practice shows prior notes separately and reveals theory
+answers alongside the matching frozen reference. Code practice shows notes
+and self-assessment. Keep direct source links and standalone review enrollment
+out of practice. Real model speed and wording quality remain unmeasured.
+
 ## Stack and structure
+
+README.md is the newcomer-facing GitHub entry; README.html is the offline user
+manual. Keep installation, current behavior and limits there; dated verification
+belongs in IMPLEMENTATION_STATUS.md. Historical designs/prompts live under
+docs/archive with prominent retired-queue notices; old paths retain navigation
+stubs and anchors. Screenshots in docs/images must contain synthetic data only.
+Archive original bytes before reorganizing historical material. Archived prose
+never grants authorization or defines the current implementation queue.
 
 - Python 3.12
 - Keep the dev test runner at pytest 9.0.3 or newer within major version 9;
@@ -127,6 +247,8 @@ only new requests. Update AGENTS.md and README.html with substantial changes.
 - `app/plugins/<id>/`: optional business routes, workflows and owned resources
 - `app/services/`: launcher/runtime guards, classic marking and the offline alignment experiment; no mandatory migration queue.
 - `app/storage/`: schema, migrations, and database access
+- `app/parsers/fixtures/p0_questions.json`: the single maintained reviewed sample;
+  tests and demo CLI load it through app.parsers.p0_samples. Do not add a duplicate.
 - `tests/fixtures/`: small sanitized source and failure fixtures
 
 ## Repair and verification conventions
@@ -210,6 +332,9 @@ only new requests. Update AGENTS.md and README.html with substantial changes.
 - Export verification requires the recorded learning fact counts. Backups from schema v12 onward must cover every fact table; earlier backups retain their original seven core counts. Missing, partial, or invalid counts cannot pass verification.
 - A verified backup contains only its database, manifest and media named by that manifest. Unlisted archive members cannot be reported as verified.
 - Backup member and media paths must use canonical relative POSIX form; aliases such as `.` and repeated or dot path segments cannot pass verification.
+- Backup status compares selected learning record counts with the latest
+  local archive and checks for attempts submitted after it was written. Matching counts are not proof of identical contents.
+  Explicit verification records the checked archive identity and date locally.
 - Backup downloads carry a browser-persisted request key. A lost response or restart must recover the same completed ZIP; concurrent retries with that key cannot create extra backups. An explicit new download after recovery uses a new key.
 - Before replaying a completed backup download, verify that saved ZIP again. A corrupt saved file is rejected and preserved for diagnosis; recovery must not serve it as a successful download.
 - Adversarial acceptance uses varied synthetic topics and payloads, including wrong question/answer pairs, edited references, stale requests and reordered source results. Runtime behavior must not depend on fixture titles, fixed technical answers or tests' expected output strings.
@@ -237,7 +362,7 @@ only new requests. Update AGENTS.md and README.html with substantial changes.
 - September 12 review repair: original free draws always use never-submitted originals; generated variants remain a separate explicit option. Daily base goals and extra practice remain separate.
 - Browser API requests have a finite total deadline including response-body reading. A timeout is an unknown outcome, never proof that a mutation failed; retain the original request for safe recovery and release the relevant controls.
 - A failed validation must allow editing and resubmission. Unknown network outcomes retain the same payload and request key. Local browser drafts are not learning facts.
-- Reading a daily reflection is not answer exposure. Only explicit answer/reference/answer-bearing history views apply the 24-hour rule. Compare timestamps as absolute instants; the review page hint and valid-pass decision must use the same elapsed 24-hour window, including across daylight-saving changes.
+- Reading a daily reflection is not answer exposure. Explicit answer/reference/history views and the automatic personal-note reveal in search apply the 24-hour rule. Compare timestamps as absolute instants; the review page hint and valid-pass decision must use the same elapsed 24-hour window, including across daylight-saving changes.
 - Review entry reuses same-basis pending tasks across dates, including daily/free work. A conflicting frozen basis needs explicit choice. Preserve original receipts, started work and drafts; never silently replace or duplicate a task.
 - Interview follow-ups can be previewed, edited, explicitly confirmed into review, and traced to their session and turn. Model-derived references remain visibly unverified.
 - Acceptance includes ten simulated Shanghai learning days in isolated storage, source changes/failures, reflections, review, restored backup, and browser retry/draft checks. Never claim fixture model responses validate real model quality.
@@ -307,6 +432,12 @@ Keep these defaults easy to review. Do not describe them as confirmed hard const
 
 ## Commands
 
+Use scripts/check.py as the shared developer/CI verification entry: Ruff, pytest,
+then every tests/browser_*.cjs script in sorted order, stopping on the first failure.
+Node is required; no missing tool or empty Node suite may silently pass. Arguments
+after -- select pytest cases only; Ruff and Node checks still run. Windows CI must
+run the default full suite, including the launcher tests, without live credentials.
+
 The install verifier must discover static files referenced by packaged templates;
 adding a page script must not require a separate hardcoded verifier list.
 
@@ -322,8 +453,20 @@ Explain the single entry, closing the browser, reboot behavior and data backup i
 README.html. Keep maintenance commands in a collapsed troubleshooting section.
 
 ```bash
-uv sync --dev
-uv run pytest
-uv run ruff check .
+uv sync --locked --dev
+uv run --locked python scripts/check.py
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+
+## November6 integration and manual cleanup disposition
+
+The user's latest instruction authorized integrating the verified simplification
+into the formal checkout. On November6, after a fresh export, verified restore and
+new-code rehearsal, the changes were integrated and the existing service launcher
+performed a controlled stop/start. Preserve the integration evidence and private
+backup in maintenance/integration-20261106. No Git commit/push was made.
+The user requested one path for manual cleanup. Disposable artifacts were moved
+reversibly into the isolated checkout's maintenance/DELETE-ME-20261106; no deletion
+was retried. Archives and validation evidence remain outside that directory.
+Do not infer permission for further live operations from this historical load.

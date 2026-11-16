@@ -19,8 +19,8 @@ from app.plugins.free_practice.free_batches import batch_state, queue_batch, res
 from app.plugins.today.current_practice import draw_daily_batch
 from app.plugins.today.tasks import create_daily_plan
 from app.storage.database import connect_database
-from tests.test_free_batches import spec
-from tests.test_student_workflow import pool
+from tests.learning_fixtures import pool
+from tests.practice_fixtures import spec
 
 
 def test_new_daily_batch_keeps_unfinished_work_and_excludes_its_questions(database):
@@ -223,9 +223,13 @@ def test_archive_and_abandon_replay_over_http_do_not_expose_answers_or_change_ne
         headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'abandon-response-lost'}
         first = client.post('/api/practice/abandon', json=body, headers=headers)
         assert first.status_code == 200
-        archive = client.get('/practice/archive')
-        assert archive.status_code == 200 and task_id in archive.text
-        assert 'Private unsubmitted text' not in archive.text
+        archive = client.get('/practice/archive', follow_redirects=False)
+        assert archive.status_code == 303 and archive.headers['location'] == '/'
+        for page in ('/', '/free-practice'):
+            html = client.get(page).text
+            assert f'data-task-id="{task_id}"' not in html and '/practice/archive' not in html
+            assert 'Private unsubmitted text' not in html
+        assert db.execute('SELECT answer_text FROM attempt WHERE id=?', (attempt,)).fetchone()[0] == 'Private unsubmitted text'
         newer = draw_daily_batch(db, local_today(), 1, 0, {}, 'api-abandon-next', 'api-abandon-first')
         assert client.post('/api/practice/abandon', json=body, headers=headers).json() == first.json()
         conflict = client.post('/api/practice/abandon', json={'tasks': [{'id': newer['task_ids'][0], 'status': 'pending'}]}, headers=headers)
@@ -277,12 +281,12 @@ def test_abandonment_and_recovery_receipts_survive_a_complete_backup(database, t
     with sqlite3.connect(destination/'learning.db') as restored:
         after = {table: [tuple(row) for row in restored.execute(f'SELECT rowid,* FROM "{table}" ORDER BY rowid')]
                  for table in tables}
-    assert len(tables) == 68 and before == after
+    assert len(tables) == 70 and before == after
 
 
 def test_archive_and_explicit_queue_commands_remain_available_without_entry_plugins(tmp_path, monkeypatch):
     from app.storage.database import initialize_database
-    from tests.test_entry_plugins import disable
+    from tests.helpers import disable
 
     monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
     data = tmp_path/'app-data'

@@ -23,7 +23,7 @@ def _matches(row, module, scope):
 @atomic
 def update_daily_plan(connection, plan_id, code_target, theory_target, module_quotas,
                       request_key=None, expected_state=None, required_date=None,
-                      theory_scope=None, theory_catalog_version=None):
+                      theory_scope=None, theory_catalog_version=None, *, design_tasks=None):
     payload = {'plan_id': plan_id, 'code_target': code_target, 'theory_target': theory_target,
                    'module_quotas': module_quotas, 'expected_state': expected_state}
     if theory_scope is not None or theory_catalog_version is not None:
@@ -77,7 +77,7 @@ def update_daily_plan(connection, plan_id, code_target, theory_target, module_qu
     connection.execute('UPDATE daily_plan SET code_target=?,theory_target=?,allocation_json=?,theory_scope_json=? WHERE id=?',
                        (code_target, theory_target, json.dumps(module_quotas, ensure_ascii=False),
                         json.dumps(scope, ensure_ascii=False, sort_keys=True), plan_id))
-    result = fill_daily_plan(connection, plan_id)
+    result = fill_daily_plan(connection, plan_id, design_tasks=design_tasks)
     result = {**result, 'cancelled': len(cancelled)}
     if request_key:
         _save_idempotent(connection, request_key, 'edit_plan', payload, result, datetime.now(UTC).isoformat())

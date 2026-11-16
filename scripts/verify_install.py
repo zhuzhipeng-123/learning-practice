@@ -58,6 +58,7 @@ def verify() -> dict[str, object]:
                 "/reflections",
                 "/history",
                 "/settings",
+                "/daily-checkin",
                 "/docs",
             )
         }

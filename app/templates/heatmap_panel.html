@@ -1,4 +1,20 @@
-<section class="panel heatmap-panel"><div class="section-heading"><div><p class="eyebrow">看得见的坚持</p><h3>学习足迹 · {{ {'daily':'每日练习', 'free_practice':'自由练习', 'all':'全部练习'}.get(heatmap.scope, '练习') }}</h3></div><p class="muted">近半年活跃 {{ heatmap.active_days }} 天 · {{ heatmap.activities }} 次主任务练习</p></div>
-<div class="heatmap-scroll"><div class="heatmap-days"><span>一</span><span>三</span><span>五</span><span>日</span></div><div class="heatmap-grid">{% for week in heatmap.weeks %}<div class="heatmap-week">{% for cell in week %}<a href="/days/{{ cell.date }}?scope={{ heatmap.scope }}" class="heatmap-cell level-{{ cell.level }}" aria-label="{{ cell.date }}：{{ cell.total }} 次练习，代码 {{ cell.code }}，八股 {{ cell.theory }}" title="{{ cell.date }} · {{ cell.total }} 次练习"></a>{% endfor %}</div>{% endfor %}</div></div>
-<div class="heatmap-caption"><span>{{ '包含每日、自由练习、复习和面试的实际作答' if heatmap.scope == 'all' else '只统计' + ('每日' if heatmap.scope == 'daily' else '自由') + '练习的提交' }}；点击格子查看会与不会。</span><span class="legend">少 <i class="level-0"></i><i class="level-1"></i><i class="level-2"></i><i class="level-3"></i><i class="level-4"></i> 多</span></div>
+<section class="panel heatmap-panel" aria-labelledby="learning-footprint">
+  <div class="section-heading">
+    <h3 id="learning-footprint">学习足迹 · {{ {'daily':'每日练习', 'free_practice':'自由练习', 'all':'全部练习'}.get(heatmap.scope, '练习') }}</h3>
+    <p class="muted">近半年活跃 {{ heatmap.active_days }} 天 · {{ heatmap.activities }} 次主任务练习</p>
+  </div>
+  <div class="heatmap-months">
+    {% for month, cells in heatmap.months %}
+    <section class="heatmap-month" aria-labelledby="heatmap-month-{{ month }}">
+      <h4 id="heatmap-month-{{ month }}">{{ month[:4] }} 年 {{ month[5:]|int }} 月</h4>
+      <div class="heatmap-days" aria-hidden="true">{% for label in '一二三四五六日' %}<span>{{ label }}</span>{% endfor %}</div>
+      <div class="heatmap-grid" style="--first-weekday: {{ cells[0].weekday + 1 }}">
+        {% for cell in cells %}
+        <a href="/days/{{ cell.date }}?scope={{ heatmap.scope }}" class="heatmap-cell level-{{ cell.level }}" aria-label="{{ cell.date }}：{{ cell.total }} 次练习，代码 {{ cell.code }}，八股 {{ cell.theory }}" title="{{ cell.date }} · {{ cell.total }} 次练习">{{ cell.date[8:]|int }}</a>
+        {% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  <div class="heatmap-caption"><span>{{ '包含每日、自由练习、复习和面试的实际作答' if heatmap.scope == 'all' else '只统计' + ('每日' if heatmap.scope == 'daily' else '自由') + '练习的提交' }}。选择日期查看作答情况。</span><span class="legend">少 <i class="level-0"></i><i class="level-1"></i><i class="level-2"></i><i class="level-3"></i><i class="level-4"></i> 多</span></div>
 </section>

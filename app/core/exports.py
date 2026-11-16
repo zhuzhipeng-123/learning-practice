@@ -22,11 +22,20 @@ class ExportError(RuntimeError):
 
 FACT_TABLES = ("question", "question_version", "task", "attempt", "evaluation", "review_round", "valid_review_pass",
                "reflection", "interview_session", "interview_turn", "interview_derivation", "free_practice_batch", "reference_correction",
-               "reference_verification", "reference_correction_history")
+               "reference_verification", "reference_correction_history", "theory_task_design", "theory_attempt_state")
 FORMAT_VERSION = 2
 MAX_ARCHIVE_ENTRIES = 10_000
 MAX_EXTRACTED_BYTES = 1_000_000_000
 MAX_MANIFEST_BYTES = 8_000_000
+
+
+def theory_progress_digest(connection):
+    """Fingerprint saved part revisions from the same SQLite snapshot as the archive."""
+    digest = hashlib.sha256()
+    for row in connection.execute('SELECT attempt_id,revision FROM theory_attempt_state ORDER BY attempt_id'):
+        digest.update(json.dumps(tuple(row), separators=(',', ':')).encode())
+        digest.update(b'\n')
+    return digest.hexdigest()
 
 
 def export_learning_data(connection, destination: Path, media_directory: Path) -> Path:
@@ -41,6 +50,7 @@ def export_learning_data(connection, destination: Path, media_directory: Path) -
                 if version != CURRENT_VERSION:
                     raise ExportError('unsupported backup version; use matching historical code')
                 counts = owned_table_counts(backup, CURRENT_REQUIRED_TABLES)
+                progress_digest = theory_progress_digest(backup)
                 assets = asset_inventory(backup)
                 _validate_required_media(backup, media)
         except (OwnershipError, sqlite3.Error, ValueError, TypeError) as error:
@@ -61,7 +71,8 @@ def export_learning_data(connection, destination: Path, media_directory: Path) -
             files[relative] = metadata
             asset_bytes += metadata['byte_size']
         manifest = {'format_version': FORMAT_VERSION, 'schema_version': version,
-                    'database_sha256': _file_hash(database_path), 'files': files, 'counts': counts}
+                    'database_sha256': _file_hash(database_path), 'files': files, 'counts': counts,
+                    'theory_progress_sha256': progress_digest}
         manifest_bytes = json.dumps(manifest, ensure_ascii=False).encode('utf-8')
         _check_manifest_size(len(manifest_bytes))
         _check_capacity(len(files) + 2, database_path.stat().st_size + len(manifest_bytes) + media_bytes + asset_bytes)
@@ -121,6 +132,8 @@ def _verify_database(database_path, manifest):
         counts = owned_table_counts(restored, CURRENT_REQUIRED_TABLES)
         if counts != manifest['counts']:
             raise ExportError('learning record counts do not match saved ownership and manifest')
+        if theory_progress_digest(restored) != manifest['theory_progress_sha256']:
+            raise ExportError('theory progress does not match the manifest')
         assets = asset_inventory(restored)
         archived_assets = {name: value for name, value in manifest['files'].items() if value['kind'] == 'resume'}
         if assets != archived_assets:
@@ -139,11 +152,15 @@ def _validate_manifest(manifest, names):
     digest = manifest.get('database_sha256')
     if not isinstance(digest, str) or len(digest) != 64 or any(char not in '0123456789abcdef' for char in digest):
         raise ExportError('database hash missing or invalid')
-    if set(manifest) != {'format_version', 'schema_version', 'database_sha256', 'counts', 'files'}:
-        raise ExportError('invalid manifest fields or counts')
     version = manifest.get('schema_version')
     if type(version) is not int or version != CURRENT_VERSION:
         raise ExportError('unsupported backup version; use matching historical code')
+    if set(manifest) != {'format_version', 'schema_version', 'database_sha256', 'counts', 'files',
+                         'theory_progress_sha256'}:
+        raise ExportError('invalid manifest fields or counts')
+    progress = manifest['theory_progress_sha256']
+    if not isinstance(progress, str) or not re.fullmatch(r'[0-9a-f]{64}', progress):
+        raise ExportError('invalid theory progress hash')
     counts = manifest.get('counts')
     if not isinstance(counts, dict) or not (set(FACT_TABLES) | {'plugin_registry', 'plugin_asset'}) <= counts.keys():
         raise ExportError('learning record counts missing or invalid')

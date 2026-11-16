@@ -9,7 +9,7 @@ from app.learning.review import enter_review, get_active_round
 from app.learning.review_schedule import schedule_states
 from app.learning.task_allocation import add_tasks, ensure_daily_plan
 from app.plugins.today.tasks import _select_questions
-from tests.test_student_workflow import pool
+from tests.learning_fixtures import pool
 
 START = datetime(2026, 1, 1, 8, tzinfo=UTC)
 

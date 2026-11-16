@@ -14,10 +14,9 @@ from app.plugins.free_practice.free_batches import batch_state, queue_batch, run
 from app.plugins.free_practice.practice_selection import select_by_description
 from app.plugins.sources.source_refresh import analyze_alignment
 from app.storage.database import connect_database
-from tests.test_free_batches import spec
-from tests.test_model_budget_repairs import seed_candidates
-from tests.test_student_workflow import pool
-from tests.test_sync import blocks
+from tests.learning_fixtures import pool
+from tests.practice_fixtures import seed_candidates, spec
+from tests.source_fixtures import blocks
 
 
 def test_concurrent_same_selection_key_cannot_run_the_same_partition_twice(database):

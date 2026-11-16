@@ -15,8 +15,8 @@ from app.plugins.sources.local_reparse import (
 )
 from app.plugins.today.tasks import create_daily_plan
 from tests.helpers import add_source
-from tests.test_docx_parser import heading
-from tests.test_structured_materials import TableMedia, native_table_blocks
+from tests.service_fixtures import TableMedia
+from tests.source_fixtures import heading, native_table_blocks
 
 
 def _seed_archive(database, source_id='source', table=False):

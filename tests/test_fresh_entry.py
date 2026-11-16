@@ -10,8 +10,8 @@ from app.main import app
 from app.plugins.free_practice.free_batches import batch_state, queue_batch, run_batch
 from app.plugins.today.current_practice import draw_daily_batch
 from app.storage.database import connect_database
-from tests.test_free_batches import spec
-from tests.test_student_workflow import pool
+from tests.learning_fixtures import pool
+from tests.practice_fixtures import spec
 
 
 @pytest.fixture

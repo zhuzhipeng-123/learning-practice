@@ -1,24 +1,27 @@
-import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
-from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from app.core.backup_status import (
+    archive_identity,
+    backup_status,
+    latest_archive,
+    record_verification,
+)
 from app.core.exports import ExportError, export_learning_data, verify_export
-from app.storage.dependencies import get_database
+from app.routes.dependencies import Database, OptionalRequestKey, ReadDatabase
 
 router = APIRouter(prefix="/api")
-Database = Annotated[sqlite3.Connection, Depends(get_database)]
 _EXPORT_LOCK = Lock()
 
 
 @router.post("/exports", response_class=FileResponse)
 def create_export(request: Request, database: Database,
-                  idempotency_key: Annotated[str | None, Header(alias='Idempotency-Key')] = None):
+                  idempotency_key: OptionalRequestKey = None):
     root = Path(request.app.state.database_path).parent
     key = None
     if idempotency_key is not None:
@@ -44,16 +47,24 @@ def create_export(request: Request, database: Database,
     return FileResponse(destination, filename="learning-export.zip")
 
 
+@router.get('/exports/status')
+def local_backup_status(request: Request, database: ReadDatabase):
+    database.execute('BEGIN')
+    return backup_status(database, Path(request.app.state.database_path).parent)
+
+
 @router.post("/exports/verify")
 def verify_latest_export(request: Request, database: Database):
     del database
     root = Path(request.app.state.database_path).parent
-    archives = list((root / "backups").glob("learning-export-*.zip"))
-    if not archives:
-        raise HTTPException(404, "请先导出学习数据")
-    archive = max(archives, key=lambda path: (path.stat().st_mtime_ns, path.name))
-    restore = root / "restore-check"
-    try:
-        return verify_export(archive, restore)
-    except ExportError as error:
-        raise HTTPException(409, str(error)) from error
+    with _EXPORT_LOCK:
+        archive = latest_archive(root)
+        if archive is None:
+            raise HTTPException(404, "请先导出学习数据")
+        try:
+            identity = archive_identity(archive)
+            verified = verify_export(archive, root / "restore-check")
+            record_verification(archive, identity)
+            return verified
+        except ExportError as error:
+            raise HTTPException(409, str(error)) from error

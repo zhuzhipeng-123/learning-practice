@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.storage.database import connect_database, initialize_database
+from tests.helpers import bind_test_runtime
 from tests.quality_fixtures import quality_result
 
 
@@ -23,8 +24,27 @@ def isolated_app_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         context = json.loads(messages[1]['content'])
         return SimpleNamespace(content=json.dumps(quality_result(context['items'])), model='fixture-reviewer')
     monkeypatch.setattr('app.plugins.assessment.question_quality.client_for_config', lambda _: SimpleNamespace(complete=reviewer))
+    from app.adapters.agnes import AgnesResponseError
+    from app.core import model_execution
+    from app.learning.theory_design_guide import DESIGN_PURPOSES
+    from app.plugins.assessment import theory_design_jobs
     from app.plugins.sources.source_refresh import _jobs, _lock
+
+    real_client = model_execution.client_for_config
+
+    def model_client(config):
+        # A synthetic credential in a legacy test must never send a new design request.
+        if config['module'] in DESIGN_PURPOSES:
+            raise AgnesResponseError('fixture: no theory model response configured')
+        return real_client(config)
+
+    monkeypatch.setattr(model_execution, 'client_for_config', model_client)
     yield
+    with theory_design_jobs._lock:
+        designs = [future for key, future in theory_design_jobs._scheduled.items()
+                   if Path(key[0]).is_relative_to(tmp_path)]
+    for future in designs:
+        future.result(timeout=12)
     with _lock:
         owned = [(key, future) for key, future in _jobs.items()
                  if Path(key[0]).is_relative_to(tmp_path)]
@@ -39,17 +59,9 @@ def isolated_app_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 def database(tmp_path: Path) -> sqlite3.Connection:
     connection = connect_database(tmp_path / "test.db")
     initialize_database(connection)
-    from fastapi.templating import Jinja2Templates
+    from app.core.plugin_runtime import release_runtime
 
-    from app.core.model_execution import run_module_job
-    from app.core.plugin_runtime import application_registry, bind_runtime, release_runtime
-    from app.learning.api import LearningAPI
-    root = Path(__file__).resolve().parents[1] / 'app'
-    registry = application_registry(connection, root / 'plugins', {
-        'core.templates': Jinja2Templates(directory=root / 'templates'),
-        'core.model': run_module_job, 'learning.public': LearningAPI(),
-    })
-    bind_runtime(connection, registry)
+    bind_test_runtime(connection)
     yield connection
     release_runtime(connection)
     connection.close()
@@ -60,20 +72,11 @@ def plugin_host(request):
     """Give explicit standalone service tests the real registered host context."""
     from contextlib import closing
 
-    from fastapi.templating import Jinja2Templates
-
-    from app.core.model_execution import run_module_job
-    from app.core.plugin_runtime import application_registry, bind_runtime, release_runtime
-    from app.learning.api import LearningAPI
-    root = Path(__file__).resolve().parents[1] / 'app'
+    from app.core.plugin_runtime import release_runtime
 
     def activate(connection):
         path = Path(connection.execute('PRAGMA database_list').fetchone()[2])
-        registry = application_registry(connection, root / 'plugins', {
-            'core.templates': Jinja2Templates(directory=root / 'templates'),
-            'core.model': run_module_job, 'learning.public': LearningAPI(),
-        })
-        bind_runtime(connection, registry)
+        registry = bind_test_runtime(connection)
 
         def cleanup():
             with closing(connect_database(path)) as saved:
