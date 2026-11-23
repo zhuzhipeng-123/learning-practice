@@ -174,8 +174,8 @@ def test_registered_workflow_uses_frozen_input_and_publishes_only_verified_wordi
     assert worker.run_design(database, design) == 'ready'
     assert [config['module'] for config, _ in calls] == [GENERATION_PURPOSE, REVIEW_PURPOSE]
     generation, checking = [messages for _, messages in calls]
-    assert '题尾已经给出答案时' in generation[0]['content']
-    assert '先独立阅读' in checking[0]['content'] and '题尾已经给出答案时' not in checking[0]['content']
+    assert '原题已写出答案时' in generation[0]['content']
+    assert '先独立阅读' in checking[0]['content'] and '原题已写出答案时' not in checking[0]['content']
     generation_data, checking_data = [json.loads(messages[1]['content']) for messages in (generation, checking)]
     for data in (generation_data, checking_data):
         assert {'source_id', 'question_version_id', 'reference_ids', 'candidate'}.isdisjoint(data)
@@ -486,6 +486,46 @@ def test_keep_with_answer_in_parentheses_reviews_the_safe_stem(database, task, m
     assert worker.run_design(database, design) == 'ready'
     assert [config['module'] for config, _ in calls] == [GENERATION_PURPOSE, REVIEW_PURPOSE]
     assert '否则重试会重复写入' not in design_row(database, design)['public_json']
+
+
+@pytest.mark.parametrize('approval', ['pass', 'fail', None])
+def test_published_hint_requires_explicit_independent_approval(database, task, monkeypatch, approval):
+    design = _prepared(database, task)
+
+    def responder(purpose, context, messages):
+        if purpose == GENERATION_PURPOSE:
+            return _candidate(action='clarify')
+        assert context['optional_hint'] == {'p1': '独立提示'}
+        review = _review(context)
+        if approval is not None:
+            review['parts'][0]['hint_safe'] = approval
+        return review
+
+    _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'ready'
+    saved_hint = json.loads(design_row(database, design)['private_json'])['parts'][0]['hint']
+    assert saved_hint == ('独立提示' if approval == 'pass' else '')
+
+
+def test_inline_definition_with_answer_keeps_only_the_clean_question(database, task, monkeypatch):
+    original = '什么是稳定排序，也就是相等元素保持原顺序？'
+    reference = '稳定排序会保持相等元素的原有相对顺序。'
+    database.execute('UPDATE question_version SET prompt=?,reference_text=? '
+                     'WHERE id=(SELECT question_version_id FROM task WHERE id=?)', (original, reference, task))
+    database.commit()
+    design = _prepared(database, task)
+
+    def responder(purpose, context, messages):
+        if purpose == REVIEW_PURPOSE:
+            assert context['learner_view']['questions'] == {'p1': '什么是稳定排序？'}
+            return _review(context)
+        candidate = _candidate(action='clarify', title='稳定排序如何处理相等元素？')
+        candidate['parts'][0]['answer_quotes'] = [reference]
+        return candidate
+
+    _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'ready'
+    assert '也就是' not in design_row(database, design)['public_json']
 
 
 def test_coverage_revision_does_not_turn_uncovered_points_into_extra_questions(database, task, monkeypatch):

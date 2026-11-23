@@ -61,7 +61,13 @@ def _needs_question(text: str) -> bool:
 def question_before_answer(text: str) -> str | None:
     match = re.fullmatch(r'(.*(?:为什么|为何|为啥)[^（）()\n]*)[（(]\s*(?:因为|否则|原因是|答案\s*[是：:])'
                          r'[^（）()\n]+[）)]\s*[？?。]?\s*', text.strip())
-    return match[1].strip() if match else None
+    if match:
+        return match[1].strip()
+    definition = re.fullmatch(
+        r'((?:什么是|什么叫|何谓)[^，,。！？?\n]+)[，,]\s*(?:也就是|即是|答案(?:是|为|[：:]))'
+        r'\s*[^？?。\n]+[？?。]?\s*', text.strip(),
+    )
+    return definition[1].strip() if definition else None
 
 
 def valid_text(value: str) -> str:
@@ -120,6 +126,7 @@ class PartCheck(StrictRecord):
     factual_consistency: CheckResult
     no_answer_leak: CheckResult
     clarification_safe: CheckResult
+    hint_safe: CheckResult = 'unknown'
     conditions_preserved: CheckResult = 'unknown'
     source_quotes: Annotated[list[RequiredText], Field(max_length=8)] = Field(default_factory=list)
     answer_refs: Annotated[list[Annotated[int, Field(ge=1, le=8)]], Field(max_length=8)] = Field(default_factory=list)
@@ -158,7 +165,7 @@ def validate_candidate(payload, *, original_question: str, reference_ids: set[st
         raise TheoryWordingCorrection(reason)
     if ((candidate.action == 'keep' and question_before_answer(original_question))
             or any(question_before_answer(part.question) for part in candidate.parts)):
-        raise TheoryWordingCorrection('题干末尾的括号已交代原因或后果，请去掉答案后再整理')
+        raise TheoryWordingCorrection('原题题面已给出答案，请去掉答案后再整理')
     if candidate.action == 'keep':
         if not candidate.parts:
             return candidate
@@ -473,7 +480,8 @@ def review_candidate(candidate: DesignCandidate, payload, *, context=None) -> Re
               'parts': [part.model_dump(include={'key', 'question'}) for part in candidate.parts]}
     private = {'parts': [
         {**part.model_dump(include={'key', 'clarification', 'hint', 'explanation'}),
-         'clarification_safe': bool(part.clarification.strip()) and checks[part.key].clarification_safe == 'pass'}
+         'clarification_safe': bool(part.clarification.strip()) and checks[part.key].clarification_safe == 'pass',
+         'hint': part.hint if not scoped or checks[part.key].hint_safe == 'pass' else ''}
         for part in candidate.parts
     ]}
     return ReviewedDesign(public, private, 'partial' if limited_coverage else coverage)

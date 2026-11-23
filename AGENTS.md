@@ -242,6 +242,8 @@ source. Review receives the displayed questions, local answer excerpts,
 optional clarification, and the source for coverage. Internal identifiers,
 raw drafts, old schema fields, and the other role's guidance stay out of
 the model input. Versioned prompts include only the active response contract. Each part must contain one answering task.
+It receives the optional hints for independent checking. A new scoped hint is saved only after it passes.
+Opening the folded original wording is a neutral view and does not mark the answer as unable or change its review result.
 It receives separate views
 of the learner question and the answer excerpts. Conflicting positive checks
 with invalid excerpt indices or a private-answer leak claim can receive one

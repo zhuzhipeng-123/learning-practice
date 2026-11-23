@@ -88,6 +88,9 @@ def design_model_input(purpose, context):
         clarifications = {part['key']: part['clarification'] for part in parts if part['clarification']}
         if clarifications:
             data['optional_clarification'] = clarifications
+        hints = {part['key']: part['hint'] for part in parts if part['hint']}
+        if hints:
+            data['optional_hint'] = hints
     return data
 
 

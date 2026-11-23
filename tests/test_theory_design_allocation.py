@@ -149,6 +149,16 @@ def test_original_with_answer_is_collapsed_even_when_model_attempt_fails(client_
         opening, content = details.split('>', 1)
         assert 'open' not in opening and '否则重试会重复写入' not in content.split('</summary>', 1)[0]
         assert original in content
+        assert '查看原题不会改变本次评价' in content
+        stamp = NOW.isoformat()
+        assert client.post(f'/api/tasks/{task}/attempts', headers=HEADERS,
+                           json={'entry_mode': 'daily', 'started_at': stamp}).status_code == 200
+        response = client.post(f'/api/tasks/{task}/theory-submit', headers=_headers('answer-after-original'),
+                               json={'entry_mode': 'daily', 'submitted_at': stamp, 'answer_text': '正常作答'})
+        assert response.status_code == 200, response.text
+        with closing(connect_database(app.state.database_path)) as database:
+            assert database.execute('SELECT answer_exposed_at,answer_text FROM attempt WHERE task_id=?',
+                                    (task,)).fetchone()[:] == (None, '正常作答')
 
 
 def test_mixed_daily_confirmation_keeps_receipt_and_allows_code_while_theory_runs(client_env, monkeypatch):

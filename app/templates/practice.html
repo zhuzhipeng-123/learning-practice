@@ -16,6 +16,7 @@
   {% if question_before_answer %}
   <details id="theory-original" class="practice-options{% if saved_questions %} theory-original-guided{% endif %}">
     <summary>{{ question_before_answer }} <span class="muted">展开原题（含答案）</span></summary>
+    <p class="muted">查看原题不会改变本次评价。是否不会，以你提交时的选择为准。</p>
   {% elif theory_design or topic_question %}<div id="theory-original"{% if saved_questions or topic_question %} class="theory-original-guided"{% endif %}>
     <span class="theory-original-label">原题</span>
   {% endif %}
