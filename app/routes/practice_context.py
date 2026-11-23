@@ -4,7 +4,7 @@ import json
 
 from app.learning.daily_context import daily_contexts
 from app.learning.source_context import source_contexts
-from app.learning.theory_design_contract import topic_question
+from app.learning.theory_design_contract import question_before_answer, topic_question
 
 
 def practice_page_context(database, task_id: str, record_id: str | None = None):
@@ -50,6 +50,7 @@ def practice_page_context(database, task_id: str, record_id: str | None = None):
         'source_context': source_contexts(database,[task["question_version_id"]])[task["question_version_id"]],
         'task': task,
         'theory_design': theory_design,
+        'question_before_answer': question_before_answer(task['prompt']) if task['question_type'] == 'theory' else None,
         'topic_question': topic_question(task['prompt']) if task['question_type'] == 'theory' else None,
         'saved_questions': ([part['question'] for part in json.loads(theory_design['public_json'])['parts']]
                             if theory_design and theory_design['presentation'] == 'guided'

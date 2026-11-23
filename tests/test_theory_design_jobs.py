@@ -9,6 +9,7 @@ import pytest
 
 from app.adapters.agnes import (
     AgnesAuthenticationError,
+    AgnesConnectionError,
     AgnesRateLimitError,
     AgnesReply,
     AgnesResponseError,
@@ -55,19 +56,20 @@ def task(database, monkeypatch):
 
 
 def _candidate(*, title='分开回忆的题目', action='split'):
-    parts = [{'key': f'p{index}', 'question': title + str(index), 'source_points': ['原考点'],
+    parts = [{'key': f'p{index}', 'question': title if title.endswith('？') else title + str(index), 'source_points': ['原考点'],
               'evidence_refs': [], 'clarification': '仅澄清问法', 'hint': '独立提示',
               'explanation': '仅供展开的 AI 讲解'} for index in range(1, 3 if action == 'split' else 2)]
     return {'format_version': 1, 'action': action, 'shared_context': '必要背景', 'scope_note': '',
             'claimed_coverage': 'full', 'parts': parts, 'issues': []}
 
 
-def _review(candidate, *, reject=False):
+def _review(source, *, reject=False):
+    keys = source['learner_view']['questions']
     checks = dict.fromkeys(('clarity', 'question_answer_match', 'source_support', 'factual_consistency',
                             'no_answer_leak', 'clarification_safe'), 'pass')
     return {'format_version': 1, 'coverage': 'full', 'uncovered_points': [],
             'group_issues': ['背景提前交代答案'] if reject else [],
-            'parts': [{'part_key': part['key'], **checks, 'issues': []} for part in candidate['parts']]}
+            'parts': [{'part_key': key, **checks, 'issues': []} for key in keys]}
 
 
 def _client(monkeypatch, responder):
@@ -81,6 +83,16 @@ def _client(monkeypatch, responder):
             source = json.loads(messages[1]['content'])
             calls.append((self.config, messages))
             value = responder(self.config['module'], source, messages)
+            if self.config['module'] == GENERATION_PURPOSE and isinstance(value, dict):
+                for part in value.get('parts', []):
+                    part.setdefault('conditions', [])
+                    part.setdefault('answer_quotes', [source['reference'].strip()[:20]])
+            if self.config['module'] == REVIEW_PURPOSE and isinstance(value, dict):
+                excerpts = source['answer_view']
+                for part in value.get('parts', []):
+                    part.setdefault('conditions_preserved', 'pass')
+                    part.setdefault('source_quotes', [source['reference'].strip()[:20]])
+                    part.setdefault('answer_refs', list(range(1, len(excerpts.get(part.get('part_key', part.get('key')), ())) + 1)))
             return AgnesReply(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False),
                               'synthetic', None)
 
@@ -136,7 +148,7 @@ def test_review_and_generation_share_deadline_and_late_review_cannot_publish(dat
             assert [row[0] for row in deadlines] == [expected, expected]
             other.execute('UPDATE theory_task_design SET updated_at=? WHERE id=?',
                           ((started - timedelta(minutes=3)).isoformat(), design))
-        return _review(source['candidate'])
+        return _review(source)
 
     calls = _client(monkeypatch, responder)
     assert worker.run_design(database, design) == 'failed'
@@ -158,13 +170,22 @@ def test_registered_workflow_uses_frozen_input_and_publishes_only_verified_wordi
         {**candidate['parts'][0], 'key': f'p{i}', 'question': f'问题 {i}'} for i in range(1, count + 1)
     ]
     calls = _client(monkeypatch, lambda purpose, source, messages: (
-        candidate if purpose == GENERATION_PURPOSE else _review(source['candidate'])))
+        candidate if purpose == GENERATION_PURPOSE else _review(source)))
     assert worker.run_design(database, design) == 'ready'
     assert [config['module'] for config, _ in calls] == [GENERATION_PURPOSE, REVIEW_PURPOSE]
-    assert all(config['design_guide_text'] in messages[0]['content'] for config, messages in calls)
+    generation, checking = [messages for _, messages in calls]
+    assert '题尾已经给出答案时' in generation[0]['content']
+    assert '先独立阅读' in checking[0]['content'] and '题尾已经给出答案时' not in checking[0]['content']
+    generation_data, checking_data = [json.loads(messages[1]['content']) for messages in (generation, checking)]
+    for data in (generation_data, checking_data):
+        assert {'source_id', 'question_version_id', 'reference_ids', 'candidate'}.isdisjoint(data)
+    assert set(checking_data['learner_view']['questions']) == set(checking_data['answer_view'])
+    assert 'learner_view' not in generation_data and 'reference_excerpt_options' not in checking_data
+    assert all('evidence_refs' not in messages[0]['content'] for messages in (generation, checking))
     assert calls[0][0]['design_guide_sha256'] == calls[1][0]['design_guide_sha256']
     row = design_row(database, design)
-    assert 'AI 讲解' not in row['public_json'] and 'AI 讲解' in row['private_json']
+    assert '讲解依据' not in row['public_json'] and '讲解依据' in row['private_json']
+    assert '仅供展开的 AI 讲解' not in row['private_json']
     assert len(json.loads(row['public_json'])['parts']) == len(candidate['parts'])
     assert database.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
     assert database.execute('SELECT COUNT(*) FROM attempt').fetchone()[0] == 0
@@ -195,7 +216,7 @@ def test_review_revision_once_then_keep_rejected_attempts_and_retry_original_set
 
     def responder(purpose, context, messages):
         if purpose == REVIEW_PURPOSE:
-            return _review(context['candidate'], reject=first_pass)
+            return _review(context, reject=first_pass)
         return _candidate(title='核对后题目' if len(messages) == 4 else '初稿')
 
     calls = _client(monkeypatch, responder)
@@ -223,7 +244,7 @@ def test_successful_bounded_revision_publishes_the_second_checked_candidate(data
 
     def responder(purpose, context, messages):
         if purpose == REVIEW_PURPOSE:
-            return _review(context['candidate'], reject=context['candidate']['parts'][0]['question'].startswith('初稿'))
+            return _review(context, reject=context['learner_view']['questions']['p1'].startswith('初稿'))
         return _candidate(title='修订题' if len(messages) == 4 else '初稿')
 
     calls = _client(monkeypatch, responder)
@@ -231,7 +252,7 @@ def test_successful_bounded_revision_publishes_the_second_checked_candidate(data
     assert len(calls) == 4 and '修订题' in design_row(database, design)['public_json']
 
 
-@pytest.mark.parametrize('initial', ['keep_label', 'wrong_count', 'repeated_count'])
+@pytest.mark.parametrize('initial', ['keep_label', 'wrong_count', 'repeated_count', 'unknown_reference', 'missing_evidence'])
 def test_topic_only_wording_and_action_count_share_one_revision(database, task, monkeypatch, initial):
     from app.learning.theory_design_state import card_designs
 
@@ -246,14 +267,22 @@ def test_topic_only_wording_and_action_count_share_one_revision(database, task, 
 
     def responder(purpose, context, messages):
         if purpose == REVIEW_PURPOSE:
-            assert '候选通过时填 []' in context['review_findings_rule']
-            return _review(context['candidate'])
+            assert '候选通过时填 []' in messages[0]['content']
+            return _review(context)
         if len(messages) == 4 and initial != 'repeated_count':
             assert 'clarify 恰好一问' in messages[-1]['content']
-            assert 'explanation 是必填讲解' in messages[-1]['content']
+            assert 'answer_ids 或 answer_quotes' in messages[-1]['content']
             return _candidate(title='DAPO 的主要目标是什么？', action='clarify')
         if initial == 'keep_label':
             return {**_candidate(), 'action': 'keep', 'parts': [], 'shared_context': ''}
+        if initial == 'unknown_reference':
+            candidate = _candidate(action='clarify')
+            candidate['parts'][0]['evidence_refs'] = ['unknown-block']
+            return candidate
+        if initial == 'missing_evidence':
+            candidate = _candidate(action='clarify')
+            candidate['parts'][0]['answer_quotes'] = []
+            return candidate
         return {**_candidate(), 'action': 'clarify'}
 
     calls = _client(monkeypatch, responder)
@@ -279,20 +308,227 @@ def test_bad_model_output_never_publishes(database, task, monkeypatch, problem):
     design = _prepared(database, task)
     candidate = _candidate()
     if problem == 'missing':
-        candidate['parts'][0].pop('explanation')
+        candidate['parts'][0]['answer_quotes'] = []
     elif problem == 'duplicate':
         candidate['parts'][1]['key'] = 'p1'
     elif problem == 'unknown_reference':
         candidate['parts'][0]['evidence_refs'] = ['false-source']
     calls = _client(monkeypatch, lambda purpose, source, messages: (
         '{' if problem == 'truncated' else candidate
-    ) if purpose == GENERATION_PURPOSE else {**_review(source['candidate']), 'parts': []})
+    ) if purpose == GENERATION_PURPOSE else {**_review(source), 'parts': []})
     assert worker.run_design(database, design) == 'failed'
-    assert len(calls) == (2 if problem == 'review_key' else 1)
+    assert len(calls) == {'review_key': 3, 'unknown_reference': 2, 'missing': 2, 'truncated': 2}.get(problem, 1)
     row = design_row(database, design)
     assert row['public_json'] is None and row['output_hash'] is None and row['error_code'] == 'model_failed'
     assert json.loads(row['quality_json'])
     assert database.execute('SELECT status FROM task WHERE id=?', (task,)).fetchone()[0] == 'pending'
+
+
+@pytest.mark.parametrize('evidence_fields', [
+    {'answer_quotes': '处理前保存固定示例的结果'},
+    {'answer_ids': [2], 'explanation': '', 'source_points': []},
+    {'answer_ids': ['2']},
+    {'evidence_refs': ['2'], 'answer_quotes': []},
+    {'evidence_refs': ['2'], 'answer_ids': [2]},
+    {'answer_ids': [3]},
+    {'answer_ids': [True]},
+])
+def test_compact_structured_draft_resolves_only_frozen_evidence(database, task, monkeypatch, evidence_fields):
+    database.execute('UPDATE question_version SET reference_text=? '
+                     'WHERE id=(SELECT question_version_id FROM task WHERE id=?)',
+                     ('适用对象限于测试条目。处理前保存固定示例的结果。', task))
+    database.commit()
+    design = _prepared(database, task)
+
+    def responder(purpose, source, messages):
+        if purpose == GENERATION_PURPOSE:
+            assert source['reference_excerpt_options']['2'] == '处理前保存固定示例的结果。'
+            return {'format_version': 1, 'action': 'clarify',
+                    'parts': [{'key': 'p1', 'question': '要点是什么？',
+                               'conditions': ['适用对象限于测试条目'], **evidence_fields}]}
+        assert source['learner_view']['questions']['p1'].startswith('作答条件：适用对象限于测试条目')
+        assert '处理前保存固定示例的结果' in source['answer_view']['p1']['1']
+        review = _review(source)
+        review.update(coverage='partial', uncovered_points=['只练文字包含的考点'])
+        return review
+
+    calls = _client(monkeypatch, responder)
+    invalid = evidence_fields.get('answer_ids') in ([3], [True])
+    assert worker.run_design(database, design) == ('failed' if invalid else 'ready')
+    if invalid:
+        assert all(config['module'] == GENERATION_PURPOSE for config, _ in calls)
+
+
+def test_fit_repair_can_narrow_after_a_malformed_revision(database, task, monkeypatch):
+    database.execute('UPDATE question_version SET prompt=?,reference_text=? '
+                     'WHERE id=(SELECT question_version_id FROM task WHERE id=?)',
+                     ('检索可靠性', '检索可能返回语义相近的无效片段，也可能漏掉证据。', task))
+    database.commit()
+    design = _prepared(database, task)
+
+    def responder(purpose, context, messages):
+        if purpose == REVIEW_PURPOSE:
+            assert context['learner_view']['questions']['p1'] == '检索可能出现什么问题？'
+            return _review(context)
+        part = {'key': 'p1', 'question': '检索为什么会返回无效片段？', 'answer_ids': [1]}
+        candidate = {'format_version': 1, 'action': 'clarify', 'parts': [part]}
+        if len(messages) == 2:
+            return candidate
+        if '重做一道窄题' not in messages[-1]['content']:
+            return {**candidate, 'parts': [part, {**part, 'key': 'p2'}]}
+        return {**candidate, 'parts': [{**part, 'question': '检索可能出现什么问题？'}]}
+
+    calls = _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'ready'
+    assert [config['module'] for config, _ in calls] == [GENERATION_PURPOSE] * 3 + [REVIEW_PURPOSE]
+
+
+def test_cited_excerpt_indices_must_cover_the_published_explanation(database, task, monkeypatch):
+    design = _prepared(database, task)
+
+    def responder(purpose, source, messages):
+        if purpose == GENERATION_PURPOSE:
+            return _candidate(action='clarify')
+        review = _review(source)
+        review['parts'][0]['answer_refs'] = []
+        return review
+
+    calls = _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'failed'
+    assert [config['module'] for config, _ in calls] == [GENERATION_PURPOSE, REVIEW_PURPOSE, REVIEW_PURPOSE] * 2
+    assert design_row(database, design)['public_json'] is None
+
+
+@pytest.mark.parametrize('fault', ['private', 'wrong_local_index', 'partial_scope'])
+def test_contradictory_review_rechecks_the_exact_same_question(database, task, monkeypatch, fault):
+    design = _prepared(database, task)
+
+    def responder(purpose, source, messages):
+        if purpose == GENERATION_PURPOSE:
+            return _candidate(action='clarify')
+        assert set(source['answer_view']['p1']) == {'1'}
+        review = _review(source)
+        if len(messages) == 2:
+            if fault == 'private':
+                review['group_issues'] = ['讲解直接给出了问题的完整答案']
+            elif fault == 'partial_scope':
+                review.update(coverage='partial', uncovered_points=['参考中的额外边界'],
+                              group_issues=['未考查补充边界'])
+            else:
+                review['parts'][0]['answer_refs'] = [1, 2]
+        else:
+            assert '不能把 answer_view 当题干' in messages[-1]['content']
+        return review
+
+    calls = _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'ready'
+    assert [config['module'] for config, _ in calls] == [GENERATION_PURPOSE, REVIEW_PURPOSE, REVIEW_PURPOSE]
+    assert calls[1][1][1] == calls[2][1][1]
+
+
+def test_malformed_review_rechecks_same_candidate_once(database, task, monkeypatch):
+    design = _prepared(database, task)
+
+    def responder(purpose, source, messages):
+        if purpose == GENERATION_PURPOSE:
+            return _candidate(action='clarify')
+        review = _review(source)
+        if len(messages) == 2:
+            review['parts'].append({**review['parts'][0], 'part_key': 'p2'})
+        else:
+            assert 'parts 只能包含 p1' in messages[-1]['content']
+        return review
+
+    calls = _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'ready'
+    assert [config['module'] for config, _ in calls] == [GENERATION_PURPOSE, REVIEW_PURPOSE, REVIEW_PURPOSE]
+    assert calls[1][1][1] == calls[2][1][1]
+
+
+@pytest.mark.parametrize('reference_supports_question', [True, False])
+def test_initial_insufficient_is_reconsidered_once(database, task, monkeypatch, reference_supports_question):
+    design = _prepared(database, task)
+
+    def responder(purpose, context, messages):
+        if purpose == REVIEW_PURPOSE:
+            return _review(context)
+        if len(messages) == 4:
+            assert 'reference_ids 只是标识符' in messages[-1]['content']
+            if reference_supports_question:
+                return _candidate(action='clarify')
+        return {**_candidate(), 'action': 'insufficient', 'parts': [],
+                'claimed_coverage': 'unknown', 'issues': ['初步判断资料不够'], 'evidence_refs': ['未使用']}
+
+    calls = _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == ('ready' if reference_supports_question else 'insufficient')
+    expected = [GENERATION_PURPOSE, GENERATION_PURPOSE]
+    if reference_supports_question:
+        expected.append(REVIEW_PURPOSE)
+    assert [config['module'] for config, _ in calls] == expected
+
+
+def test_keep_with_answer_in_parentheses_reviews_the_safe_stem(database, task, monkeypatch):
+    original = '为什么先确认幂等键再落库（否则重试会重复写入）'
+    database.execute('UPDATE question_version SET prompt=?,reference_text=? '
+                     'WHERE id=(SELECT question_version_id FROM task WHERE id=?)',
+                     (original, '先占有幂等键可降低重复写入风险。', task))
+    database.commit()
+    design = _prepared(database, task)
+
+    def responder(purpose, context, messages):
+        if purpose == REVIEW_PURPOSE:
+            assert context['learner_view']['questions'] == {'p1': '为什么先确认幂等键再落库？'}
+            assert 'reference_excerpt_options' not in context
+            return _review(context)
+        return {'format_version': 1, 'action': 'keep'}
+
+    calls = _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'ready'
+    assert [config['module'] for config, _ in calls] == [GENERATION_PURPOSE, REVIEW_PURPOSE]
+    assert '否则重试会重复写入' not in design_row(database, design)['public_json']
+
+
+def test_coverage_revision_does_not_turn_uncovered_points_into_extra_questions(database, task, monkeypatch):
+    design = _prepared(database, task)
+
+    def responder(purpose, context, messages):
+        if purpose == REVIEW_PURPOSE:
+            review = _review(context)
+            review.update(coverage='partial', uncovered_points=['参考不支持的额外考点'])
+            return review
+        candidate = _candidate(action='clarify')
+        if len(messages) == 4:
+            assert '只支持局部覆盖' in messages[-1]['content']
+            assert '参考不支持的额外考点' not in messages[-1]['content']
+            candidate.update(claimed_coverage='partial', scope_note='只练参考文字支持的内容')
+        return candidate
+
+    calls = _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'ready'
+    assert len(calls) == 4 and design_row(database, design)['coverage_status'] == 'partial'
+
+
+@pytest.mark.parametrize('clarification_safe', [True, False])
+def test_review_accepts_known_field_variants_without_exposing_unsafe_help(
+    database, task, monkeypatch, clarification_safe,
+):
+    design = _prepared(database, task)
+
+    def responder(purpose, context, messages):
+        if purpose == GENERATION_PURPOSE:
+            return _candidate(action='clarify')
+        review = _review(context)
+        part = review['parts'][0]
+        part['key'] = part.pop('part_key')
+        part['clarification_safe'] = clarification_safe
+        return review
+
+    _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'ready'
+    saved = design_row(database, design)
+    part = json.loads(saved['private_json'])['parts'][0]
+    assert part['clarification_safe'] is clarification_safe
+    assert 'clarification' not in json.loads(saved['public_json'])['parts'][0]
 
 
 @pytest.mark.parametrize('review_coverage', ['partial', 'full'])
@@ -322,24 +558,60 @@ def test_mixed_reference_uses_text_only_and_never_publishes_full_coverage(
     def responder(purpose, source, messages):
         assert source['reference_scope'] == 'text_only'
         if purpose == REVIEW_PURPOSE:
-            review = _review(source['candidate'])
+            review = _review(source)
             if review_coverage == 'partial':
                 review.update(coverage='partial', uncovered_points=['图示未纳入'])
             return review
         candidate = _candidate(action='clarify', title='GQA 和 MQA 的 KV 共享方式有什么不同？')
-        candidate.update(shared_context='', claimed_coverage='partial', scope_note='仅覆盖文字中的 KV 共享')
+        candidate.update(shared_context='', claimed_coverage=review_coverage, scope_note='')
         return candidate
 
     calls = _client(monkeypatch, responder)
     status = worker.run_design(database, design)
     saved = design_row(database, design)
-    if review_coverage == 'partial':
-        assert status == 'ready' and saved['coverage_status'] == 'partial'
-        assert '图示' not in json.loads(saved['public_json'])['parts'][0]['question']
-        assert len(calls) == 2
+    assert status == 'ready' and saved['coverage_status'] == 'partial'
+    assert '图示' not in json.loads(saved['public_json'])['parts'][0]['question']
+    assert json.loads(saved['public_json'])['scope_note'] == '仅覆盖冻结参考中的文字，不使用图示细节。'
+    state = read_design_state(database, task)
+    assert state['public']['scope_note'] == '本次练习只覆盖原题的一部分。'
+    assert state['output_hash'] == saved['output_hash']
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize('archived_text', [True, False])
+def test_sheet_reference_uses_only_the_frozen_text(database, task, monkeypatch, archived_text):
+    version = database.execute('SELECT question_version_id FROM task WHERE id=?', (task,)).fetchone()[0]
+    sheet = '参数,作用\nmax_depth,限制树深度'
+    reference = sheet if archived_text else '冻结参考未包含表格文字'
+    database.execute("UPDATE question_version SET prompt='GBDT 参数', reference_text=? WHERE id=?",
+                     (reference, version))
+    materials = [
+        {'kind': 'sheet', 'role': 'reference', 'status': 'complete', 'block_id': 'parameters', 'text': sheet},
+        {'kind': 'ordered_content', 'role': 'reference', 'status': 'complete',
+         'nodes': [{'kind': 'sheet', 'block_id': 'parameters'}]},
+    ]
+    database.execute('UPDATE version_resources SET reference_ids_json=?,materials_json=? WHERE version_id=?',
+                     (json.dumps(['parameters']), json.dumps(materials), version))
+    database.commit()
+
+    def responder(purpose, source, messages):
+        assert archived_text and source['reference'] == sheet
+        assert 'reference_ids' not in source and 'reference_scope' not in source
+        if purpose == REVIEW_PURPOSE:
+            return _review(source)
+        candidate = _candidate(action='clarify', title='GBDT 的 max_depth 参数有什么作用？')
+        candidate['parts'][0]['evidence_refs'] = ['parameters']
+        return candidate
+
+    calls = _client(monkeypatch, responder)
+    design = prepare_design(database, task)
+    if archived_text:
+        assert worker.run_design(database, design) == 'ready'
+        assert [config['module'] for config, _ in calls] == [GENERATION_PURPOSE, REVIEW_PURPOSE]
     else:
-        assert status == 'failed' and saved['public_json'] is None
-        assert len(calls) == 4
+        row = design_row(database, design)
+        assert row['status'] == 'skipped' and row['generation_job_id'] is None
+        assert row['error_code'] == 'source_unavailable' and not calls
 
 
 @pytest.mark.parametrize('problem', ['media', 'prompt_image', 'guide_missing', 'oversize'])
@@ -365,6 +637,45 @@ def test_unusable_input_is_skipped_before_model_work(database, task, monkeypatch
     assert database.execute('SELECT COUNT(*) FROM model_job').fetchone()[0] == 0
 
 
+@pytest.mark.parametrize('stage', ['generation', 'review', 'revision'])
+@pytest.mark.parametrize('connection_error', [False, True])
+def test_transient_failure_retries_only_the_same_stage(database, task, monkeypatch, stage, connection_error):
+    monkeypatch.setattr('app.plugins.assessment.theory_design_transport._CONNECT_RETRY_DELAYS', (0, 0))
+    design = _prepared(database, task)
+    attempted = []
+    retry_at = None
+
+    def responder(purpose, context, messages):
+        nonlocal retry_at
+        current = ('review' if purpose == REVIEW_PURPOSE
+                   else 'revision' if len(messages) == 4 else 'generation')
+        attempted.append(current)
+        if current == stage and retry_at is None:
+            retry_at = datetime.now(UTC) + timedelta(milliseconds=60)
+            if connection_error:
+                raise AgnesConnectionError('fixture connect failure')
+            raise AgnesRateLimitError('fixture short limit', retry_at)
+        if current == stage and not connection_error:
+            assert datetime.now(UTC) >= retry_at
+        if current == 'review':
+            return _review(context)
+        if stage == 'revision' and current == 'generation':
+            candidate = _candidate(action='clarify')
+            candidate['parts'][0]['answer_quotes'] = []
+            return candidate
+        return _candidate(action='clarify')
+
+    _client(monkeypatch, responder)
+    assert worker.run_design(database, design) == 'ready'
+    expected_stages = ['generation', 'revision', 'review'] if stage == 'revision' else ['generation', 'review']
+    retry_index = expected_stages.index(stage)
+    expected_stages.insert(retry_index, stage)
+    assert attempted == expected_stages
+    assert database.execute("SELECT COUNT(*) FROM model_job WHERE purpose=?", (REVIEW_PURPOSE,)).fetchone()[0] == 1
+    cooldown = database.execute("SELECT retry_at FROM provider_cooldown WHERE provider='agnes'").fetchone()
+    assert (cooldown[0] if cooldown else None) == (None if connection_error else retry_at.isoformat())
+
+
 @pytest.mark.parametrize('purpose_with_limit', [GENERATION_PURPOSE, REVIEW_PURPOSE])
 def test_rate_limit_holds_retries_and_preserves_original_job(database, task, monkeypatch, purpose_with_limit):
     design = _prepared(database, task)
@@ -373,7 +684,7 @@ def test_rate_limit_holds_retries_and_preserves_original_job(database, task, mon
     def responder(purpose, source, messages):
         if limit and purpose == purpose_with_limit:
             raise AgnesRateLimitError('secret diagnostic', datetime.now(UTC) + timedelta(minutes=10))
-        return _candidate() if purpose == GENERATION_PURPOSE else _review(source['candidate'])
+        return _candidate() if purpose == GENERATION_PURPOSE else _review(source)
 
     calls = _client(monkeypatch, responder)
     assert worker.run_design(database, design) == 'failed'
@@ -438,7 +749,7 @@ def test_new_lease_wins_after_expired_worker_returns(database, task, monkeypatch
     def responder(purpose, source, messages):
         nonlocal first
         if purpose == REVIEW_PURPOSE:
-            return _review(source['candidate'])
+            return _review(source)
         if not first:
             return _candidate(title='新执行者')
         first = False
@@ -460,14 +771,15 @@ def test_queue_capacity_preserves_intents_and_other_writes(database, monkeypatch
     monkeypatch.setenv('AGNES_API_KEY', 'synthetic-only')
     one, two, spare = _tasks(database, 3)
     first, second = _prepared(database, one), _prepared(database, two)
+    first_question = json.loads(_request(database, first)['input_json'])['question']
     monkeypatch.setattr(worker, 'MAX_SCHEDULED_DESIGNS', 1)
     entered, release = Event(), Event()
     caller = get_ident()
 
     def responder(purpose, source, messages):
         if purpose == REVIEW_PURPOSE:
-            return _review(source['candidate'])
-        if source['source_id'] == first:
+            return _review(source)
+        if source['question'] == first_question:
             assert get_ident() != caller
             entered.set()
             assert release.wait(timeout=10)
@@ -493,13 +805,14 @@ def test_queue_capacity_preserves_intents_and_other_writes(database, monkeypatch
 def test_four_designs_run_together_and_publish_without_waiting_for_the_whole_batch(database, monkeypatch):
     monkeypatch.setenv('AGNES_API_KEY', 'synthetic-only')
     ids = [_prepared(database, task_id) for task_id in _tasks(database, 5)]
+    by_question = {json.loads(_request(database, design_id)['input_json'])['question']: design_id for design_id in ids}
     entered = {design_id: Event() for design_id in ids}
     release = {design_id: Event() for design_id in ids}
 
     def responder(purpose, source, messages):
         if purpose == REVIEW_PURPOSE:
-            return _review(source['candidate'])
-        design_id = source['source_id']
+            return _review(source)
+        design_id = by_question[source['question']]
         entered[design_id].set()
         assert release[design_id].wait(timeout=15)
         return _candidate()
@@ -541,7 +854,7 @@ def test_queued_request_keeps_its_original_source_through_resync_and_runtime_res
     def answer(purpose, source, messages):
         assert source['question'] == original_prompt and source['reference'] == '原版本参考'
         assert original_prompt not in messages[0]['content']
-        return _candidate() if purpose == GENERATION_PURPOSE else _review(source['candidate'])
+        return _candidate() if purpose == GENERATION_PURPOSE else _review(source)
 
     calls = _client(monkeypatch, answer)
     assert worker.run_design(database, design) == 'ready' and len(calls) == 2

@@ -56,11 +56,16 @@ def configure_pages(templates):
                                 exclude_ids=[task['id'] for task in [*tasks, *legacy_tasks]])
         queued_tasks = [task for batch in queue for task in batch['tasks']]
         remaining = [task for task in [*queued_tasks, *tasks] if task['status'] in {'pending', 'in_progress'}]
-        next_practice = min(remaining, key=lambda task: (task['status'] != 'in_progress',
-            task['started_at'] or task['created_at'], task['id']), default=None)
         displayed_tasks = [*tasks, *legacy_tasks, *queued_tasks]
         contexts = daily_contexts(database, displayed_tasks)
         designs = card_designs(database, displayed_tasks)
+
+        def organizing(task):
+            return designs.get(task['id'], {}).get('pending', False)
+
+        next_practice = min(remaining, key=lambda task: (task['status'] != 'in_progress',
+            organizing(task), task['started_at'] or task['created_at'], task['id']), default=None)
+        organizing_theory = any(organizing(task) for task in base_tasks)
         base_counts = {kind: sum(task['question_type'] == kind for task in base_tasks) for kind in ('code', 'theory')}
         catalog = theory_catalog(database)
         saved_scope = json.loads(preference_plan['theory_scope_json'] or '{}') if preference_plan else {}
@@ -76,7 +81,7 @@ def configure_pages(templates):
             name="today/today.html",
             headers={'Cache-Control': 'no-store'},
             context=page_context(request, plans=plans, tasks=tasks, today=today,
-                                 base_tasks=base_tasks,
+                                 base_tasks=base_tasks, organizing_theory=organizing_theory,
                                  queue_batches=queue, queue_count=len(queued_tasks), pending_total=len(remaining),
                                  next_practice=next_practice,
                                  today_completed=activity_counts(database, today, today, 'daily').get(today.isoformat(), {}).get('total', 0),

@@ -20,7 +20,45 @@ function page(shared, session, fetch) {
   return context;
 }
 
+async function verifyBackgroundList() {
+  const pending = '[data-design-pending]';
+  const makeRow = taskId => {
+    const heading = {textContent: '原题'};
+    const status = {textContent: '正在整理问法'};
+    return {dataset:{taskId, designPending:''}, isConnected:true, heading, status,
+      querySelector:selector => selector === 'h3' ? heading : status};
+  };
+  const rows = [makeRow('ready'), makeRow('fallback')];
+  const waiting = () => rows.filter(row => 'designPending' in row.dataset);
+  const notice = {hidden:true, parentElement:{querySelector:() => waiting()[0]}};
+  const timers = [];
+  let finished = false;
+  const context = vm.createContext({
+    document:{hidden:false, querySelector:selector => selector === '[data-theory-background]'
+      ? notice : selector === pending ? waiting()[0] : {}, querySelectorAll:waiting, addEventListener() {}},
+    MutationObserver:class { observe() {} },
+    setTimeout:callback => timers.push(callback),
+    requestJSON:async url => !finished ? {status:'running'} : url.endsWith('/ready/theory-design')
+      ? {status:'ready', public:{parts:[{question:'整理后的问法'}]}}
+      : {status:'failed', error_code:'model_failed'},
+  });
+  vm.runInContext(source('theory_queue.js'), context);
+  assert.equal(notice.hidden, false);
+  await timers.shift()();
+  assert.equal(waiting().length, 2);
+  assert.equal(notice.hidden, false);
+  finished = true;
+  await timers.shift()();
+  assert.equal(rows[0].heading.textContent, '整理后的问法');
+  assert.equal(rows[1].heading.textContent, '原题');
+  assert.match(rows[1].status.textContent, /可按原题练习/);
+  assert.equal(waiting().length, 0);
+  assert.equal(notice.hidden, true);
+  assert.equal(timers.length, 0);
+}
+
 async function verify() {
+  await verifyBackgroundList();
   const shared = makeStorage();
   const requests = [];
   const respond = async (url, options) => {

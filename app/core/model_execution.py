@@ -90,13 +90,18 @@ def run_module_job(connection, module, target, request_key, client=None, context
             config = json.loads(request["config_json"])
             model = client or (client_factory or client_for_config)(config)
             messages = [{"role": "system", "content": config["system_prompt"]},
-                        {"role": "user", "content": request["input_json"]}]
+                        {"role": "user", "content": config.get("provider_input_json", request["input_json"])}]
             if hasattr(handler, 'check_execution'):
                 handler.check_execution(connection, json.loads(request['input_json']), config,
                                         job_id, execution_id, external=True)
             call_started = started_at()
-            reply = (model.complete(messages, max_tokens=config['max_tokens']) if hasattr(handler, 'raw_completion') and handler.raw_completion(config)
-                     else complete_json(model, messages, config['max_tokens']))
+            if hasattr(handler, 'complete_with_cooldown'):
+                reply = handler.complete_with_cooldown(connection, json.loads(request['input_json']),
+                                                       config, model, messages, job_id, execution_id)
+            elif hasattr(handler, 'raw_completion') and handler.raw_completion(config):
+                reply = model.complete(messages, max_tokens=config['max_tokens'])
+            else:
+                reply = complete_json(model, messages, config['max_tokens'])
             log_event(job_id, module, execution_id, "call", started=call_started, reply=reply)
             with transaction(connection):
                 update_model_request_owned(connection, job_id, execution_id,

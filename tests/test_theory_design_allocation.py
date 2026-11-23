@@ -83,17 +83,20 @@ def _models(monkeypatch, *, entered=None, release=None, fail=None, keep=False):
                      'reference_text': '变种参考资料'} for item in data['questions']
                 ]}
             elif self.purpose == GENERATION_PURPOSE:
+                if keep:
+                    return AgnesReply(json.dumps(keep, ensure_ascii=False), 'synthetic', None)
                 if entered:
                     entered.set()
                     assert release.wait(timeout=10)
                 if fail and fail[0]:
                     return AgnesReply('{', 'synthetic', None)
-                payload = {'format_version': 1, 'action': 'keep' if keep else 'clarify',
+                payload = {'format_version': 1, 'action': 'clarify',
                            'shared_context': '', 'scope_note': '', 'claimed_coverage': 'full',
-                           'issues': [], 'parts': [] if keep else [
+                           'issues': [], 'parts': [
                                {'key': 'p1', 'question': '澄清后的问题：' + data['question'], 'source_points': ['测试原考点'],
                                 'evidence_refs': [], 'clarification': '私有澄清',
-                                'hint': '私有提示', 'explanation': '私有讲解'}
+                                'hint': '私有提示', 'explanation': '私有讲解',
+                                'conditions': [], 'answer_quotes': [data['reference'].strip()[:20]]}
                            ]}
             else:
                 assert self.purpose == REVIEW_PURPOSE
@@ -101,15 +104,17 @@ def _models(monkeypatch, *, entered=None, release=None, fail=None, keep=False):
                            'parts': [{'part_key': 'p1', 'issues': [], 'clarity': 'pass',
                                       'question_answer_match': 'pass', 'source_support': 'pass',
                                       'factual_consistency': 'pass', 'no_answer_leak': 'pass',
-                                      'clarification_safe': 'pass'}]}
+                                      'clarification_safe': 'pass', 'conditions_preserved': 'pass',
+                                      'source_quotes': [data['reference'].strip()[:20]], 'answer_refs': [1]}]}
             return AgnesReply(json.dumps(payload, ensure_ascii=False), 'synthetic', None)
 
     monkeypatch.setattr(model_execution, 'client_for_config', Model)
     return calls
 
 
-def test_keep_uses_original_form_after_one_model_call(client_env, monkeypatch):
-    calls = _models(monkeypatch, keep=True)
+@pytest.mark.parametrize('fields', [{}, {'scope_note': '参考足以覆盖原题', 'parts': []}])
+def test_keep_uses_original_form_after_one_model_call(client_env, monkeypatch, fields):
+    calls = _models(monkeypatch, keep={'format_version': 1, 'action': 'keep', **fields})
     with TestClient(app) as client:
         _seed('theory', 1)
         result = client.post('/api/plans', headers=_headers('keep-original'), json=_daily()).json()
@@ -118,11 +123,32 @@ def test_keep_uses_original_form_after_one_model_call(client_env, monkeypatch):
         assert state['error_code'] == 'original_kept' and state['public'] is None and not state['can_retry']
         response = client.get(f'/practice/{task}')
         assert response.status_code == 200 and 'id="answer"' in response.text
+        assert '参考足以覆盖原题' not in response.text
         assert 'id="theory-design"' not in response.text and 'id="theory-original"' not in response.text
         assert client.post(f'/api/tasks/{task}/attempts', headers=HEADERS,
                            json={'entry_mode': 'daily', 'started_at': NOW.isoformat()}).status_code == 200
         assert _status(client, task)['presentation'] == 'original'
         assert calls == [GENERATION_PURPOSE]
+
+
+def test_original_with_answer_is_collapsed_even_when_model_attempt_fails(client_env, monkeypatch):
+    original = '为什么先确认幂等键再落库（否则重试会重复写入）'
+    _models(monkeypatch, keep={'format_version': 1, 'action': 'keep'})
+    with TestClient(app) as client:
+        _seed('theory', 1)
+        with closing(connect_database(app.state.database_path)) as database:
+            database.execute('UPDATE question_version SET prompt=?', (original,))
+            database.commit()
+        response = client.post('/api/plans', headers=_headers('fold-original-answer'), json=_daily())
+        task, = response.json()['task_ids']
+        _until_status(client, task, 'failed')
+        homepage = client.get('/').text
+        assert '为什么先确认幂等键再落库' in homepage and '否则重试会重复写入' not in homepage
+        page = client.get(f'/practice/{task}').text
+        details = page.split('<details id="theory-original"', 1)[1].split('</details>', 1)[0]
+        opening, content = details.split('>', 1)
+        assert 'open' not in opening and '否则重试会重复写入' not in content.split('</summary>', 1)[0]
+        assert original in content
 
 
 def test_mixed_daily_confirmation_keeps_receipt_and_allows_code_while_theory_runs(client_env, monkeypatch):
@@ -154,8 +180,15 @@ def test_mixed_daily_confirmation_keeps_receipt_and_allows_code_while_theory_run
                 ids = dict(database.execute('SELECT q.question_type,t.id FROM task t JOIN question q ON q.id=t.question_id'))
                 assert database.execute('SELECT COUNT(*) FROM theory_task_design').fetchone()[0] == 1
                 assert database.execute('SELECT COUNT(*) FROM model_job').fetchone()[0] == 1
+                database.execute('UPDATE task SET created_at=? WHERE id=?', ('2000-01-01T00:00:00+00:00', ids['theory']))
+                database.commit()
             assert _status(client, ids['code'])['status'] == 'original'
             assert _status(client, ids['theory'])['public'] is None
+            homepage = client.get('/').text
+            focus = homepage.split('id="plan-progress"', 1)[1].split('</section>', 1)[0]
+            assert f'/practice/{ids["code"]}' in focus
+            assert '八股问法正在后台整理' in homepage
+            assert 'data-design-pending' in homepage
             stamp = '2026-11-11T13:00:00+00:00'
             assert client.post(f'/api/tasks/{ids["code"]}/attempts', headers=HEADERS,
                                json={'entry_mode': 'daily', 'started_at': stamp}).status_code == 200
@@ -165,6 +198,7 @@ def test_mixed_daily_confirmation_keeps_receipt_and_allows_code_while_theory_run
         finally:
             release.set()
         ready = _until_status(client, ids['theory'], 'ready')
+        assert 'data-theory-background role="status" hidden>' in client.get('/').text
         assert len(confirmed) == 1
         assert '私有' not in json.dumps(ready, ensure_ascii=False)
         assert set(ready['public']['parts'][0]) == {'key', 'question'}
@@ -242,14 +276,14 @@ def test_restart_and_retry_reuse_the_frozen_job_even_if_first_retry_fails(client
         assert _retry(client, task, 'different-design', 'stale-retry').status_code == 409
         assert _retry(client, task, design, 'first-retry').status_code == 200
         _until_status(client, task, 'failed')
-        assert calls == [GENERATION_PURPOSE]
+        assert calls == [GENERATION_PURPOSE] * 2
         assert _retry(client, task, design, 'first-retry').json()['status'] == 'failed'
-        assert calls == [GENERATION_PURPOSE]
+        assert calls == [GENERATION_PURPOSE] * 2
         fail[0] = False
         assert _retry(client, task, design, 'new-retry').status_code == 200
         ready = _until_status(client, task, 'ready')
         assert _retry(client, task, design, 'new-retry').json() == ready
-        assert calls == [GENERATION_PURPOSE, GENERATION_PURPOSE, REVIEW_PURPOSE]
+        assert calls == [GENERATION_PURPOSE] * 3 + [REVIEW_PURPOSE]
         with closing(connect_database(app.state.database_path)) as database:
             assert database.execute('SELECT COUNT(*) FROM task').fetchone()[0] == 1
             assert database.execute('SELECT COUNT(*) FROM model_job WHERE purpose=?',
@@ -316,6 +350,8 @@ def test_postcommit_dispatch_failure_is_recoverable_without_reallocating(client_
             state = _status(client, task)
             assert state['status'] == 'queued' and state['error_code'] == 'dispatch_failed'
             assert state['can_retry'] and not calls
+            homepage = client.get('/').text
+            assert '问法整理未完成 · 可按原题练习' in homepage and 'data-design-pending' not in homepage
         assert _retry(client, task, state['design_id'], 'dispatch-recovery').status_code == 200
         _until_status(client, task, 'ready')
         assert client.post('/api/plans', headers=_headers('dispatch-failure'), json=_daily()).json() == response.json()

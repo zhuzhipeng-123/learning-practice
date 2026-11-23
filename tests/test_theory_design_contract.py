@@ -5,6 +5,7 @@ import pytest
 from app.learning.theory_design_answers import MAX_ANSWER_LENGTH, validate_progress
 from app.learning.theory_design_contract import (
     TheoryDesignError,
+    assemble_wording,
     review_candidate,
     validate_candidate,
 )
@@ -93,6 +94,154 @@ def test_bare_chinese_topic_needs_wording_but_a_clear_question_can_be_kept():
         validate_candidate(keep, original_question='各种注意力头', reference_ids=set(), text_only=True)
     assert validate_candidate(keep, original_question='各种注意力头各有什么特点',
                               reference_ids=set(), text_only=True).action == 'keep'
+
+
+@pytest.mark.parametrize('title', ['多模态', '温度参数', '幂等重试', 'GBDT比较重要的参数', '精确率和召回率'])
+def test_keep_rejects_short_topic_without_an_answering_task(title):
+    keep = {**_candidate('keep'), 'parts': []}
+    with pytest.raises(TheoryDesignError, match='没有明确作答任务'):
+        validate_candidate(keep, original_question=title, reference_ids=set())
+
+
+@pytest.mark.parametrize('title', ['GQA 和 MQA 的区别', '幂等重试的条件', '缓存淘汰原理', '解释温度参数'])
+def test_short_title_with_a_task_can_be_kept(title):
+    keep = {**_candidate('keep'), 'parts': []}
+    assert validate_candidate(keep, original_question=title, reference_ids=set()).action == 'keep'
+
+
+@pytest.mark.parametrize(('condition', 'quote', 'background', 'message'), [
+    ('fail', '只有同一个键和相同请求才能复用原回执', '', '关键作答条件'),
+    ('pass', '来源没有这句', '', '冻结参考'),
+    ('pass', '只有同一个键和相同请求才能复用原回执', '只有同一个键和相同请求才能复用原回执', '学习者可见'),
+])
+def test_evidence_review_rejects_lost_conditions_missing_evidence_and_visible_answers(
+    condition, quote, background, message,
+):
+    candidate = _candidate('clarify')
+    candidate['shared_context'] = background
+    candidate = _validate(candidate)
+    review = _review('p1')
+    review['parts'][0].update(conditions_preserved=condition, source_quotes=[quote])
+    context = {'question': '幂等重试', 'reference': '只有同一个键和相同请求才能复用原回执。', 'evidence_review': True}
+    with pytest.raises(TheoryDesignError, match=message):
+        review_candidate(candidate, review, context=context)
+
+
+def test_structured_wording_applies_source_backed_conditions_to_the_whole_question():
+    candidate = _candidate('clarify')
+    candidate['shared_context'] = '两类情况的答案都已写在前言'
+    candidate['parts'][0].update(
+        question='相同请求与内容变化的请求应如何处理？',
+        conditions=[{'text': '同一用户使用同一个幂等键', 'source_quote': '同一用户使用同一个幂等键'}],
+        answer_quotes=['相同内容复用原回执', '不同内容返回冲突'],
+        explanation='先做一次查询即可保证并发幂等',
+    )
+    context = {'structured_wording': True,
+               'reference': '同一用户使用同一个幂等键时，相同内容复用原回执；不同内容返回冲突。'}
+    projected = assemble_wording(_validate(candidate), context)
+    part = projected.parts[0]
+    assert part.question.startswith('作答条件：同一用户使用同一个幂等键。\n')
+    assert part.explanation.endswith('1. 相同内容复用原回执\n2. 不同内容返回冲突')
+    assert '查询' not in part.explanation and projected.shared_context == ''
+    candidate['parts'][0]['answer_quotes'] = ['先查就一定不会重复写入']
+    with pytest.raises(TheoryDesignError, match='冻结参考'):
+        assemble_wording(_validate(candidate), context)
+
+
+@pytest.mark.parametrize(('question', 'condition', 'message'), [
+    ('检索有时查不到资料，为什么会这样？', None, '没有解释原因'),
+    ('发生漏召时没有查到关键证据。这个问题是什么？', None, '独立背景句'),
+    ('K/V 头如何共享？按 KV 缓存体积排序。', None, '多个作答任务'),
+    ('RAG 会遇到哪些问题，以及两项评估有何区别？', None, '多个作答任务'),
+    ('请求内容不同时结果是什么？', '请求内容相同', '作答条件与其他分支冲突'),
+    ('图文模型有两大类技术路线，请分别解释其适用任务。', None, '完整分类'),
+])
+def test_structured_wording_rejects_unsupported_or_conflicting_questions(question, condition, message):
+    candidate = _candidate('clarify')
+    reference = '检索有时查不到相关资料。请求内容相同。'
+    candidate['parts'][0].update(
+        question=question,
+        answer_quotes=['检索有时查不到相关资料'],
+        conditions=[{'text': condition, 'source_quote': condition}] if condition else [],
+    )
+    with pytest.raises(TheoryDesignError, match=message):
+        assemble_wording(_validate(candidate), {'structured_wording': True, 'reference': reference})
+
+
+@pytest.mark.parametrize(('wording', 'missing'), [
+    ('服务器持有幂等键时，对相同请求内容与不同请求内容分别如何响应？', '同一个幂等键'),
+    ('两次使用同一个幂等键时，相同请求内容和不同请求内容会怎样？', '同一用户'),
+    ('同一用户使用同一个幂等键时，相同请求内容和不同请求内容会怎样？', ''),
+])
+def test_idempotent_retry_compares_payloads_under_frozen_identity_scope(wording, missing):
+    reference = '使用幂等键时同一用户的相同请求内容复用原结果；同一键提交不同内容时返回冲突。'
+    candidate = _candidate('clarify')
+    candidate['parts'][0].update(question=wording, answer_quotes=[reference], conditions=[])
+    context = {'structured_wording': True, 'reference': reference, 'question': '幂等重试'}
+    if missing:
+        with pytest.raises(TheoryDesignError, match=missing):
+            assemble_wording(_validate(candidate), context)
+    else:
+        assert assemble_wording(_validate(candidate), context).parts[0].question == wording
+
+
+def test_asking_for_an_unnamed_method_cannot_give_its_mechanism_in_the_question():
+    candidate = _candidate('clarify')
+    reference = '另一类做法把图像特征投影为视觉 token，交给自回归语言模型。'
+    candidate['parts'][0].update(
+        question='哪种多模态方法将图像特征投影为视觉 token 后交给自回归语言模型？',
+        answer_quotes=[reference], conditions=[],
+    )
+    with pytest.raises(TheoryDesignError, match='题干已描述'):
+        assemble_wording(_validate(candidate), {'structured_wording': True, 'reference': reference})
+
+
+def test_retrieval_or_queue_detail_cannot_restate_a_given_method():
+    candidate = _candidate('clarify')
+    reference = '其次以业务键去重，以防至少一次投递产生重复消费。'
+    candidate['parts'][0].update(
+        question='在至少一次投递中，如何利用业务键去重机制防止消息重复消费？',
+        answer_quotes=[reference], conditions=[],
+    )
+    with pytest.raises(TheoryDesignError, match='没有说明其实现细节'):
+        assemble_wording(_validate(candidate), {'structured_wording': True, 'reference': reference})
+
+
+def test_scoped_split_keeps_questions_with_substantive_answer_evidence():
+    candidate = _candidate()
+    candidate['parts'][0].update(
+        question='评估检索命中与回答可验证性有何区别？',
+        conditions=[], answer_quotes=['评估检索命中与回答可验证性是不同任务。'],
+    )
+    candidate['parts'][1].update(
+        question='检索阶段会遇到什么问题？',
+        conditions=[], answer_quotes=['检索可能漏掉证据。'],
+    )
+    result = assemble_wording(_validate(candidate), {
+        'structured_wording': True, 'design_context_version': 2, 'question': 'RAG 的问题',
+        'reference': '检索可能漏掉证据。评估检索命中与回答可验证性是不同任务。',
+    })
+    assert result.action == 'clarify' and result.claimed_coverage == 'partial'
+    assert [(part.key, part.question) for part in result.parts] == [('p1', '检索阶段会遇到什么问题？')]
+
+
+def test_structured_wording_restores_a_near_verbatim_excerpt_from_the_source():
+    candidate = _candidate('clarify')
+    candidate['parts'][0].update(conditions=[], answer_quotes=['系统尽量保持等值条目的原始相对排序关系'])
+    source = '排序结果尽量保持等值条目的原始相对排序关系。'
+    context = {'structured_wording': True, 'reference': source}
+    result = assemble_wording(_validate(candidate), context)
+    assert result.parts[0].answer_quotes == [source]
+    assert '系统尽量' not in result.parts[0].explanation
+
+
+def test_verified_short_topic_can_only_count_as_partial_practice():
+    candidate = _validate(_candidate('clarify'))
+    review = _review('p1')
+    review['parts'][0].update(conditions_preserved='pass', source_quotes=['共有两种架构'])
+    context = {'question': '多模态', 'reference': '共有两种架构。', 'evidence_review': True}
+    assert review_candidate(candidate, review, context=context).coverage == 'partial'
+    assert review_candidate(candidate, review).coverage == 'full'
 
 
 def test_mixed_text_can_support_splitting_without_claiming_full_coverage():

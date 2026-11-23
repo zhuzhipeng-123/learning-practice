@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from app.config import agnes_base_url, agnes_default_model
+from app.config import DEFAULT_AGNES_MODEL, agnes_base_url, agnes_default_model
 
 DEFAULT_RETRY_DELAY = timedelta(seconds=60)
 
@@ -49,11 +49,15 @@ class AgnesResponseError(AgnesError):
     """Agnes returned a malformed or unsuccessful response."""
 
 
+class AgnesConnectionError(AgnesResponseError):
+    """The connection could not be established, before sending the request."""
+
+
 @dataclass(frozen=True)
 class AgnesSettings:
     base_url: str
     api_key: str = field(repr=False)
-    model: str = "agnes-2.5-flash"
+    model: str = DEFAULT_AGNES_MODEL
     connect_timeout: float = 10
     read_timeout: float = 90
 
@@ -116,6 +120,8 @@ class AgnesClient:
                 json=payload,
                 timeout=timeout,
             )
+        except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+            raise AgnesConnectionError(f'模型连接失败：{type(error).__name__}') from error
         except httpx.HTTPError as error:
             if isinstance(error, httpx.ReadTimeout):
                 raise AgnesResponseError('模型响应超时，已保存的内容仍保留，请稍后重试') from error

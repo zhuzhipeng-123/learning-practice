@@ -18,8 +18,10 @@
         status.textContent = '本次沿用原题作答';
       } else if (state.error_code === 'original_kept') {
         status.textContent = '模型已检查 · 保留原题';
-      } else if (state.can_retry || state.retry_at) {
-        status.textContent = '整理暂未完成 · 打开后查看';
+      } else if (['failed', 'interrupted', 'cancelled'].includes(state.status) || (state.status === 'queued' && state.error_code)) {
+        status.textContent = '问法整理未完成 · 可按原题练习';
+      } else if (state.error_code === 'source_unavailable') {
+        status.textContent = '参考材料暂不支持整理 · 可按原题练习';
       } else {
         status.textContent = '暂按原题作答';
       }
@@ -31,6 +33,8 @@
   }
 
   function schedule() {
+    const notice = document.querySelector('[data-theory-background]');
+    if (notice) notice.hidden = !notice.parentElement.querySelector(selector);
     if (timer != null || refreshing || document.hidden || !document.querySelector(selector)) return;
     timer = setTimeout(async () => {
       timer = null;

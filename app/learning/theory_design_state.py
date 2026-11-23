@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from app.core.idempotency import _load_idempotent, _save_idempotent
 from app.core.llm_config import agnes_configured
-from app.learning.theory_design_contract import topic_question
+from app.learning.theory_design_contract import question_before_answer, topic_question
 from app.learning.theory_design_dispatch import design_worker
 from app.learning.theory_design_timing import TIMEOUT_CODE, TIMEOUT_MESSAGE, design_wait_ms
 from app.storage.transactions import atomic
@@ -46,7 +46,7 @@ def _public_design(row):
         return None
     value = json.loads(row['public_json'])
     return {'format_version': value['format_version'], 'shared_context': value['shared_context'],
-            'scope_note': value['scope_note'],
+            'scope_note': '本次练习只覆盖原题的一部分。' if row['coverage_status'] == 'partial' else '',
             'parts': [{'key': part['key'], 'question': part['question']} for part in value['parts']]}
 
 
@@ -62,21 +62,25 @@ def card_designs(connection, tasks):
     cards = {}
     for row in _task_designs(connection, list(active)):
         public = _public_design(row)
-        fallback = topic_question(active[row['task_id']]['prompt'])
+        prompt = active[row['task_id']]['prompt']
+        fallback = topic_question(prompt) or question_before_answer(prompt)
         status = row['status']
         if design_wait_ms(row) == 0:
             status = 'failed'
+        waiting = status in {'queued', 'running'} and not row['error_code']
         if row['presentation'] == 'original':
             message = '本次沿用原题作答'
         elif public:
             count = len(public['parts'])
             message = f'已整理 · {count} 个小问' if count > 1 else '已整理'
-        elif status in {'queued', 'running'}:
+        elif waiting:
             message = '正在整理问法'
-        elif status in {'failed', 'interrupted', 'cancelled'}:
-            message = '整理暂未完成，可打开重试'
+        elif status in {'failed', 'interrupted', 'cancelled'} or (status == 'queued' and row['error_code']):
+            message = '问法整理未完成 · 可按原题练习'
         elif row['error_code'] == 'original_kept':
             message = '模型已检查 · 保留原题'
+        elif row['error_code'] == 'source_unavailable':
+            message = '参考材料暂不支持整理 · 可按原题练习'
         elif status in {'skipped', 'insufficient'}:
             message = '暂按原题作答'
         else:
@@ -85,7 +89,7 @@ def card_designs(connection, tasks):
             cards[row['task_id']] = {
                 'question': public['parts'][0]['question'] if public else fallback,
                 'status': message,
-                'pending': not row['presentation'] and status in {'queued', 'running'},
+                'pending': not row['presentation'] and waiting,
             }
     return cards
 

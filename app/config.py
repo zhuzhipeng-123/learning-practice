@@ -9,7 +9,7 @@ DOTENV_PATH = PROJECT_ROOT / ".env"
 
 DEFAULT_TIMEZONE = "Asia/Shanghai"
 DEFAULT_AGNES_BASE_URL = "https://apihub.agnes-ai.com/v1"
-DEFAULT_AGNES_MODEL = "agnes-2.5-flash"
+DEFAULT_AGNES_MODEL = "agnes-3.0-flash"
 
 
 def project_path_from_env(name: str, default: Path) -> Path:

@@ -31,8 +31,10 @@ from app.core.model_definitions import (
 )
 from app.learning.theory_design_guide import (
     DESIGN_PURPOSES,
+    SCOPED_DESIGN_CONTEXT,
     DesignGuide,
     attach_design_guide,
+    design_model_input,
     load_design_guide,
     require_design_budget,
 )
@@ -125,6 +127,11 @@ def client_for_config(config):
 
 
 def _insert_request(connection, job_id, module, user_input, config):
+    if module in DESIGN_PURPOSES:
+        outbound = design_model_input(module, user_input)
+        require_design_budget(config['system_prompt'], outbound)
+        if outbound is not user_input:
+            config = {**config, 'provider_input_json': json.dumps(outbound, ensure_ascii=False)}
     prompt_hash = hashlib.sha256(config["system_prompt"].encode()).hexdigest()
     raw_input = json.dumps(user_input, ensure_ascii=False)
     require_input_budget(user_input)
@@ -144,7 +151,6 @@ def freeze_request(connection, job_id, module, user_input, config_override=None,
         if module == 'theory_design_review':
             if design_guide is None or DesignGuide.from_config(config_override) != design_guide:
                 raise ModelInputError('核对需要与原生成请求一致的规范快照')
-            require_design_budget(config_override['system_prompt'], user_input)
             return _insert_request(connection, job_id, module, user_input, config_override)
         if module != 'question_quality':
             raise ValueError('frozen config override is only supported for question quality')
@@ -156,7 +162,10 @@ def freeze_request(connection, job_id, module, user_input, config_override=None,
     if module == 'interview_feedback' and user_input.get('feedback_format'):
         config['feedback_format'] = user_input['feedback_format']
     definition, _ = _module_definition(connection, module)
-    config["system_prompt"] = BOUNDARY + "\n" + config["prompt"] + "\n" + definition["contract"]
+    scoped_design = module in DESIGN_PURPOSES and user_input.get('design_context_version') == SCOPED_DESIGN_CONTEXT
+    config["system_prompt"] = BOUNDARY + "\n" + config["prompt"]
+    if not scoped_design:
+        config["system_prompt"] += "\n" + definition["contract"]
     if module == 'question_quality':
         config['generation_provenance'] = {key: user_input.get(key) for key in ('generation_job_id', 'revision_instruction')}
         user_input = {key: value for key, value in user_input.items() if key not in config['generation_provenance']}
@@ -173,5 +182,5 @@ def freeze_request(connection, job_id, module, user_input, config_override=None,
     if module in DESIGN_PURPOSES:
         if module == 'theory_design_review' and design_guide is None:
             raise ModelInputError('核对需要本次生成请求的规范快照')
-        config = attach_design_guide(config, user_input, design_guide or load_design_guide())
+        config = attach_design_guide(config, user_input, design_guide or load_design_guide(), purpose=module)
     return _insert_request(connection, job_id, module, user_input, config)

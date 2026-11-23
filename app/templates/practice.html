@@ -13,11 +13,14 @@
   {% elif topic_question %}
     <p id="theory-topic-question">{{ topic_question }}</p>
   {% endif %}
-  {% if theory_design or topic_question %}<div id="theory-original"{% if saved_questions or topic_question %} class="theory-original-guided"{% endif %}>
+  {% if question_before_answer %}
+  <details id="theory-original" class="practice-options{% if saved_questions %} theory-original-guided{% endif %}">
+    <summary>{{ question_before_answer }} <span class="muted">展开原题（含答案）</span></summary>
+  {% elif theory_design or topic_question %}<div id="theory-original"{% if saved_questions or topic_question %} class="theory-original-guided"{% endif %}>
     <span class="theory-original-label">原题</span>
   {% endif %}
   <div id="question-content" class="prose question-content" style="white-space:pre-wrap">{{ task.prompt }}</div>
-  {% if theory_design or topic_question %}</div>{% endif %}
+  {% if question_before_answer %}</details>{% elif theory_design or topic_question %}</div>{% endif %}
   {{ previous_note(task, prior_note) }}
   {% if record and record.note and record.note.strip() %}<div class="practice-options"><button id="show-saved" data-attempt-id="{{ record.id }}">查看本次备注（记录提示曝光）</button><p id="saved-note" class="previous-note-content" role="status" hidden></p></div>{% endif %}
   {% if task.question_version_id != task.current_version_id %}<p class="notice">题库已有新版本；本次仍按安排时的内容练习，历史答案与复习依据保持原样。<a href="/questions/{{ task.question_id }}/history">查看版本记录</a></p>{% endif %}

@@ -4,6 +4,8 @@ import json
 from app.learning.materials import material_closure
 from app.learning.reference_corrections import get_correction
 from app.learning.reference_state import verification
+from app.learning.theory_design_contract import reference_excerpt_options
+from app.learning.theory_design_guide import SCOPED_DESIGN_CONTEXT
 
 TEXT_MATERIAL = {'text', 'code', 'ordered_content'}
 
@@ -22,6 +24,7 @@ def _text_resources(row):
             raise ValueError('invalid material list')
         records = list(material_closure(materials))
         reference_media = set()
+        reference_sheets = set()
         for item in records:
             kind = item.get('kind')
             if item.get('status') != 'complete':
@@ -30,6 +33,12 @@ def _text_resources(row):
                 isinstance(item.get(field), str) and item[field] for field in ('block_id', 'path', 'sha256')
             ):
                 reference_media.add(item['block_id'])
+            elif kind == 'sheet' and item.get('role') == 'reference':
+                key, text = item.get('block_id'), item.get('text')
+                if not (isinstance(key, str) and key and isinstance(text, str) and text.strip()
+                        and text.strip() in row['reference_text']):
+                    raise DesignSourceUnavailable('电子表格缺少可用的冻结文字，保留原题')
+                reference_sheets.add(key)
             elif kind not in TEXT_MATERIAL:
                 raise DesignSourceUnavailable('本题有需要读取的非文本素材或资料缺口，保留原题')
         for item in records:
@@ -38,7 +47,9 @@ def _text_resources(row):
                 if not isinstance(nodes, list) or any(not isinstance(node, dict) or
                     not ((node.get('kind') in {'text', 'code'} and isinstance(node.get('text'), str))
                          or (node.get('kind') == 'media' and item.get('role') == 'reference'
-                             and node.get('block_id') in reference_media))
+                             and node.get('block_id') in reference_media)
+                         or (node.get('kind') == 'sheet' and item.get('role') == 'reference'
+                             and node.get('block_id') in reference_sheets))
                     for node in nodes):
                     raise DesignSourceUnavailable('本题的内容顺序包含非文本素材或资料缺口，保留原题')
     except DesignSourceUnavailable:
@@ -68,9 +79,13 @@ def frozen_design_context(connection, task_id, design_id):
     correction = get_correction(connection, version)
     if correction:
         ids = [*ids, correction['id']]
-    return {
+    context = {
         'source_id': design_id, 'question_version_id': version, 'question': row['prompt'],
         'category_path': row['category_path'], 'reference': row['reference_text'],
-        'reference_ids': ids, 'reference_correction': correction,
+        'reference_ids': ids, 'reference_correction': correction, 'evidence_review': True, 'structured_wording': True,
+        'design_context_version': SCOPED_DESIGN_CONTEXT,
         **({'reference_scope': 'text_only'} if has_images else {}),
     }
+    if excerpts := reference_excerpt_options(context):
+        context['reference_excerpt_options'] = excerpts
+    return context

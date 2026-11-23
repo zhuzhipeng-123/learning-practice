@@ -42,6 +42,13 @@ def create_job(connection, job_id, business_key, purpose, now):
                        "VALUES (?,?,?,'pending',0,?,?,?)", (job_id, business_key, purpose, now, now, owner))
 
 
+def remember_provider_cooldown(connection, provider, retry_at):
+    connection.execute(
+        "INSERT INTO provider_cooldown VALUES (?,?) ON CONFLICT(provider) "
+        "DO UPDATE SET retry_at=MAX(retry_at,excluded.retry_at)", (provider, retry_at.isoformat()),
+    )
+
+
 def fail_job(connection, job_id, execution_id, error):
     assert_execution_available(connection, execution_id)
     safe = str(error) if isinstance(error, (AgnesError, EvaluationValidationError, ModelJobError, ModelJSONError)) else '模型请求未完成，请按原设置重试；若反复失败，请检查模型服务或稍后再试。'
@@ -58,8 +65,7 @@ def fail_job(connection, job_id, execution_id, error):
         if changed and retry_at:
             request = connection.execute("SELECT config_json FROM model_request WHERE job_id=?", (job_id,)).fetchone()
             provider = json.loads(request[0])["provider"]
-            connection.execute("INSERT INTO provider_cooldown VALUES (?,?) ON CONFLICT(provider) "
-                               "DO UPDATE SET retry_at=MAX(retry_at,excluded.retry_at)", (provider, retry_at.isoformat()))
+            remember_provider_cooldown(connection, provider, retry_at)
     return ModelJobError(safe, retry_at, in_progress=getattr(error, 'in_progress', False))
 
 
@@ -91,7 +97,7 @@ def _claim_job(connection: sqlite3.Connection, job_id: str, context_loader=None,
         context = (context_loader or handler.load_job)(connection, job_id)
         provider = json.loads(context["request"]["config_json"])["provider"]
         cooldown = connection.execute("SELECT retry_at FROM provider_cooldown WHERE provider=?", (provider,)).fetchone()
-        if cooldown and datetime.fromisoformat(cooldown[0]) > now:
+        if cooldown and datetime.fromisoformat(cooldown[0]) > now and not hasattr(handler, "complete_with_cooldown"):
             deadline = datetime.fromisoformat(cooldown[0])
             raise ModelJobError(f"{provider} 正在限流，请在 {deadline.astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')} 后重试", deadline)
         context["execution_id"] = new_id("execution")

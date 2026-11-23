@@ -22,18 +22,22 @@ def test_client_parses_valid_reply(monkeypatch: pytest.MonkeyPatch) -> None:
     response = httpx.Response(
         200,
         json={
-            "model": "agnes-2.5-flash",
+            "model": "agnes-3.0-flash-angel",
             "choices": [{"message": {"content": "OK"}}],
             "usage": {"total_tokens": 3},
         },
     )
-    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: response)
+    def post(url, *, json, **kwargs):
+        assert json["model"] == "agnes-3.0-flash"
+        return response
+
+    monkeypatch.setattr(httpx, "post", post)
     client = AgnesClient(AgnesSettings("https://example.test/v1", "secret"))
 
     reply = client.complete([{"role": "user", "content": "test"}])
 
     assert reply.content == "OK"
-    assert reply.model == "agnes-2.5-flash"
+    assert reply.model == "agnes-3.0-flash-angel"
 
 
 @pytest.mark.parametrize(

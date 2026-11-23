@@ -25,6 +25,10 @@ class DesignWordingCorrection(DesignRejected):
     """An invalid wording decision that can use the one permitted revision."""
 
 
+class DesignQuestionFitCorrection(DesignWordingCorrection):
+    """A candidate can be rewritten as a single question within the same budget."""
+
+
 def design_row(connection, design_id):
     return connection.execute(
         'SELECT d.*,t.status AS task_status,j.status AS job_status,j.result_id,'
@@ -52,7 +56,7 @@ def execution_deadline(connection, request):
     return design_deadline(row['updated_at'])
 
 
-def check_lease(connection, job_id, execution_id, *, provider=None):
+def check_lease(connection, job_id, execution_id):
     assert_job_owner(connection, job_id, execution_id)
     now = datetime.now(UTC)
     lease = connection.execute(
@@ -61,11 +65,6 @@ def check_lease(connection, job_id, execution_id, *, provider=None):
     ).fetchone()
     if not lease or datetime.fromisoformat(lease[0]) <= now:
         raise DesignRejected('本次执行权已过期，迟到结果未采用')
-    if provider:
-        row = connection.execute('SELECT retry_at FROM provider_cooldown WHERE provider=?',
-                                 (provider,)).fetchone()
-        if row and datetime.fromisoformat(row[0]) > now:
-            raise ModelJobError('模型服务暂时限流', datetime.fromisoformat(row[0]))
 
 
 def response_digest(text):

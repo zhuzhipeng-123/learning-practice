@@ -151,7 +151,7 @@ requires an actionable question. Decide necessity and evidence scope before
 drafting a change. Mixed reference text and completed images allow
 text-supported wording with partial coverage. Prompt images and incomplete
 material still block text-based generation. A count mismatch can use the existing single
-revision within the same deadline. Review finding fields contain blocking issues
+revision within the same deadline. Connection establishment failures can retry the same step twice. Review finding fields contain blocking issues
 only, and a revision still requires a complete explanation for each question.
 
 ## Execution and verification
@@ -197,10 +197,72 @@ as of November 14, after backup, restored-copy rehearsal and verified migration.
 It stores progress in schema 33 and checks part revisions against the archived
 SQLite snapshot. Confirmed daily and free original theory allocations freeze
 requests with the allocation, then enqueue them after commit. Up to four
-questions run concurrently. Each question has one three-minute budget across
+questions run concurrently. Real Agnes calls for theory design have two in-flight
+slots and staggered starts. A 429 shares the provider cooldown and may resume
+the same call once within the original three-minute budget. When an unstarted theory question is still organizing,
+the Today page prefers available practice and displays the background status.
+A keep decision uses the original form even if the output includes unused notes.
+Invalid candidate fields and unknown reference IDs can use the existing bounded
+revision. The revised wording still has to pass independent review. In the
+review response only, `key` may stand for `part_key`, and boolean clarification
+safety maps to pass or fail. Review the learner-visible question and shared context
+for answer leaks. While answering, show a fixed partial-coverage notice and keep
+the model's scope note in the frozen record. An initial insufficient result gets
+one reconsideration from the frozen source within the existing revision budget.
+An original question with an explicit parenthetical answer displays its stem first
+and preserves the complete original under an expand control. When a keep response
+would expose a recognized parenthetical answer and the reference is short, the
+application submits the safe stem and source to the independent reviewer.
+A partial practice question is valid when the frozen source supports at least one
+concrete learning objective. Clarify an original question that supplies its answer.
+Embedded reference Sheets can be used when their complete archived text is
+already included in the frozen reference text. Each question has one three-minute budget across
 queuing, generation, review, and repair. The original stays playable at expiry,
 and late output cannot publish. Keep the bounded queue and independent review
-per changed candidate. Split only when useful, with two to eight parts per
+per changed candidate. New requests require literal frozen-source excerpts for each
+answer and a separate condition-preservation check. New wording requests
+keep the answer excerpts and question conditions as separate fields. The
+application assembles the actual question from these conditions and has it
+reviewed with exactly the source excerpts that will be shown as guidance.
+An answer excerpt must appear in the frozen reference. Short references offer
+numbered original excerpts to reduce copying errors, while other references
+still support verbatim quotations. Conditions may also cite
+the frozen original question and chapter. A unique source sentence may restore
+a near-exact excerpt with stray text at an edge. Conditions cannot contradict
+the actual question. The question cannot assert an exhaustive classification
+that the frozen source does not state. A causal question needs causal evidence. A clearly missing graphical reading cannot be reported as a vetted
+keep decision. The raw draft and
+older published wording remain frozen. Identical single-question rewrites with
+no added conditions are keep decisions. An invalid review format may be retried
+once within the existing deadline without regenerating the question. The review
+binds the validated excerpts by question-local index. New requests use the
+role-specific section of the frozen design guide and freeze the exact model
+input alongside internal job data. Generation receives the original and its
+source. Review receives the displayed questions, local answer excerpts,
+optional clarification, and the source for coverage. Internal identifiers,
+raw drafts, old schema fields, and the other role's guidance stay out of
+the model input. Versioned prompts include only the active response contract. Each part must contain one answering task.
+It receives separate views
+of the learner question and the answer excerpts. Conflicting positive checks
+with invalid excerpt indices or a private-answer leak claim can receive one
+review-only retry. Structured requests may omit unused legacy
+draft fields. Keep and insufficient replies use only their decision fields, and
+unused extra model fields stay in the raw reply. A standalone condition string
+is accepted only as a source anchor. An idempotent retry question that varies
+request contents must preserve the shared key and user when its excerpts
+require those conditions. An excerpt that only states two concepts differ cannot answer a
+comparison. Asking for a method name requires a name in the source when the
+question has already described the method. An independently reviewed subset may be adopted after a split
+loses a mechanically rejected part, with partial coverage. Original excerpt IDs may be returned as integers or
+the exact numbered keys. Known local passage keys are accepted if returned
+in the legacy citation field. Program-capped partial coverage fills a missing
+scope note. Explicit source exclusions cap coverage for open-ended lists.
+Numeric answer references are normalized before checking. If the initial or revised draft has a question-fit
+problem and normal repair fails, try one narrow verified question within the
+same deadline. Short titles that lack an
+answering task can produce partial practice only, even if both models claim full. Short title fragments without an answering task cannot be
+kept by the model. A problem confined to optional clarification is a help-safety
+finding. Split only when useful, with two to eight parts per
 parent question. A keep decision uses the original form without generating
 or publishing guidance. Status reads are inert and undelivered jobs remain
 explicitly recoverable. Startup retains interrupted work for explicit retry. Once answering starts,
@@ -291,6 +353,8 @@ never grants authorization or defines the current implementation queue.
 - If a verified reference explicitly says its information cannot determine the answer, do not adopt an automatic scoring verdict without a version-bound human correction. This conservative guard may require manual evaluation for a reference that discusses uncertainty as part of a valid answer; model output alone cannot establish reference sufficiency.
 - Settings shows task-specific default prompts as role, input, steps and boundaries, with the fixed output contract readable separately. Do not replace a user's saved prompt automatically; only an explicit edit and save affects new requests. Existing frozen model requests retain their earlier prompt snapshot.
 - The credential name is exactly AGNES_API_KEY; do not introduce a shared ambiguous API_KEY alias.
+- Default to `agnes-3.0-flash` on the existing Chat Completions endpoint. Honor
+  explicit `AGNES_MODEL` values, saved module models and frozen requests.
 - Support Agnes through Chat Completions. Never silently fall back to a different model service.
 - Persist the exact prompt and model configuration used for a model job so later edits do not rewrite its audit history.
 - Re-evaluation creates a new job for the same saved attempt with the current settings; retries retain their snapshot. Preserve human adoption and never duplicate learning completion.

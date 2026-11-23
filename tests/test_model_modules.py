@@ -61,7 +61,8 @@ def test_agnes_uses_configured_key_and_standard_chat_format(database, monkeypatc
         client_for_config(config)
 
 
-def test_legacy_model_settings_are_normalized_to_agnes(database):
+def test_legacy_model_settings_are_normalized_to_agnes(database, monkeypatch):
+    monkeypatch.delenv('AGNES_MODEL', raising=False)
     database.execute(
         "INSERT INTO llm_module_settings VALUES (?,?,?,?,?,?)",
         ('theory_evaluation', 'legacy-service', 'legacy-model', 'valid prompt', 1024, NOW.isoformat()),
@@ -76,7 +77,7 @@ def test_legacy_model_settings_are_normalized_to_agnes(database):
 
     config = get_module_config(database, 'theory_evaluation')
     assert config['provider'] == 'agnes'
-    assert config['model'] == 'agnes-2.5-flash'
+    assert config['model'] == 'agnes-3.0-flash'
     assert config['prompt'] == 'valid prompt'
     assert database.execute("SELECT COUNT(*) FROM provider_cooldown").fetchone()[0] == 0
 
