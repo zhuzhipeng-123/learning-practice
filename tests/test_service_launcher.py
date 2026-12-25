@@ -20,6 +20,26 @@ ROOT = Path(__file__).resolve().parents[1]
 POWERSHELL = shutil.which('powershell.exe')
 
 
+def test_health_prefers_service_identity_and_accepts_legacy_responses():
+    script = (ROOT / 'scripts/service.ps1').read_text(encoding='utf-8-sig')
+    probe = script[script.index('function Test-Healthy'):script.index('function Write-ServiceEvent')]
+    cases = [
+        {'status': 'ok', 'service': 'learning-practice'},
+        {'status': 'ok', 'phase': 'P0-P6 foundation'},
+        {'status': 'ok', 'service': 'other', 'phase': 'P0-P6 foundation'},
+        {'status': 'ok', 'service': None, 'phase': 'P0-P6 foundation'},
+        {'status': 'error', 'service': 'learning-practice'},
+        {'status': 'ok'},
+    ]
+    command = probe + """
+function Invoke-RestMethod { return $item }
+foreach ($item in (ConvertFrom-Json '""" + json.dumps(cases) + """')) { Test-Healthy }
+"""
+    result = subprocess.run([POWERSHELL, '-NoProfile', '-Command', command],
+                            capture_output=True, text=True, timeout=10, check=True)
+    assert result.stdout.splitlines() == ['True', 'True', 'False', 'False', 'False', 'False']
+
+
 def eventually(check, timeout=25):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

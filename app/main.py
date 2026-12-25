@@ -150,4 +150,5 @@ app.include_router(configure_checkin(TEMPLATES))
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "phase": "P0-P6 foundation"}
+    # Older launchers still check phase when reusing a running service.
+    return {"status": "ok", "service": "learning-practice", "phase": "P0-P6 foundation"}

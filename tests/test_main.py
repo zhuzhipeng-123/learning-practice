@@ -3,12 +3,12 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
-def test_health_reports_foundation() -> None:
+def test_health_reports_service_identity_and_legacy_phase() -> None:
     with TestClient(app) as client:
         response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "phase": "P0-P6 foundation"}
+    assert response.json() == {"status": "ok", "service": "learning-practice", "phase": "P0-P6 foundation"}
 
 
 def test_core_pages_render() -> None:

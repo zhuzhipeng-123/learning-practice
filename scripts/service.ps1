@@ -46,7 +46,11 @@ function Get-LocalService {
 function Test-Healthy {
     try {
         $health = Invoke-RestMethod ($serviceUrl + 'health') -TimeoutSec 2
-        return $health.status -eq 'ok' -and $health.phase -eq 'P0-P6 foundation'
+        if ($health.status -ne 'ok') { return $false }
+        if ($health.PSObject.Properties['service']) {
+            return $health.service -is [string] -and $health.service -ceq 'learning-practice'
+        }
+        return $health.phase -eq 'P0-P6 foundation'
     } catch { return $false }
 }
 
