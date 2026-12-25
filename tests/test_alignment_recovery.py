@@ -97,8 +97,7 @@ def test_alignment_api_returns_durable_run_and_conflicts_on_changed_payload(monk
         assert conflict.status_code == 409
 
 
-def test_http_alignment_uses_real_scheduler_and_status_reads_are_read_only(monkeypatch):
-    from app.plugins.sources.source_refresh import _jobs, _lock
+def test_http_alignment_uses_real_scheduler_and_status_reads_are_read_only(monkeypatch, refresh_futures):
     from app.plugins.sources.source_refresh import queue_source_refresh as real_queue
     from tests.service_fixtures import FakeClient
     from tests.source_fixtures import heading, text_block
@@ -132,9 +131,7 @@ def test_http_alignment_uses_real_scheduler_and_status_reads_are_read_only(monke
         accepted = client.post('/api/sources/source-code/sync', headers=headers,
                                json={})
         assert accepted.status_code == 200
-        with _lock:
-            future = _jobs[(str(app.state.database_path), 'source-code')]
-        future.result(timeout=5)
+        refresh_futures[0].result(timeout=5)
         status = client.get('/api/alignment-requests/real-dispatch')
         assert status.status_code == 200
         assert status.json()['terminal'] is True
@@ -145,6 +142,26 @@ def test_http_alignment_uses_real_scheduler_and_status_reads_are_read_only(monke
             alignment_request_status(connection, 'real-dispatch')
             assert connection.total_changes == before
             assert connection.execute('SELECT COUNT(*) FROM question').fetchone()[0] == 1
+
+
+def test_refresh_releases_completed_workers_without_losing_replacements(monkeypatch):
+    from concurrent.futures import Future
+
+    from app.plugins.sources import source_refresh as refresh
+
+    old, current = Future(), Future()
+    old.set_result(None)
+    key = ('fixture', 'source')
+    monkeypatch.setattr(refresh, '_jobs', {})
+    pool = iter([old, current])
+    monkeypatch.setattr(refresh._pool, 'submit', lambda *args: next(pool))
+    refresh._schedule_run(*key, 'one', '', None)
+    assert key not in refresh._jobs
+    refresh._schedule_run(*key, 'two', '', None)
+    refresh._forget_run(key, old)
+    assert refresh._jobs[key] is current
+    current.cancel()
+    assert key not in refresh._jobs
 
 
 def test_duplicate_dispatch_cannot_restart_a_terminal_alignment(database, monkeypatch):

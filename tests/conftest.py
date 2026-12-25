@@ -56,6 +56,22 @@ def isolated_app_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture
+def refresh_futures(monkeypatch):
+    """Observe dispatched workers even after the scheduler releases their handles."""
+    from app.plugins.sources.source_refresh import _pool
+    submit = _pool.submit
+    futures = []
+
+    def capture(*args, **kwargs):
+        future = submit(*args, **kwargs)
+        futures.append(future)
+        return future
+
+    monkeypatch.setattr(_pool, 'submit', capture)
+    return futures
+
+
+@pytest.fixture
 def database(tmp_path: Path) -> sqlite3.Connection:
     connection = connect_database(tmp_path / "test.db")
     initialize_database(connection)

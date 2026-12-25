@@ -113,7 +113,18 @@ def _schedule_run(location, source_id, run_id, change_note, owner_token):
         existing = _jobs.get(key)
         if existing and not existing.done():
             return
-        _jobs[key] = _pool.submit(_refresh, location, source_id, run_id, change_note, owner_token)
+        future = _pool.submit(_refresh, location, source_id, run_id, change_note, owner_token)
+        _jobs[key] = future
+    # A completed future invokes its callback immediately. Register outside the lock.
+    future.add_done_callback(partial(_forget_run, key))
+
+
+def _forget_run(key, future):
+    with _lock:
+        if _jobs.get(key) is future:
+            del _jobs[key]
+    if not future.cancelled() and (error := future.exception()) is not None:
+        logging.getLogger(__name__).error('Source refresh worker failed', exc_info=error)
 
 
 def _refresh(location, source_id, run_id, change_note='', owner_token=None):

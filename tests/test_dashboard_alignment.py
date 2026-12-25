@@ -214,7 +214,7 @@ def test_alignment_retries_malformed_json_only_once(database, monkeypatch):
     assert database.execute('SELECT COUNT(*) FROM question').fetchone()[0] == 0
 
 
-def test_every_click_refreshes_but_inflight_clicks_deduplicate(database, monkeypatch):
+def test_every_click_refreshes_but_inflight_clicks_deduplicate(database, monkeypatch, refresh_futures):
     add_source(database)
     started, release = Event(), Event()
     calls = []
@@ -238,11 +238,9 @@ def test_every_click_refreshes_but_inflight_clicks_deduplicate(database, monkeyp
     assert source_status(database)[0]['running']
     assert calls == ['source-code']
     release.set()
-    from app.plugins.sources.source_refresh import _jobs
-    key = (database.execute('PRAGMA database_list').fetchone()[2], 'source-code')
-    _jobs[key].result(timeout=2)
+    refresh_futures[0].result(timeout=2)
     queue_source_refresh(database, force=True, request_key='refresh-second')
-    _jobs[key].result(timeout=2)
+    refresh_futures[1].result(timeout=2)
     assert calls == ['source-code', 'source-code']
 
 
