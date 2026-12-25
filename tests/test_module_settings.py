@@ -106,6 +106,27 @@ def test_normal_restart_applies_saved_choice_without_deleting_data():
             assert [tuple(row) for row in saved.execute('SELECT * FROM source ORDER BY id')] == before
 
 
+def test_preview_only_recomputes_changes_to_saved_choices(database, monkeypatch):
+    from app.core import module_settings
+
+    preview = module_settings.preview_availability
+    choices = []
+
+    def capture(registry, desired):
+        choices.append(desired.copy())
+        return preview(registry, desired)
+
+    monkeypatch.setattr(module_settings, 'preview_availability', capture)
+    modules = module_state(database)['modules']
+    saved = {item['id']: item['desired_enabled'] for item in modules}
+    assert choices[0] == saved
+    assert len(choices) == len(saved) + 1
+    for key, enabled in saved.items():
+        assert {**saved, key: not enabled} in choices[1:]
+    for item in modules:
+        assert item['impact']['on' if item['desired_enabled'] else 'off'] == []
+
+
 def test_dependency_preview_and_save_never_import_plugins(database, tmp_path, monkeypatch):
     registry = runtime_for(database)
     directory = tmp_path / 'dependent'

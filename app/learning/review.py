@@ -86,6 +86,11 @@ def recompute_round(connection: sqlite3.Connection, round_id: str) -> bool:
     state = schedule_states(connection, round_ids=[round_id]).get(round_id)
     if state is not None:
         return state['phase'] == 'maintenance'
+    return _recompute_legacy_round(connection, round_id)
+
+
+def _recompute_legacy_round(connection: sqlite3.Connection, round_id: str) -> bool:
+    """Recalculate historical passes only for rounds without an FSRS schedule."""
     passes = connection.execute(
         "SELECT submitted_at FROM valid_review_pass WHERE review_round_id=? ORDER BY julianday(submitted_at)",
         (round_id,),

@@ -398,6 +398,20 @@
       writeControls();
     }
 
+    function showWaitingStatus(state) {
+      const queued = state.status === 'queued' && !state.error_code;
+      const working = state.status === 'running' || queued;
+      waitMessage(state.retry_at ? '模型暂时限流，稍后可重试；现在也可以按原题作答。' :
+        queued ? '正在排队整理。现在也可以按原题作答。' :
+          working ? '正在整理问法。现在也可以按原题作答。' :
+            state.error_message || '题目整理尚未完成，可重试或按原题作答。');
+      retry.hidden = (working || !state.can_retry) && !store.get(retryKey);
+      retry.textContent = store.get(retryKey) ? '恢复上次整理请求' : '重试题目整理';
+      original.hidden = false;
+      checkButton.hidden = working;
+      if (working) poll = setTimeout(readStatus, Math.min(state.wait_ms ?? 1800, 1800));
+    }
+
     async function readStatus() {
       if (mode || choosing || closed) return;
       clearTimeout(poll);
@@ -412,17 +426,7 @@
         if (legacyDraft || state.presentation === 'original' || !state.available || ['original','skipped','insufficient'].includes(state.status)) {
           return await choose('original', state);
         }
-        const queued = state.status === 'queued' && !state.error_code;
-        const working = state.status === 'running' || queued;
-        waitMessage(state.retry_at ? '模型暂时限流，稍后可重试；现在也可以按原题作答。' :
-          queued ? '正在排队整理。现在也可以按原题作答。' :
-            working ? '正在整理问法。现在也可以按原题作答。' :
-              state.error_message || '题目整理尚未完成，可重试或按原题作答。');
-        retry.hidden = (working || !state.can_retry) && !store.get(retryKey);
-        retry.textContent = store.get(retryKey) ? '恢复上次整理请求' : '重试题目整理';
-        original.hidden = false;
-        checkButton.hidden = working;
-        if (working) poll = setTimeout(readStatus, Math.min(state.wait_ms ?? 1800, 1800));
+        showWaitingStatus(state);
       } catch {
         waitMessage('暂时读不到整理状态，可重新读取。');
         checkButton.hidden = false;

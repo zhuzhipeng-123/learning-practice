@@ -74,12 +74,12 @@ def _read_state(connection):
         status = ('missing_code' if not code_present else 'dependency_blocked' if desired_enabled and not coming
                   else 'pending_disable' if effective and not coming else 'pending_enable' if not effective and coming
                   else 'enabled' if effective else 'disabled')
-        impact = {}
-        for enabled in (True, False):
-            preview, _ = preview_availability(registry, {**desired, plugin_id: enabled})
-            impact['on' if enabled else 'off'] = [
-                {'id': target, 'label': _label(target, registry)}
-                for target in sorted(next_enabled - preview) if target != plugin_id]
+        # Keeping the saved choice has no impact. Only the opposite choice needs a preview.
+        impact = {'on': [], 'off': []}
+        preview, _ = preview_availability(registry, {**desired, plugin_id: not desired_enabled})
+        impact['off' if desired_enabled else 'on'] = [
+            {'id': target, 'label': _label(target, registry)}
+            for target in sorted(next_enabled - preview) if target != plugin_id]
         optional_dependents = [
             {'id': other.id, 'label': _label(other.id, registry)} for other in registry.manifests.values()
             if manifest and set(manifest.provides) & set(other.optional)]

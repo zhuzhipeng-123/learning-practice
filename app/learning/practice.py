@@ -111,8 +111,7 @@ def submit_code(connection: sqlite3.Connection, submission: Submission) -> dict[
     existing = _load_submission_result(connection, submission.request_key, payload)
     if existing is not None:
         return existing
-    attempt = _load_attempt_for_submit(connection, submission.task_id)
-    task = _load_task_context(connection, submission.task_id)
+    task, attempt = _load_submission_context(connection, submission.task_id)
     kind = connection.execute("SELECT question_type FROM question WHERE id=?", (task["question_id"],)).fetchone()[0]
     if kind != "code":
         raise PracticeError("task requires a theory answer")
@@ -171,7 +170,7 @@ def submit_theory(connection: sqlite3.Connection, submission: Submission, *, _gu
         return existing
     if submission.mastery_level is not None and submission.mastery_level not in MASTERY_LEVELS:
         raise PracticeError('unsupported mastery level')
-    attempt = _load_attempt_for_submit(connection, submission.task_id)
+    task, attempt = _load_submission_context(connection, submission.task_id)
     require_submission_binding(connection, attempt["id"], submission.request_key, _guided_proof)
     kind = connection.execute(
         "SELECT q.question_type FROM task t JOIN question q ON q.id=t.question_id WHERE t.id=?",
@@ -184,13 +183,11 @@ def submit_theory(connection: sqlite3.Connection, submission: Submission, *, _gu
     job_id = new_id("job")
     with transaction(connection):
         _complete_attempt(connection, attempt["id"], submission, submitted_utc, activity_date)
-        task = _load_task_context(connection, submission.task_id)
         membership_changed = get_active_round(connection, task['question_id']) is None
         if membership_changed:
             enter_review(connection, task['question_id'], task['review_basis_id'], 'initial_practice', submitted_utc)
         mastery_id = None
         if submission.mastery_level:
-            task = _load_task_context(connection, submission.task_id)
             mastery_id = _record_mastery(connection, task, attempt['id'], submission.mastery_level,
                                          submission.request_key, submitted_utc)
         from app.core.model_jobs import create_job
@@ -220,9 +217,8 @@ def submit_unable(connection: sqlite3.Connection, submission: Submission, *, _gu
     if existing is not None:
         require_submission_binding(connection, existing.get("attempt_id"), submission.request_key, _guided_proof)
         return existing
-    attempt = _load_attempt_for_submit(connection, submission.task_id)
+    task, attempt = _load_submission_context(connection, submission.task_id)
     require_submission_binding(connection, attempt["id"], submission.request_key, _guided_proof)
-    task = _load_task_context(connection, submission.task_id)
     kind = connection.execute('SELECT question_type FROM question WHERE id=?', (task['question_id'],)).fetchone()[0]
     if kind != 'theory':
         raise PracticeError('代码题请使用代码自评提交')
@@ -449,7 +445,7 @@ def _load_task_context(connection: sqlite3.Connection, task_id: str) -> sqlite3.
     return row
 
 
-def _load_attempt_for_submit(connection: sqlite3.Connection, task_id: str) -> sqlite3.Row:
+def _load_submission_context(connection: sqlite3.Connection, task_id: str) -> tuple[sqlite3.Row, sqlite3.Row]:
     task = _load_task_context(connection, task_id)
     row = connection.execute(
         "SELECT a.* FROM attempt a JOIN task t ON t.id=a.task_id "
@@ -460,7 +456,7 @@ def _load_attempt_for_submit(connection: sqlite3.Connection, task_id: str) -> sq
         if task['status'] == 'cancelled':
             raise PracticeError('这次练习已移出题单。需要再练时，请重新安排这道题。')
         raise PracticeError('这次作答已结束或尚未开始，请刷新后查看当前状态')
-    return row
+    return task, row
 
 
 def _require_review_basis_available(connection, question_id, review_basis_id):
@@ -470,10 +466,10 @@ def _require_review_basis_available(connection, question_id, review_basis_id):
 
 
 def _check_review_choice(connection, task, submission):
-    active = get_active_round(connection, task['question_id'])
     if submission.review_choice is None:
         _require_review_basis_available(connection, task['question_id'], task['review_basis_id'])
         return
+    active = get_active_round(connection, task['question_id'])
     if submission.expected_review_round_id is None or not active or (
         active['id'] != submission.expected_review_round_id
     ):

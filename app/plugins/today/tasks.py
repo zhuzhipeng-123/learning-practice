@@ -19,10 +19,6 @@ from app.storage.ids import new_id
 from app.storage.transactions import atomic, transaction
 
 
-class CandidateShortageError(RuntimeError):
-    """The requested fixed allocation cannot be satisfied."""
-
-
 @atomic
 def create_daily_plan(
     connection: sqlite3.Connection,

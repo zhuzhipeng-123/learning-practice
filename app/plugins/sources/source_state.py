@@ -4,10 +4,6 @@ from datetime import UTC, datetime
 from app.storage.transactions import transaction
 
 
-class SourceStateError(RuntimeError):
-    """A source state transition lacks trustworthy evidence."""
-
-
 def record_source_failure(
     connection: sqlite3.Connection,
     source_id: str,

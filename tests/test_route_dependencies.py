@@ -1,5 +1,8 @@
 """HTTP dependency consolidation preserves validation and override contracts."""
 
+import sqlite3
+from types import SimpleNamespace
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -13,6 +16,21 @@ from app.routes.dependencies import (
     WriteDatabase,
 )
 from app.storage.dependencies import get_database, get_readonly_database, get_write_database
+
+
+@pytest.mark.parametrize('dependency', [get_database, get_write_database, get_readonly_database])
+def test_database_dependency_closes_after_handler_failure(tmp_path, dependency):
+    path = tmp_path / 'request.db'
+    path.touch()
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(database_path=path)))
+    iterator = dependency(request)
+    connection = next(iterator)
+    assert connection.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+    assert bool(connection.execute('PRAGMA query_only').fetchone()[0]) == (dependency is get_readonly_database)
+    with pytest.raises(RuntimeError, match='handler failed'):
+        iterator.throw(RuntimeError('handler failed'))
+    with pytest.raises(sqlite3.ProgrammingError):
+        connection.execute('SELECT 1')
 
 
 @pytest.fixture

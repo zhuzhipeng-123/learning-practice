@@ -216,13 +216,6 @@ h4 {
   margin:0 0 9px;
 }
 
-.dashboard-columns {
-  display:grid;
-  grid-template-columns:minmax(0,1.8fr) minmax(245px,1fr);
-  gap:24px;
-  align-items:start;
-}
-
 .panel,article {
   border:1px solid var(--line);
   background:#fff;
@@ -329,18 +322,6 @@ button,.button-link {
 input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible {
   outline:2px solid #81af94;
   outline-offset:2px;
-}
-
-.progress-number {
-  font-size:42px;
-  font-weight:650;
-  margin:15px 0 10px;
-}
-
-.progress-number span {
-  font-size:13px;
-  font-weight:400;
-  color:#6b786f;
 }
 
 progress {
@@ -516,10 +497,6 @@ progress {
 }
 
 @media(max-width:750px) {
-  .dashboard-columns {
-    grid-template-columns:1fr;
-    gap:0;
-  }
   .page-heading {
     align-items:flex-start;
   }
@@ -918,9 +895,6 @@ textarea {
     flex-wrap:wrap;
     gap:10px;
   }
-}
-
-@media(max-width:750px) {
   .document-picker>summary {
     align-items:flex-start;
     flex-direction:column;
@@ -985,10 +959,6 @@ textarea {
   flex-wrap:wrap
 }
 
-.free-panel .previous-free {
-  margin-top:18px
-}
-
 @media(max-width:760px) {
   .free-options {
     grid-template-columns:1fr;
@@ -1043,10 +1013,6 @@ textarea {
 .batch-settings>summary:focus-visible {
   outline:2px solid #81af94;
   outline-offset:3px;
-}
-
-.progressive-sections {
-  margin-top:28px;
 }
 
 .legacy-daily-batch {
@@ -1153,7 +1119,7 @@ html,body {
   max-width:100%;
 }
 
-article,.panel,.task-row,.dashboard-columns {
+article,.panel,.task-row {
   min-width:0;
 }
 
@@ -2047,9 +2013,6 @@ header>nav>a,.navigation-more>summary {
   .interview-pools {
     grid-template-columns:minmax(0,1fr)
   }
-}
-
-@media(max-width:600px) {
   .page-heading {
     flex-direction:column;
     align-items:flex-start
