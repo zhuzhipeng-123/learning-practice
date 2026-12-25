@@ -5,7 +5,7 @@ from datetime import date
 from threading import Lock
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictBool, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 
 from app.config import PROJECT_ROOT
@@ -32,14 +32,22 @@ class ReminderRequest(BaseModel):
     expected_revision: StrictInt = Field(ge=0)
 
 
+class ReminderStateRequest(BaseModel):
+    enabled: StrictBool
+
+
+def run_reminder(action, *arguments, timeout=30, check=False):
+    return subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                           '-File', str(PROJECT_ROOT/'scripts/checkin-reminder.ps1'), '-Action', action,
+                           *arguments], capture_output=True, timeout=timeout, check=check)
+
+
 def apply_reminder(connection):
     # Serialize OS updates; an old receipt always applies the latest desired time.
     with _reminder_lock:
         current = read_reminder(connection)
         try:
-            result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                                     '-File', str(PROJECT_ROOT/'scripts/checkin-reminder.ps1'), '-Action', 'Install',
-                                     '-Time', current['time']], capture_output=True, timeout=30, check=False)
+            result = run_reminder('Install', '-Time', current['time'])
             if result.returncode:
                 log = PROJECT_ROOT/'.runtime/checkin-reminder-error.log'
                 log.parent.mkdir(exist_ok=True)
@@ -54,12 +62,10 @@ def inspect_reminder(expected_time):
     if os.name != 'nt':
         return {'state': 'unsupported'}
     try:
-        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                                 '-File', str(PROJECT_ROOT/'scripts/checkin-reminder.ps1'), '-Action', 'Inspect'],
-                                capture_output=True, timeout=8, check=True)
+        result = run_reminder('Inspect', timeout=8, check=True)
         status = json.loads(result.stdout)
         if status['state'] == 'enabled' and status['time'] != expected_time:
-            return {**status, 'state': 'mismatch'}
+            return {**status, 'state': 'mismatch', 'enabled': True}
         return status
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return {'state': 'unknown'}
@@ -68,6 +74,30 @@ def inspect_reminder(expected_time):
 @router.get('/api/checkin-reminder/status')
 def checkin_reminder_status(database: ReadDatabase):
     return inspect_reminder(read_reminder(database)['time'])
+
+
+@router.put('/api/checkin-reminder/status')
+def set_checkin_reminder_status(body: ReminderStateRequest, database: ReadDatabase):
+    if os.name != 'nt':
+        raise HTTPException(409, '当前系统不支持 Windows 提醒')
+    with _reminder_lock:
+        expected_time = read_reminder(database)['time']
+        status = inspect_reminder(expected_time)
+        if status['state'] == 'unknown':
+            raise HTTPException(503, '暂时无法读取 Windows 提醒状态')
+        if status['state'] == 'mismatch' and not status.get('enabled'):
+            raise HTTPException(409, 'Windows 提醒与本项目不匹配，未修改')
+        desired = 'enabled' if body.enabled else 'disabled'
+        if status['state'] == desired or (not body.enabled and status['state'] == 'missing'):
+            return status
+        try:
+            run_reminder('Enable' if body.enabled else 'Disable', '-Time', expected_time, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise HTTPException(503, 'Windows 提醒未能切换，请重试') from error
+        status = inspect_reminder(expected_time)
+        if status['state'] != desired:
+            raise HTTPException(503, '暂时无法确认 Windows 提醒已切换')
+        return status
 
 
 @router.put('/api/checkin-reminder')

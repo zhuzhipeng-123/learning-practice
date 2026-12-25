@@ -3,8 +3,10 @@
 {% block content %}
 <section class="panel" style="max-width:640px;margin:auto">
 <h2>给今天的自己打个分</h2>
-<details style="margin-bottom:16px"><summary>提醒时间 · 每天 {{ reminder.time }}</summary>
 <p id="reminder-system-status" role="status">正在查询 Windows 提醒…</p>
+<button type="button" id="reminder-toggle" disabled>切换 Windows 提醒</button>
+<p id="reminder-toggle-status" role="status"></p>
+<details style="margin-bottom:16px"><summary>提醒时间 · 每天 {{ reminder.time }}</summary>
 <form id="checkin-reminder" data-revision="{{ reminder.revision }}"><label>每天几点提醒<input id="reminder-time" type="time" value="{{ reminder.time }}" required></label><button type="submit">保存提醒时间</button><p id="reminder-status" role="status"></p></form>
 </details>
 <form id="checkin" data-day="{{ day }}" data-revision="{{ rating.revision if rating else 0 }}">

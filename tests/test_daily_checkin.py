@@ -164,3 +164,47 @@ def test_reminder_api_os_failure_is_explicit_and_retry_applies_latest(monkeypatc
         assert client.put('/api/checkin-reminder', headers=headers, json=body).json() == response.json()
         assert applied == ['23:00', '23:00']
         assert client.put('/api/checkin-reminder', headers=headers, json={**body, 'time': '25:00'}).status_code == 422
+
+
+def test_reminder_toggle_confirms_windows_state_and_preserves_saved_time(monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from app.routes import checkin
+
+    monkeypatch.setattr('app.plugins.sources.bootstrap.load_initial_sources', list)
+    monkeypatch.setattr(checkin, 'os', SimpleNamespace(name='nt'))
+    state = 'enabled'
+    time = '23:00'
+    mutations = []
+
+    def run_reminder(action, *args, **kwargs):
+        nonlocal state, time
+        if action == 'Inspect':
+            return SimpleNamespace(stdout=json.dumps({'state': state, 'time': time}).encode())
+        mutations.append(action)
+        time = args[1]
+        if action != 'Install':
+            state = 'enabled' if action == 'Enable' else 'disabled'
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(checkin, 'run_reminder', run_reminder)
+    path = '/api/checkin-reminder/status'
+    headers = {'X-Requested-With': 'learning-practice', 'Idempotency-Key': 'new-time'}
+    with TestClient(app) as client:
+        assert 'reminder-toggle' in client.get('/daily-checkin').text
+        assert client.put(path, json={'enabled': False}).status_code == 403
+        assert client.put(path, headers=headers, json={'enabled': 'false'}).status_code == 422
+        for _ in range(2):
+            response = client.put(path, headers=headers, json={'enabled': False})
+            assert response.status_code == 200
+            assert response.json()['state'] == 'disabled'
+        body = {'time': '21:45', 'expected_revision': 0}
+        assert client.put('/api/checkin-reminder', headers=headers, json=body).json()['scheduled']
+        assert client.get(path).json()['state'] == 'disabled'
+        response = client.put(path, headers=headers, json={'enabled': True})
+        assert response.json() == {'state': 'enabled', 'time': '21:45'}
+        assert mutations == ['Disable', 'Install', 'Enable']
+        state = 'mismatch'
+        assert client.put(path, headers=headers, json={'enabled': False}).status_code == 409
+        assert mutations == ['Disable', 'Install', 'Enable']
