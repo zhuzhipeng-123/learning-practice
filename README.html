@@ -150,7 +150,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }</code></pre>
         <p>个人复盘与模型复盘分开保存。默认模型为 <code>agnes-3.0-flash</code>，可通过 <code>AGNES_MODEL</code> 覆盖。各业务环节仍可单独设置模型和提示词。已有请求保留当时的配置，修改设置只影响新请求。生成题的模型核对并非事实正确保证，仍需核对重要结论。</p>
         <h3 id="daily-checkin">每日评分</h3>
         <p>运动、学习和生活各填 0–10 分，可选填备注。旧评分和历史版本继续保存在原库中。Windows 原生小窗口可直接保存，修改保留历史；评分与作答、复盘、复习分别存储。</p>
-        <p>首次默认 23:00，可在“每日评分 → 提醒时间”调整。此处也会显示 Windows 提醒是否启用，以及能查到的下次提醒时间。若原生窗口提示记录已更新，点击“读取最新记录并核对”，确认后可用当前输入再次保存。提醒独立于网页与 Codex，需要电脑开机且当前用户已登录。关机错过后会在下次可运行时补提醒最近一晚，早上补的是昨天；已保存日期不重复提醒。</p>
+        <p>每日评分页顶部可暂停或开启 Windows 弹窗提醒，并查看下次提醒时间。首次默认 23:00，可展开“提醒时间”调整。暂停期间保存新时间后，提醒仍保持暂停。若原生窗口提示记录已更新，点击“读取最新记录并核对”，确认后可用当前输入再次保存。提醒独立于网页与 Codex，需要电脑开机且当前用户已登录。关机错过后会在下次可运行时补提醒最近一晚，早上补的是昨天；已保存日期不重复提醒。</p>
       </section>
       <section id="spaced-review">
         <h2>练过之后，按时巩固</h2>
@@ -218,12 +218,14 @@ uv run --locked python scripts/verify_install.py</code></pre>
         <h2>维护与恢复</h2>
         <p>遇到超时先恢复原请求，保留新输入。模型结果可能错误，图片依赖的回答不能自动可靠评分，复杂候选的完整多题拆分编辑器尚未实现。外部模型调用可能在恢复时重复发出，学习结果仅由当前执行者采用一次。</p>
         <details><summary>更新代码后的手动停启</summary>
-          <p>旧进程检测到程序变化后会阻止继续写入。先保留输入、导出并核验备份，再正常停启；退出与错误日志保留在 <code>.runtime/server-8000-events.jsonl</code> 和 <code>.runtime/server-8000-error.log</code>。</p>
+          <p>双击启动时，启动器会核对进程和服务标识，并兼容旧版本的健康检查。若提示端口被其他程序占用，请先确认占用程序，避免误关其他服务。</p>
+          <p>更新前先在设置里下载并核验学习备份，保存未提交的输入。程序会在后台线程核对文件，等待同一轮检查的请求共用结果。如果已经提示需要重启，先另存输入，重启后再继续操作。</p>
+          <p>退出与错误日志保留在 <code>.runtime/server-8000-events.jsonl</code> 和 <code>.runtime/server-8000-error.log</code>。</p>
           <pre><code>.\scripts\service.ps1 -Action Stop -Port 8000 -NoBrowser
 .\scripts\service.ps1 -Action Start -Port 8000 -NoBrowser</code></pre>
         </details>
         <details><summary>每日评分提醒与资源预算</summary>
-          <p>提醒安装／查看／移除：<code>scripts/checkin-reminder.ps1 -Action Install|Status|Remove</code>。日常时间调整优先使用页面入口。</p>
+          <p>提醒安装、查看、开启、暂停和移除可使用 <code>scripts/checkin-reminder.ps1 -Action Install|Status|Enable|Disable|Remove</code>。日常调整优先使用每日评分页。</p>
           <p>按描述选题按预算分批扫描完整候选池，失败后恢复冻结请求；期间题库版本改变会要求重新确认。当前应用预算：单次输入 120,000 字符、输出 128–8192 token、原题每批最多 30 道、变种最多 3 道。这些是应用预算，不是模型能力结论。</p>
         </details>
         <details id="relocation"><summary>目录迁移与旧模块</summary>
